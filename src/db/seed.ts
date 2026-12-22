@@ -1,14 +1,14 @@
 /** The sample group: seven companies, one year. Every name, amount and exchange rate is made up. */
 import type { Values } from "../lib/events/types.ts";
-import type { Database } from "./client.ts";
+import type { Database, Queryable } from "./client.ts";
 import { insertEntry, recordEvent } from "./ledger.ts";
 import { openBooks } from "./start.ts";
 
-const YEAR = 2025;
+export const YEAR = 2025;
 const M = 1e6;
 
 // code, name, jurisdiction, currency, controller, employees, flags
-const COMPANIES: [string, string, string, string, string | null, number, string?][] = [
+export const COMPANIES: [string, string, string, string, string | null, number, string?][] = [
   ["HQ", "한빛홀딩스", "KR", "KRW", null, 60, "is_upe"],
   ["ELEC", "한빛전자", "KR", "KRW", "HQ", 420],
   ["VINA", "한빛비나", "VN", "VND", "ELEC", 1800],
@@ -18,7 +18,7 @@ const COMPANIES: [string, string, string, string, string | null, number, string?
   ["JV", "한빛에너지", "KR", "KRW", null, 90, "equity_method"],
 ];
 // holder, investee, ratio, net assets acquired (own currency), rate of the investee, rate of the holder
-const HOLDINGS: [string, string, number, number, number, number][] = [
+export const HOLDINGS: [string, string, number, number, number, number][] = [
   ["HQ", "ELEC", 1, 200_000 * M, 1, 1],
   ["ELEC", "VINA", 1, 2_000_000 * M, 0.05, 1],
   ["HQ", "ASIA", 0.75, 100 * M, 950, 1],
@@ -26,7 +26,7 @@ const HOLDINGS: [string, string, number, number, number, number][] = [
   ["HQ", "USA", 1, 20 * M, 1200, 1],
   ["HQ", "JV", 0.5, 60_000 * M, 1, 1],
 ];
-const RATES: [string, number, number][] = [["USD", 1420, 1440], ["VND", 0.055, 0.0548], ["SGD", 1085, 1115], ["PHP", 24.8, 24.5]];
+export const RATES: [string, number, number][] = [["USD", 1420, 1440], ["VND", 0.055, 0.0548], ["SGD", 1085, 1115], ["PHP", 24.8, 24.5]];
 // Capital and opening retained earnings in the group currency, at the rates of their own dates
 const HISTORICAL: [string, number, number][] = [["VINA", 100_000, 21_000], ["ASIA", 95_000, 10_500], ["PHIL", 33_000, 7_000], ["USA", 24_000, 6_500]];
 // jurisdiction, name, rules in force for fiscal years beginning on 2025-01-01. Checked in December 2026 against
@@ -123,6 +123,27 @@ const EVENTS: E[] = [
   ["ELEC", "deferred_tax", "12-31", "감가상각 차이 이연법인세", { amount: 880 }],
 ];
 
+/** What the group needs besides its books: equity at historical rates, the law, stock profits and the filing. */
+export async function groupData(tx: Queryable, id: (code: string) => number): Promise<void> {
+  for (const [code, capital, retained] of HISTORICAL) {
+    for (const [account, amount] of [["3010", capital], ["3020", retained]] as const) {
+      await tx.query("insert into historical_equity (fiscal_year, entity_id, account_code, amount) values ($1, $2, $3, $4)", [YEAR, id(code), account, -amount * M]);
+    }
+  }
+  for (const [j, name, on] of RULES) {
+    await tx.query(`insert into jurisdiction_rules (fiscal_year, jurisdiction, name, iir, qiir, qutpr, qdmtt) values ($1, $2, $3, $4, $5, $6, $7)
+      on conflict (fiscal_year, jurisdiction) do update set name = excluded.name, iir = excluded.iir, qiir = excluded.qiir, qutpr = excluded.qutpr, qdmtt = excluded.qdmtt`,
+      [YEAR, j, name, on.includes("iir"), on.includes("qiir"), on.includes("qutpr"), on.includes("qdmtt")]);
+  }
+  await tx.query("update entities set tin = 'SAMPLE-' || code");
+  await tx.query("insert into p2_filings (fiscal_year, accounting_standard, test_data) values ($1, 'K-IFRS', true)", [YEAR]);
+  await tx.query("insert into p2_year_inputs (fiscal_year, eur_rate, upe_tax_rate) values ($1, $2, $3)", [YEAR, 1_500, 0.24]);
+  for (const [seller, buyer, opening, closing, rate] of [["ELEC", "USA", 800, 1_200, 0.25], ["VINA", "ELEC", 500, 900, 0.231]] as const) {
+    await tx.query("insert into inventory_profits (fiscal_year, seller_id, buyer_id, opening, closing, tax_rate) values ($1, $2, $3, $4, $5, $6)",
+      [YEAR, id(seller), id(buyer), opening * M, closing * M, rate]);
+  }
+}
+
 export async function seed(db: Database): Promise<boolean> {
   if ((await db.query("select 1 from settings")).length) return false;
   await db.transaction(async (tx) => {
@@ -143,22 +164,7 @@ export async function seed(db: Database): Promise<boolean> {
     for (const [currency, average, closing] of RATES) {
       await tx.query("insert into fx_rates (fiscal_year, currency, average, closing) values ($1, $2, $3, $4)", [YEAR, currency, average, closing]);
     }
-    for (const [code, capital, retained] of HISTORICAL) {
-      for (const [account, amount] of [["3010", capital], ["3020", retained]] as const) {
-        await tx.query("insert into historical_equity (fiscal_year, entity_id, account_code, amount) values ($1, $2, $3, $4)", [YEAR, id.get(code)!, account, -amount * M]);
-      }
-    }
-    for (const [j, name, on] of RULES) {
-      await tx.query("insert into jurisdiction_rules (fiscal_year, jurisdiction, name, iir, qiir, qutpr, qdmtt) values ($1, $2, $3, $4, $5, $6, $7)",
-        [YEAR, j, name, on.includes("iir"), on.includes("qiir"), on.includes("qutpr"), on.includes("qdmtt")]);
-    }
-    await tx.query("update entities set tin = 'SAMPLE-' || code");
-    await tx.query("insert into p2_filings (fiscal_year, accounting_standard, test_data) values ($1, 'K-IFRS', true)", [YEAR]);
-    await tx.query("insert into p2_year_inputs (fiscal_year, eur_rate, upe_tax_rate) values ($1, $2, $3)", [YEAR, 1_500, 0.24]);
-    for (const [seller, buyer, opening, closing, rate] of [["ELEC", "USA", 800, 1_200, 0.25], ["VINA", "ELEC", 500, 900, 0.231]] as const) {
-      await tx.query("insert into inventory_profits (fiscal_year, seller_id, buyer_id, opening, closing, tax_rate) values ($1, $2, $3, $4, $5, $6)",
-        [YEAR, id.get(seller)!, id.get(buyer)!, opening * M, closing * M, rate]);
-    }
+    await groupData(tx, (code) => id.get(code)!);
     for (const [code, o] of Object.entries(OPENING)) {
       const lines = [
         ["1200", o.inventory ?? 0], ["1400", o.tangible], ["1300", o.shares ?? 0], ["2100", -(o.borrowings ?? 0)], ["3010", -o.capital], ["3020", -o.retained],

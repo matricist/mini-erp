@@ -1,0 +1,139 @@
+/**
+ * The Pillar Two code a journal line carries in the ERP, and what it does to the calculation. This table is the
+ * interface: the specification in docs/sap-interface.md, the template and the screens are all written from it.
+ *
+ * Every code works on the amount of its own line, so a reversal in the ERP takes the adjustment back by itself.
+ */
+import type { Role } from "../consolidation/engine.ts";
+import type { P2Tag } from "../events/types.ts";
+import type { ElectionKey } from "../pillar2/elections.ts";
+import type { ItemCode } from "../pillar2/items.ts";
+import { MINIMUM_RATE } from "../pillar2/topup.ts";
+
+export interface LineAdjustment { item: ItemCode; amount: number; election?: ElectionKey; assumed?: string }
+
+export interface P2Code {
+  code: string;
+  name: string;
+  article: string;
+  /** Kinds of account a line may be on. */
+  roles: Role[];
+  /** When accounting puts it on a line. */
+  when: string;
+  tag?: P2Tag;
+  /** The trading partner must be a company of the group. */
+  partner?: boolean;
+  /** What P2BASE holds, and whether the line is incomplete without it. */
+  base?: { what: string; required: boolean };
+  /** What P2RATE holds. */
+  rate?: { what: string; required: boolean };
+  /** a: the amount of the line, debit positive. b: P2BASE, signed the same way; null where there is none. */
+  adjust?: (a: number, b: number | null, rate: number | null) => LineAdjustment[];
+  /** The items of the information return it feeds. */
+  items: ItemCode[];
+}
+
+const PROFIT: Role[] = ["sales", "cogs", "expense", "interest", "depreciation", "other_income", "investment_gain", "asset_gain", "fx_gain", "equity_income"];
+const cents = (x: number) => Math.round(x * 100) / 100;
+/** Deferred tax at 15% where it was recorded above that rate (Article 4.4.1), for a loss also where below (4.4.3). */
+const recast = (a: number, rate: number, loss = false) => cents(rate > MINIMUM_RATE * 100 || loss ? (a * MINIMUM_RATE * 100) / rate : a);
+const outOfDeferred = (code: string, item: ItemCode, article: string, name: string, when: string): P2Code => ({
+  code, name, article, when, roles: ["deferred_tax"], tag: "covered_tax", items: [item], adjust: (a) => [{ item, amount: -a }],
+});
+
+export const P2_CODES: P2Code[] = [
+  { code: "N00", name: "조정 없음", article: "–", items: [], roles: [...PROFIT, "oci", "other_equity", "retained_earnings", "dividends_declared"],
+    when: "검토했고 필라2 조정이 필요 없을 때. 판단했다는 기록이 됩니다. 예: 10% 미만 상장주식의 처분손익, 현금흐름위험회피 기타포괄손익" },
+
+  { code: "I01", name: "포함배당", article: "3.2.1(b)", items: [], roles: ["dividend_income"], tag: "included_dividend", when: "지분율 10% 미만이고 보유기간이 1년 미만인 주식의 배당" },
+  { code: "I02", name: "제외배당", article: "3.2.1(b)", items: ["GIR2002"], roles: ["dividend_income"], tag: "excluded_dividend",
+    when: "지분율 10% 이상이거나 1년 이상 보유한 주식의 배당. 그룹사 배당은 코드가 없어도 제외배당으로 처리합니다.",
+    base: { what: "배당 중 일부만 제외배당이면 그 금액", required: false }, adjust: (_, b) => (b === null ? [] : [{ item: "GIR2002", amount: b }]) },
+  { code: "I03", name: "제외지분손익", article: "3.2.1(c)", items: ["GIR2003"], roles: ["investment_gain", "asset_gain", "other_income", "expense"], when: "지분율 10% 이상인 주식의 평가손익과 처분손익",
+    adjust: (a) => [{ item: "GIR2003", amount: a }] },
+  { code: "I04", name: "재평가손익", article: "3.2.1(d)", items: ["GIR2004"], roles: ["oci"], when: "유형자산 재평가를 기타포괄손익으로 인식할 때", adjust: (a) => [{ item: "GIR2004", amount: -a }] },
+  { code: "I06", name: "비대칭 외환손익", article: "3.2.1(f)", items: ["GIR2006"], roles: ["fx_gain", "other_income", "expense"], when: "회계 기능통화와 세무상 기능통화가 다른 회사의 외환손익",
+    base: { what: "세무상 기능통화로 잰 외환손익. 없으면 0", required: true }, adjust: (a, b) => [{ item: "GIR2006", amount: a - b! }] },
+  { code: "I07", name: "정책적 부인비용", article: "3.2.1(g)", items: ["GIR2007"], roles: ["expense", "cogs"], tag: "disallowed", when: "뇌물 등 불법 지급, 5만 유로 이상의 벌금과 과태료" },
+  { code: "I08", name: "전기오류 수정", article: "3.2.1(h)", items: ["GIR2008"], roles: ["retained_earnings"], when: "필라2 적용 연도의 손익을 기초 이익잉여금으로 고칠 때. 전기 대상조세가 100만 유로 이상 줄면 이 코드가 아니라 전기를 다시 계산합니다 (4.6.1).", adjust: (a) => [{ item: "GIR2008", amount: -a }] },
+  { code: "I09", name: "회계정책 변경", article: "3.2.1(h)", items: ["GIR2009"], roles: ["retained_earnings"], when: "정책 변경의 누적효과 중 필라2 적용 연도의 손익", adjust: (a) => [{ item: "GIR2009", amount: -a }] },
+  { code: "I10", name: "발생연금비용", article: "3.2.1(i)", items: ["GIR2010"], roles: ["payroll", "expense"], tag: "eligible_payroll", when: "사외 연금기금에 적립하는 퇴직급여 비용. 소재지국 근무자의 비용만 붙입니다.",
+    base: { what: "이 비용에 대해 올해 낸 기여금", required: true }, adjust: (a, b) => [{ item: "GIR2010", amount: a - b! }] },
+  { code: "I11", name: "채무면제이익", article: "3.2.1", items: ["GIR2011"], roles: ["other_income"], when: "도산절차나 지급불능으로 면제받았고 소득에서 빼기로 선택했을 때", adjust: (a) => [{ item: "GIR2011", amount: a }] },
+  { code: "I12", name: "주식기준보상", article: "3.2.2", items: ["GIR2012"], roles: ["payroll", "expense"], tag: "eligible_payroll", when: "주식기준보상 비용. 그 나라에서 3.2.2를 선택한 해에만 계산에 들어갑니다. 소재지국 근무자의 비용만 붙입니다.",
+    base: { what: "세무상 손금으로 인정된 금액. 없으면 0", required: true }, adjust: (a, b) => [{ item: "GIR2012", amount: a - b!, election: "3.2.2" }] },
+  { code: "I15", name: "공정가치·손상 손익", article: "3.2.5", items: ["GIR2015"], roles: ["investment_gain", "asset_gain", "expense", "other_income"], when: "공정가치 평가와 손상, 그 자산의 처분. 그 나라에서 실현주의(3.2.5)를 선택한 해에만 계산에 들어갑니다.",
+    base: { what: "실현주의로 다시 계산한 손익. 평가와 손상은 비워 둡니다", required: false }, adjust: (a, b) => [{ item: "GIR2015", amount: a - (b ?? 0), election: "3.2.5" }] },
+  { code: "I17", name: "그룹내 금융약정 비용", article: "3.2.7", items: ["GIR2017"], roles: ["interest", "expense"], partner: true, when: "저세율국 회사의 비용만 늘리고 고세율국 상대 회사의 과세소득은 늘리지 않는 약정", adjust: (a) => [{ item: "GIR2017", amount: a }] },
+  { code: "I20", name: "규제자본 분배금", article: "3.2.10", items: ["GIR2020"], roles: ["dividends_declared", "retained_earnings"], when: "은행·보험 규제에 따른 기타기본자본, 제한기본자본의 분배금을 자본에서 뺄 때", adjust: (a) => [{ item: "GIR2020", amount: -a }] },
+
+  { code: "T01", name: "대상조세", article: "4.2", items: ["GIR2001"], roles: ["current_tax"], tag: "covered_tax", when: "소득에 대한 당기법인세. 코드가 없고 그룹 상대방도 없는 당기법인세비용은 이것으로 봅니다." },
+  { code: "T02", name: "대상조세 아님", article: "4.1.3(a)", items: ["GIR2001", "GIR2405"], roles: ["current_tax"], tag: "not_covered_tax", when: "제외배당처럼 필라2 소득에서 빠지는 소득에 붙은 세금" },
+  { code: "T03", name: "배당 원천세를 지급회사에 배분", article: "4.3.2(e)", items: ["GIR2001"], roles: ["current_tax"], tag: "tax_to_payer", partner: true, when: "그룹사에서 배당을 받을 때 낸 원천세. 상대 그룹사(RASSC)에 배당한 회사를 넣습니다." },
+  { code: "T04", name: "비용으로 처리한 대상조세", article: "4.1.2(a)", items: ["GIR2001", "GIR2401"], roles: ["expense"], when: "판매비와관리비로 처리했지만 대상조세인 세금", adjust: (a) => [{ item: "GIR2001", amount: a }, { item: "GIR2401", amount: a }] },
+  { code: "T05", name: "불확실한 세무처리 세금", article: "4.1.3(d)", items: ["GIR2001", "GIR2408"], roles: ["current_tax"], tag: "covered_tax", when: "불확실한 세무처리 때문에 미리 인식한 당기법인세", adjust: (a) => [{ item: "GIR2408", amount: -a }] },
+  { code: "T06", name: "3년 안에 내지 않을 세금", article: "4.1.3(e)", items: ["GIR2001", "GIR2409"], roles: ["current_tax"], tag: "covered_tax", when: "회계연도 말부터 3년 안에 내지 않을 당기법인세", adjust: (a) => [{ item: "GIR2409", amount: -a }] },
+  { code: "T07", name: "불확실한 세무처리 세금의 납부", article: "4.1.2(c)", items: ["GIR2402"], roles: ["tax_payable"], when: "전에 T05로 뺀 세금을 실제로 냈을 때, 미지급법인세 줄에", adjust: (a) => [{ item: "GIR2402", amount: a }] },
+  { code: "T08", name: "수익으로 처리한 세금 환급", article: "4.1.3(c)", items: ["GIR2001", "GIR2407"], roles: ["other_income"], when: "대상조세 환급을 법인세비용이 아니라 수익으로 처리했을 때", adjust: (a) => [{ item: "GIR2001", amount: a }, { item: "GIR2407", amount: a }] },
+  { code: "T09", name: "법인세에서 뺀 적격 세액공제", article: "3.2.4, 4.1.2(d)", items: ["GIR2001", "GIR2014", "GIR2403"], roles: ["current_tax"], tag: "covered_tax", when: "4년 안에 환급되거나 시장에서 양도할 수 있는 세액공제를 법인세비용에서 뺐을 때",
+    adjust: (a) => [{ item: "GIR2014", amount: -a }, { item: "GIR2403", amount: -a }] },
+  { code: "T10", name: "수익으로 처리한 비적격 세액공제", article: "3.2.4, 4.1.3(b)", items: ["GIR2014", "GIR2406"], roles: ["other_income"], when: "그 밖의 세액공제를 수익으로 처리했을 때", adjust: (a) => [{ item: "GIR2014", amount: a }, { item: "GIR2406", amount: a }] },
+  { code: "T17", name: "기타포괄손익에 인식한 세금", article: "4.1.1(c)", items: ["GIR2417"], roles: ["oci", "other_equity", "retained_earnings"], when: "I04처럼 필라2 소득에 들어가는 자본 항목에 붙은 당기·이연법인세",
+    rate: { what: "이연법인세면 적용한 세율 (%)", required: false }, adjust: (a, _, r) => [{ item: "GIR2417", amount: r === null ? a : recast(a, r) }] },
+
+  { code: "D00", name: "이연법인세", article: "4.4.1", items: ["GIR2001", "GIR2416"], roles: ["deferred_tax"], tag: "covered_tax", when: "일시적차이의 발생과 소멸", rate: { what: "적용한 세율 (%). 15%를 넘으면 15%로 다시 계산합니다", required: true } },
+  { code: "D10", name: "결손금 이연법인세자산", article: "4.4.3", items: ["GIR2001", "GIR2416"], roles: ["deferred_tax"], tag: "covered_tax", when: "글로벌최저한세 결손에서 생긴 이연법인세자산", rate: { what: "적용한 세율 (%). 15%보다 낮아도 15%로 다시 계산합니다", required: true } },
+  outOfDeferred("D01", "GIR2501", "4.4.1(a)", "제외소득 관련 이연법인세", "필라2 소득에서 빠지는 항목의 이연법인세"),
+  outOfDeferred("D02", "GIR2502", "4.4.1(b)", "부인된 발생액", "불확실한 세무처리, 계열사 배당 예정분의 이연법인세"),
+  outOfDeferred("D03", "GIR2503", "4.4.1(b)", "미청구 발생액", "5년 안에 내지 않을 이연법인세부채 중 청구하지 않기로 선택한 것"),
+  outOfDeferred("D04", "GIR2504", "4.4.1(c)", "평가·인식 조정", "이연법인세자산의 실현 가능성을 다시 평가한 금액"),
+  outOfDeferred("D05", "GIR2505", "4.4.1(d)", "세율 변경 재측정", "세율이 바뀌어 다시 잰 금액"),
+  outOfDeferred("D06", "GIR2506", "4.4.1(e)", "세액공제의 발생과 사용", "이월세액공제의 이연법인세자산"),
+
+  { code: "W01", name: "적격 인건비", article: "5.3.3", items: [], roles: ["payroll"], tag: "eligible_payroll", when: "소재지국에서 일한 직원의 급여" },
+  { code: "W02", name: "적격 아닌 인건비", article: "5.3.3", items: [], roles: ["payroll"], tag: "not_eligible_payroll", when: "주로 다른 나라에서 일한 직원의 급여" },
+  { code: "A01", name: "재평가로 늘어난 유형자산", article: "5.3.4", items: [], roles: ["tangible"], tag: "not_eligible_tangible", when: "재평가 증가액. 고정자산 줄에는 필드를 붙일 수 없으므로 재평가용 계정을 따로 두고 계정 매핑의 기본 코드로 넣습니다." },
+];
+export const p2Code = (code: string | null | undefined) => P2_CODES.find((c) => c.code === code);
+
+/** Accounts where a line without a code cannot be calculated properly, and how it counts until accounting decides. */
+export const ASKS: Partial<Record<Role, { why: string; assumed?: LineAdjustment }>> = {
+  // For the first three the calculation itself reports what it assumed: see globe.ts.
+  dividend_income: { why: "제외배당인지 포함배당인지 알 수 없습니다" },
+  payroll: { why: "근무지를 알 수 없습니다" },
+  deferred_tax: { why: "이연법인세의 성격과 적용세율을 알 수 없습니다" },
+  investment_gain: { why: "지분율을 알 수 없어 제외지분손익인지 정할 수 없습니다", assumed: { item: "GIR2003", amount: 0, assumed: "지분율을 몰라 소득에 포함" } },
+  oci: { why: "기타포괄손익 중 재평가나 그 세금인지 알 수 없습니다", assumed: { item: "GIR2004", amount: 0, assumed: "재평가인지 몰라 소득에 넣지 않음" } },
+  retained_earnings: { why: "전기오류 수정이나 회계정책 변경인지 알 수 없습니다", assumed: { item: "GIR2008", amount: 0, assumed: "이유를 몰라 소득에 넣지 않음" } },
+};
+
+export interface Tagging { code: string | null; base: number | null; rate: number | null }
+export interface Treatment { tag: P2Tag | null; amount: number | null; adjustments: LineAdjustment[]; issue: string | null }
+
+/** What a line does in Pillar Two. A code that cannot be applied leaves the line in the books, with the reason. */
+export function treat(l: Tagging & { role: Role | null; amount: number; partner: boolean }): Treatment {
+  const ask = l.role ? ASKS[l.role] : undefined;
+  const open = (issue: string): Treatment => ({ tag: null, amount: null, adjustments: ask?.assumed ? [ask.assumed] : [], issue });
+  if (!l.code) {
+    if (l.role === "dividend_income" && l.partner) return { tag: "excluded_dividend", amount: null, adjustments: [], issue: null };
+    if (l.role === "current_tax" && l.partner) {
+      return { ...open("그룹사와의 세금입니다. 배당 원천세(T03)인지 알 수 없습니다"), adjustments: [{ item: "GIR2405", amount: 0, assumed: "배당 원천세인지 몰라 이 회사의 대상조세로 계산" }] };
+    }
+    return ask ? open(`필라2 코드가 없습니다. ${ask.why}`) : { tag: null, amount: null, adjustments: [], issue: null };
+  }
+  const c = p2Code(l.code);
+  if (!c) return open(`규격에 없는 필라2 코드입니다: ${l.code}`);
+  if (!l.role || !c.roles.includes(l.role)) return open(`${c.code} ${c.name}은(는) 이 계정에 쓸 수 없는 코드입니다`);
+  if (c.partner && !l.partner) return open(`${c.code} ${c.name}에는 상대 그룹사가 필요합니다`);
+  if (c.base?.required && l.base === null) return { ...open(`${c.code} ${c.name}에는 기준 금액(P2BASE)이 필요합니다: ${c.base.what}`), tag: c.tag ?? null, adjustments: [{ item: c.items[0], amount: 0, assumed: "기준 금액이 없어 회계 금액 그대로 계산" }] };
+  if (l.rate !== null && !(l.rate > 0 && l.rate <= 100)) return open("적용세율(P2RATE)은 0보다 크고 100 이하여야 합니다");
+  if (c.rate?.required && l.rate === null) return open(`${c.code} ${c.name}에는 적용세율(P2RATE)이 필요합니다`);
+  const partly = c.code === "I02" && l.base !== null;
+  if (partly && (l.base! * l.amount < 0 || Math.abs(l.base!) > Math.abs(l.amount))) return open("제외배당 금액(P2BASE)은 배당과 부호가 같고 배당보다 클 수 없습니다");
+  return {
+    tag: partly ? "included_dividend" : c.tag ?? null,
+    amount: l.role === "deferred_tax" && c.rate ? recast(l.amount, l.rate!, c.code === "D10") : null,
+    adjustments: c.adjust?.(l.amount, l.base, l.rate).map((x) => ({ ...x, amount: cents(x.amount) })).filter((x) => x.amount !== 0) ?? [],
+    issue: null,
+  };
+}

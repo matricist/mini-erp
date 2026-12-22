@@ -31,7 +31,7 @@ export type Values = Record<string, string | number | null | undefined>;
 export interface Field {
   key: string;
   label: string;
-  kind: "money" | "number" | "percent" | "select" | "company" | "security" | "counterparty" | "payee";
+  kind: "money" | "number" | "percent" | "select" | "company" | "security";
   /** derived: worked out from the records, never typed. entry: needed to record the event at all. optional: never asked for. */
   need: "derived" | "entry" | "optional" | "posting" | "pillar2";
   /** The amount may be negative. */
@@ -83,35 +83,24 @@ export interface EventType {
   build: (v: Values, ctx: Context) => { lines: Line[]; reasons: string[]; adjustments?: Adjustment[] };
 }
 
-export type ModuleKey = "investment" | "sales" | "purchase" | "asset" | "hr" | "vat" | "withholding" | "income" | "tax" | "closing";
-export type LegalForm = "corporation" | "individual";
+export type ModuleKey = "investment" | "sales" | "purchase" | "asset" | "hr" | "tax" | "closing";
 export const AREAS = ["업무", "세무", "결산"] as const;
 export interface Module {
   name: string;
   area: (typeof AREAS)[number];
   note: string;
   sap: string;
-  /** Its own screen under the company, for a module that is more than a form of events. */
-  path?: string;
-  /** Offered only to this legal form. */
-  only?: LegalForm;
   /** Ticked when a single company opens its books. */
   starter: boolean;
 }
-/** Every module. A new one needs a line here and its event types in rules.ts, or a screen of its own named by `path`. */
+/** Every module. A new one needs a line here and its event types in rules.ts. */
 export const MODULES: Record<ModuleKey, Module> = {
   sales: { name: "판매", area: "업무", note: "제품 매출과 매출원가", sap: "SD", starter: true },
   purchase: { name: "구매", area: "업무", note: "재고, 용역, 비품 구입", sap: "MM", starter: true },
   asset: { name: "고정자산", area: "업무", note: "설비 지출, 감가상각, 처분, 재평가", sap: "FI-AA", starter: true },
   hr: { name: "인사·급여", area: "업무", note: "급여, 퇴직연금, 주식기준보상", sap: "HCM", starter: true },
   investment: { name: "투자", area: "업무", note: "배당, 이자, 주식 취득과 처분", sap: "TRM", starter: false },
-  vat: { name: "부가가치세", area: "세무", note: "매출·매입 증빙, 공제 구분, 신고 금액", sap: "FI-GL", path: "vat", only: "individual", starter: true },
-  withholding: { name: "원천세", area: "세무", note: "급여, 일용직, 프리랜서 지급과 원천징수 신고 금액", sap: "HCM", path: "withholding", only: "individual", starter: true },
-  income: { name: "종합소득세", area: "세무", note: "세무조정, 소득공제, 세액공제, 신고 금액", sap: "FI-GL", path: "income-tax", only: "individual", starter: true },
-  tax: { name: "세금", only: "corporation", area: "세무", note: "법인세와 벌과금, 납부와 환급, 이연법인세", sap: "FI-GL", starter: true },
+  tax: { name: "세금", area: "세무", note: "법인세와 벌과금, 납부와 환급, 이연법인세", sap: "FI-GL", starter: true },
   closing: { name: "결산 조정", area: "결산", note: "외환손익, 전기오류, 채무면제", sap: "FI-GL", starter: true },
 };
 export const MODULE_KEYS = Object.keys(MODULES) as ModuleKey[];
-export const modulesFor = (form: LegalForm) => MODULE_KEYS.filter((k) => (MODULES[k].only ?? form) === form);
-/** Ticked for a new sole proprietor: sales and purchases go through the value added tax module instead. */
-export const INDIVIDUAL_STARTER: ReadonlySet<ModuleKey> = new Set(["vat", "withholding", "income", "asset", "closing"]);

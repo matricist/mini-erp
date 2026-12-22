@@ -1,4 +1,4 @@
-import { AREAS, MODULES, modulesFor } from "../../../../lib/events/types.ts";
+import { AREAS, MODULE_KEYS, MODULES } from "../../../../lib/events/types.ts";
 import { saveModules } from "../../../actions.ts";
 import { company, modulesOf } from "../../../data.ts";
 import { ActionForm } from "../../../forms.tsx";
@@ -14,7 +14,7 @@ export default async function Modules({ params }: { params: Promise<{ code: stri
         {AREAS.map((area) => (
           <fieldset className="card" key={area}>
             <legend>{area}</legend>
-            {modulesFor(c.legalForm).filter((k) => MODULES[k].area === area).map((k) => (
+            {MODULE_KEYS.filter((k) => MODULES[k].area === area).map((k) => (
               <label className="switch" key={k}><input type="checkbox" name="module" value={k} defaultChecked={on.includes(k)} /><b>{MODULES[k].name}</b> <span className="soft">{MODULES[k].note}</span></label>
             ))}
           </fieldset>

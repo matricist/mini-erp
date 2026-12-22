@@ -1,4 +1,5 @@
 import type { P2Tag } from "../lib/events/types.ts";
+import { p2Code } from "../lib/erp/codes.ts";
 import { consolidationEffect, pillar2Effect } from "../lib/events/trace.ts";
 import { consolidated, type EntryView, entryLines, yearData, inGroup } from "./data.ts";
 import { money } from "./ui.tsx";
@@ -16,9 +17,9 @@ export async function EntryTable({ entry }: { entry: EntryView }) {
         const at = { account, partnerId: l.partnerId, p2Tag: l.p2Tag as P2Tag | null, scope, entityId: entry.entityId };
         const p2 = pillar2Effect(at);
         return (
-          <tr key={l.no}><td className="name">{l.account} {account.name}</td><td className="n">{l.amount > 0 && money(l.amount)}</td><td className="n">{l.amount < 0 && money(-l.amount)}</td>
+          <tr key={l.no}><td className="name">{l.account} {account.name}{l.erpAccount && <><br /><span className="soft small">ERP {l.erpAccount}{l.text && ` · ${l.text}`}</span></>}</td><td className="n">{l.amount > 0 && money(l.amount)}</td><td className="n">{l.amount < 0 && money(-l.amount)}</td>
             {!solo && <><td className="name">{l.partner ?? <span className="soft">–</span>}</td><td>{consolidationEffect(at)}</td>
-            <td>{p2.startsWith("판단 필요") ? <span className="tag warn">{p2}</span> : p2}{l.p2Amount !== null && l.p2Amount !== l.amount && ` · ${money(l.p2Amount)}`}</td></>}</tr>
+            <td>{l.p2Code && <>{l.p2Code} {p2Code(l.p2Code)?.name}<br /></>}{l.p2Issue ? <span className="tag warn">검토 필요</span> : l.p2Code && !l.p2Tag ? null : p2.startsWith("판단 필요") ? <span className="tag warn">{p2}</span> : p2}{l.p2Amount !== null && l.p2Amount !== l.amount && ` · ${money(l.p2Amount)}`}</td></>}</tr>
         );
       })}</tbody>
     </table></div>

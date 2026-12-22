@@ -2,7 +2,7 @@
 import { type Account, type Company, consolidate, type Holding } from "../lib/consolidation/engine.ts";
 import { zeros } from "../lib/matrix.ts";
 import { type CostMethod, type Holding as Judgement, judgeHolding, type Movement } from "../lib/shares.ts";
-import type { LegalForm, P2Tag } from "../lib/events/types.ts";
+import type { P2Tag } from "../lib/events/types.ts";
 import { type AdjustmentLine, globe, type GlobeResult, type LedgerLine } from "../lib/pillar2/globe.ts";
 import { definition, type ElectionKey, type ElectionRecord, isElected, sameTarget, type Target } from "../lib/pillar2/elections.ts";
 import type { ItemCode } from "../lib/pillar2/items.ts";
@@ -23,7 +23,6 @@ export interface Entity extends Company {
   flowThrough: boolean;
   pe: boolean;
   employees: number;
-  legalForm: LegalForm;
 }
 export interface Rule extends JurisdictionLaw {
   jurisdiction: string;
@@ -33,7 +32,7 @@ export interface Rule extends JurisdictionLaw {
 /** The companies of a year, or all of them. */
 export const listEntities = (db: Queryable, year: number | null = null) => db.query<Entity>(
   `select id, code, name, currency, jurisdiction, controller_id as "controllerId", is_upe as "isUpe", equity_method as "equityMethod",
-          is_excluded as excluded, is_investment as investment, is_flow_through as "flowThrough", is_pe as pe, employees::float8 as employees, legal_form as "legalForm",
+          is_excluded as excluded, is_investment as investment, is_flow_through as "flowThrough", is_pe as pe, employees::float8 as employees,
           tin, tin_type as "tinType", excluded_type as "excludedType"
    from entities where $1::int is null or coalesce(first_year, 0) <= $1 order by id`, [year]);
 export const listAccounts = (db: Queryable) => db.query<Account>("select code, name, category, translation, role from accounts order by code");
@@ -80,10 +79,10 @@ export async function loadYear(db: Queryable, year: number) {
     `select seller_id as "sellerId", buyer_id as "buyerId", opening::float8 as opening, closing::float8 as closing, tax_rate::float8 as "taxRate"
      from inventory_profits where fiscal_year = $1`, [year]);
   // They count while their event stands: a reversed, cancelled or unapproved event brings none.
-  const adjustments = await db.query<{ eventId: number; sourceId: number; entityId: number; item: ItemCode; amount: number; election: ElectionKey | null; assumed: string | null }>(
-    `select a.event_id as "eventId", b.entity_id as "sourceId", a.entity_id as "entityId", a.item, a.amount::float8 as amount, a.election, a.assumed
-     from p2_adjustments a join business_events b on b.id = a.event_id
-     where b.fiscal_year = $1 and b.status in ('posted', 'no_entry') order by a.id`, [year]);
+  const adjustments = await db.query<{ eventId: number | null; entryId: number | null; sourceId: number; entityId: number; item: ItemCode; amount: number; election: ElectionKey | null; assumed: string | null }>(
+    `select a.event_id as "eventId", a.entry_id as "entryId", coalesce(b.entity_id, j.entity_id) as "sourceId", a.entity_id as "entityId", a.item, a.amount::float8 as amount, a.election, a.assumed
+     from p2_adjustments a left join business_events b on b.id = a.event_id left join journal_entries j on j.id = a.entry_id
+     where (b.fiscal_year = $1 and b.status in ('posted', 'no_entry')) or (j.fiscal_year = $1 and j.status = 'posted') order by a.id`, [year]);
   const elections = await listElections(db);
   const [yearInputs = { eurRate: null, upeTaxRate: null, inScope: true }] = await db.query<{ eurRate: number | null; upeTaxRate: number | null; inScope: boolean }>(
     `select in_scope as "inScope", eur_rate::float8 as "eurRate", upe_tax_rate::float8 as "upeTaxRate" from p2_year_inputs where fiscal_year = $1`, [year]);

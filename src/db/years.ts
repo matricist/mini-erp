@@ -2,7 +2,6 @@
 import type { Database, Queryable } from "./client.ts";
 import { insertEntry } from "./ledger.ts";
 import { loadYear, missingRates, type YearData } from "./queries.ts";
-import { carryProfiles, refuseUnfiled } from "./tax.ts";
 
 interface Year { year: number; closed: boolean }
 export const listYears = (db: Queryable) => db.query<Year>("select year, closed from fiscal_years order by year");
@@ -26,7 +25,6 @@ export function openNextYear(db: Database): Promise<number> {
       `insert into jurisdiction_rules (fiscal_year, jurisdiction, name, iir, qiir, domestic_iir, self_iir, qutpr, qdmtt)
        select $1, jurisdiction, name, iir, qiir, domestic_iir, self_iir, qutpr, qdmtt from jurisdiction_rules where fiscal_year = $2`, [next, last.year]);
     await tx.query("insert into p2_year_inputs (fiscal_year, upe_tax_rate) select $1, upe_tax_rate from p2_year_inputs where fiscal_year = $2", [next, last.year]);
-    await carryProfiles(tx, last.year, next);
     if (last.closed) await carryOver(tx, last.year, next);
     return next;
   });
@@ -40,16 +38,14 @@ export function closeYear(db: Database, year: number): Promise<void> {
     if (row.closed) throw new Error("이미 마감한 연도입니다.");
     const earlier = all.find((y) => y.year < year && !y.closed);
     if (earlier) throw new Error(`먼저 ${earlier.year}년을 마감해 주세요.`);
-    const [n] = await tx.query<{ waiting: number; drafts: number }>(
+    const [n] = await tx.query<{ waiting: number; drafts: number; reviews: number }>(
       `select (select count(*) from business_events where fiscal_year = $1 and status = 'needs_judgement')::int as waiting,
-              (select count(*) from journal_entries where fiscal_year = $1 and status = 'draft')::int as drafts`, [year]);
+              (select count(*) from journal_entries where fiscal_year = $1 and status = 'draft')::int as drafts,
+              (select count(*) from erp_reviews where fiscal_year = $1 and status = 'open')::int as reviews`, [year]);
     if (n.waiting) throw new Error(`판단이 필요한 거래가 ${n.waiting}건 남아 있습니다.`);
+    if (n.reviews) throw new Error(`장부에 넣지 못한 ERP 전표가 ${n.reviews}건 남아 있습니다. 검토 필요 목록에서 정리해 주세요.`);
     if (n.drafts) throw new Error(`승인하지 않은 전표가 ${n.drafts}건 남아 있습니다.`);
-    await refuseUnfiled(tx, year);
-    if (all.some((y) => y.year === year + 1)) {
-      await carryOver(tx, year, year + 1);
-      await carryProfiles(tx, year, year + 1);
-    }
+    if (all.some((y) => y.year === year + 1)) await carryOver(tx, year, year + 1);
     await tx.query("update fiscal_years set closed = true where year = $1", [year]);
   });
 }
@@ -74,7 +70,7 @@ async function carryOver(tx: Queryable, year: number, next: number): Promise<voi
     `select distinct e.name from journal_entries j join entities e on e.id = j.entity_id
      where j.fiscal_year = $1 and j.source = 'opening' and j.entity_id in (select entity_id from journal_entries where fiscal_year = $2 and status = 'posted')
        and not exists (select 1 from journal_entries r where r.reverses_id = j.id)`, [next, year]);
-  if (typed.length) throw new Error(`${next}년에 직접 입력한 기초잔액이 있습니다: ${typed.map((t) => t.name).join(", ")}. 먼저 역분개해 주세요.`);
+  if (typed.length) throw new Error(`${next}년에 직접 입력한 기초잔액이 있습니다: ${typed.map((t) => t.name).join(", ")}. 먼저 역분개하거나 가져오기를 취소해 주세요.`);
 
   const accounts = new Map(d.accounts.map((a) => [a.code, a])), retained = d.accounts.find((a) => a.role === "retained_earnings")!.code;
   for (const e of d.entities) {

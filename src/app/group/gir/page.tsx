@@ -22,7 +22,7 @@ export default async function InformationReturn() {
       <Head title="필라2 신고서 (GIR)">필라2 계산과 의사결정 기록을 OECD 글로벌최저한세 정보신고서 XML로 만듭니다. 세액은 새로 계산하지 않고 필라2 화면의 숫자를 옮깁니다.</Head>
       {stops.length > 0 ? <div className="note"><b>아직 만들 수 없습니다.</b><List of={stops} /></div>
         : errors.length > 0 ? <div className="note"><b>OECD 스키마 검사를 통과하지 못했습니다.</b><ul>{errors.map((x) => <li key={x}>{x}</li>)}</ul></div>
-        : <div className="note ok"><b>{year}년 신고서를 만들었고 OECD 스키마 1.0 검사를 통과했습니다.</b> <a href="/group/gir/download" download>XML 내려받기</a></div>}
+        : <div className="note ok"><b>{year}년 신고서를 만들었고 OECD 스키마 1.0 검사를 통과했습니다.</b> <a href="/group/gir/download" download>XML 내려받기</a> · <a href="/group/gir/excel" download>엑셀 신고서 내려받기</a><br /><span className="small">엑셀은 XML과 같은 내용을 항목 이름과 함께 표로 옮긴 것입니다.</span></div>}
       {notes.length > 0 && <div className="note" style={{ marginTop: 12 }}><b>확인할 점</b><List of={notes} /></div>}
 
       <h2>나라별로 담기는 내용</h2>

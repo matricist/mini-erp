@@ -55,7 +55,8 @@ export async function migrate(db: Database): Promise<string[]> {
   const applied: string[] = [];
   for (const name of readdirSync(MIGRATIONS).filter((f) => f.endsWith(".sql")).sort()) {
     if (done.has(name)) continue;
-    await db.exec(`begin;\n${readFileSync(path.join(MIGRATIONS, name), "utf8")}\ninsert into erp_migrations (name) values ('${name}');\ncommit;`);
+    // Statements sent together are one transaction: a migration that fails leaves nothing behind.
+    await db.exec(`${readFileSync(path.join(MIGRATIONS, name), "utf8")}\ninsert into erp_migrations (name) values ('${name}');`);
     applied.push(name);
   }
   return applied;
@@ -63,14 +64,14 @@ export async function migrate(db: Database): Promise<string[]> {
 
 const globals = globalThis as unknown as { erpDatabase?: Promise<Database> };
 
-/** The database of the app. PGlite is migrated on first use; a public demo starts with the sample group. */
+/** The database of the app. PGlite is migrated on first use; a public demo starts with the sample group as its ERP sends it. */
 export function database(): Promise<Database> {
   globals.erpDatabase ??= (async () => {
     if (process.env.DATABASE_URL) return openPostgres(process.env.DATABASE_URL);
     const memory = process.env.PGLITE_DIR === "memory" || Boolean(process.env.VERCEL);
     const db = await openPglite(memory ? undefined : path.resolve(/* turbopackIgnore: true */ process.env.PGLITE_DIR ?? ".data/erp"));
     await migrate(db);
-    if (process.env.DEMO_READONLY === "1" || process.env.VERCEL) await (await import("./seed.ts")).seed(db);
+    if (process.env.DEMO_READONLY === "1" || process.env.VERCEL) await (await import("./sample-erp.ts")).seedErp(db);
     return db;
   })().catch((e) => {
     globals.erpDatabase = undefined;

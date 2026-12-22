@@ -31,7 +31,7 @@ export interface Problem {
   /** The screen where it is settled. */
   href?: string;
 }
-export interface Return { xml: string | null; reference: string; problems: Problem[]; units: ReportedUnit[] }
+export interface Return { xml: string | null; /** What the file says, for the workbook. */ tree: Element | null; reference: string; problems: Problem[]; units: ReportedUnit[] }
 /** One separately calculated part of a jurisdiction, as the screen lists it. */
 export interface ReportedUnit { jurisdiction: string; subgroup: string | null; receivers: string[]; taxedBy: string[]; safeHarbour: boolean; etr: number | null; topup: number; qdmtt: number }
 
@@ -359,7 +359,7 @@ export function informationReturn(d: YearData, p: Pillar2, filing: Filing, optio
     jurisdiction: u.jurisdiction, subgroup: u.kinds.length ? (u.top === null ? "" : d.entities[u.top].name) : null, receivers: forSection(u.jurisdiction), taxedBy: taxedBy(u),
     safeHarbour: u.test !== null, etr: u.calculated?.etr ?? null, topup: u.calculated?.topup ?? 0, qdmtt: u.calculated?.qdmtt ?? 0,
   })).sort((a, b) => a.jurisdiction.localeCompare(b.jurisdiction));
-  if (upe === null || filer === null) return { xml: null, reference, problems, units: listed };
+  if (upe === null || filer === null) return { xml: null, tree: null, reference, problems, units: listed };
 
   const from = d.entities[filer].jurisdiction;
   const root = group("GLOBE_OECD",
@@ -373,5 +373,6 @@ export function informationReturn(d: YearData, p: Pillar2, filing: Filing, optio
       units.toSorted((a, b) => a.jurisdiction.localeCompare(b.jurisdiction)).map(summary), jurisdictions.map(section), attribution))!;
   root.attributes.version = "1.0";
   const xml = document(root);
-  return { xml: problems.some((x) => x.stops) ? null : xml, reference, problems, units: listed };
+  const stopped = problems.some((x) => x.stops);
+  return { xml: stopped ? null : xml, tree: stopped ? null : root, reference, problems, units: listed };
 }

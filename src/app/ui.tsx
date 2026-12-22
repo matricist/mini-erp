@@ -12,7 +12,7 @@ export const STATUS: Record<string, [label: string, tone: string]> = {
   needs_judgement: ["판단 필요", "warn"], awaiting_approval: ["승인 대기", "warn"], posted: ["전표 확정", "ok"],
   no_entry: ["전표 없음", ""], void: ["취소", ""], draft: ["임시", "warn"],
 };
-export const SOURCE: Record<string, string> = { manual: "회계 직접 입력", event: "모듈 거래", opening: "기초잔액", pillar2: "필라2", tax: "세금 신고", reversal: "역분개" };
+export const SOURCE: Record<string, string> = { manual: "회계 직접 입력", event: "모듈 거래", opening: "기초잔액", pillar2: "필라2", reversal: "역분개", import: "ERP에서 가져옴" };
 
 export function Status({ value }: { value: string }) {
   const [label, tone] = STATUS[value] ?? [value, ""];
