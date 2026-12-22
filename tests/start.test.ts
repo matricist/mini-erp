@@ -3,7 +3,7 @@ import { type Database, migrate, openPglite } from "../src/db/client.ts";
 import * as ledger from "../src/db/ledger.ts";
 import { consolidation, loadYear, pillar2 } from "../src/db/queries.ts";
 import { seed } from "../src/db/seed.ts";
-import { startCompany } from "../src/db/start.ts";
+import { setModules, startCompany } from "../src/db/start.ts";
 import { bookFields, bookText } from "../src/lib/events/books.ts";
 import { EVENT_TYPES, eventType } from "../src/lib/events/rules.ts";
 import { separateStatements } from "../src/lib/statements.ts";
@@ -40,6 +40,15 @@ describe("one company without a group", () => {
     }
     expect(eventType("sale").fields.length).toBeGreaterThan(bookFields(eventType("sale")).length);
     expect(bookText("비용입니다. 필라2 소득에 다시 더합니다 (3.2.1(g)).")).toBe("비용입니다.");
+  });
+  it("records only in the modules it has turned on, and keeps what was recorded", async () => {
+    const sale = () => ledger.recordEvent(db, { type: "sale", entityId: company, date: "2026-06-30", description: "", values: { amount: 1, settlement: "cash", control: "no" } });
+    const count = async () => (await db.query<{ n: number }>("select count(*)::int as n from journal_entries"))[0].n, before = await count();
+    await setModules(db, company, ["purchase"]);
+    await expect(sale()).rejects.toThrow("꺼 둔 모듈");
+    expect(await count()).toBe(before);
+    await setModules(db, company, ["sales"]);
+    expect((await sale()).status).toBe("posted");
   });
   it("opens its books once", async () => {
     await expect(startCompany(db, { name: "둘째", jurisdiction: "KR", currency: "KRW", year: 2026 })).rejects.toThrow("이미 자료");

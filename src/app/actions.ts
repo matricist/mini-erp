@@ -7,7 +7,7 @@ import { draftPillar2Entries } from "../db/queries.ts";
 import { seed } from "../db/seed.ts";
 import * as start from "../db/start.ts";
 import { EVENT_TYPES, eventType } from "../lib/events/rules.ts";
-import { P2_TAGS, type Values } from "../lib/events/types.ts";
+import { MODULE_KEYS, P2_TAGS, type Values } from "../lib/events/types.ts";
 import { companyPath, currentYear, eventPath } from "./data.ts";
 
 export interface FormState { error?: string; done?: string }
@@ -167,14 +167,23 @@ export async function saveElections(_: FormState, f: FormData) {
   });
 }
 
+export async function saveModules(_: FormState, f: FormData) {
+  return change(async () => {
+    const entity = number(f, "entity", "회사"), on = f.getAll("module");
+    await (await database()).transaction((tx) => start.setModules(tx, entity, MODULE_KEYS.filter((k) => on.includes(k))));
+    return "모듈을 저장했습니다.";
+  });
+}
+
 // ---- The first screen
 export async function startCompany(_: FormState, f: FormData) {
   return change(async () => {
     const [name, currency, jurisdiction, year] = [text(f, "name"), text(f, "currency").toUpperCase(), text(f, "jurisdiction").toUpperCase(), number(f, "year", "회계연도")];
     if (!name) throw new Error("회사명을 입력해 주세요.");
     checkPlace(jurisdiction, currency);
+    const on = f.getAll("module");
     if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new Error("회계연도는 2026처럼 네 자리로 입력해 주세요.");
-    await start.startCompany(await database(), { name, currency, jurisdiction, year });
+    await start.startCompany(await database(), { name, currency, jurisdiction, year, modules: MODULE_KEYS.filter((k) => on.includes(k)) });
   });
 }
 export async function startSample(_: FormState, _f: FormData) {

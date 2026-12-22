@@ -11,7 +11,7 @@ export default async function CompanyHome({ params }: { params: Promise<{ code: 
   const waiting = recorded.filter((e) => e.status === "needs_judgement");
   const posted = await entries("and j.entity_id = $2 and j.status = 'posted'", [c.id]);
   const steps: [href: string, step: string, value: string, note: string, warn?: boolean][] = [
-    ["events", "1. 모듈 거래", `${recorded.length}건`, "투자·판매·구매·자산·급여·세무·결산"],
+    ["events", "1. 모듈 거래", `${recorded.length}건`, "켜 둔 모듈에서 입력한 거래"],
     ["inbox", "2. 판단 필요", `${counts.judgement}건`, "정보가 모자라 회계가 답할 거래", counts.judgement > 0],
     ["journals", "3. 전표", `${posted.length}건`, counts.approval ? `승인 대기 ${counts.approval}건` : "자동 전표와 직접 입력한 전표"],
     ["trial-balance", "4. 시산표", `${new Set(lines.map((l) => l.account)).size}개 계정`, "계정별 합계"],

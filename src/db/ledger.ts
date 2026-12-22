@@ -172,6 +172,9 @@ export function recordEvent(db: Database, e: NewEvent): Promise<{ id: number; st
   return db.transaction(async (tx) => {
     const type = eventType(e.type);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(e.date)) throw new Error("거래일을 입력해 주세요.");
+    if (!type.offLedger && (await tx.query("select 1 from entity_modules where entity_id = $1 and module = $2 and not enabled", [e.entityId, type.module])).length) {
+      throw new Error("이 회사에서 꺼 둔 모듈입니다. 모듈 관리에서 켜 주세요.");
+    }
     const values = Object.fromEntries(type.fields.filter((f) => f.need !== "derived").map((f) => [f.key, e.values[f.key] ?? null]).filter(([, v]) => v !== null && v !== ""));
     const [{ id }] = await tx.query<{ id: number }>(
       `insert into business_events (type, entity_id, fiscal_year, event_date, description, payload, status)

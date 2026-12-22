@@ -78,6 +78,8 @@ button:disabled { opacity: .55; cursor: default; }
 .flow .warn b { color: var(--warn); }
 .choose { max-width: 1000px; margin: 0 auto; padding-top: 56px; }
 .picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+fieldset { margin: 0; min-width: 0; } legend { font-weight: 600; padding: 0 6px; }
+.switch { display: flex; gap: 6px; align-items: center; padding: 6px 0; }
 .companies a { display: inline-flex; gap: 6px; align-items: center; }
 .pick { display: grid; gap: 4px; align-content: start; justify-items: start; padding: 14px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; color: var(--soft); text-decoration: none; font-size: 13px; }
 .pick b { color: var(--ink); font-size: 15px; }

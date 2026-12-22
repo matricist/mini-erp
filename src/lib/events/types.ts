@@ -83,12 +83,25 @@ export interface EventType {
 }
 
 export type ModuleKey = "investment" | "sales" | "purchase" | "asset" | "hr" | "tax" | "closing";
-export const MODULES: Record<ModuleKey, { name: string; sap: string }> = {
-  investment: { name: "투자", sap: "TRM" },
-  sales: { name: "판매", sap: "SD" },
-  purchase: { name: "구매", sap: "MM" },
-  asset: { name: "고정자산", sap: "FI-AA" },
-  hr: { name: "인사·급여", sap: "HCM" },
-  tax: { name: "세무", sap: "FI-GL" },
-  closing: { name: "결산", sap: "FI-GL" },
+export const AREAS = ["업무", "세무", "결산"] as const;
+export interface Module {
+  name: string;
+  area: (typeof AREAS)[number];
+  note: string;
+  sap: string;
+  /** Its own screen under the company, for a module that is more than a form of events. */
+  path?: string;
+  /** Ticked when a single company opens its books. */
+  starter: boolean;
+}
+/** Every module. A new one needs a line here and its event types in rules.ts, or a screen of its own named by `path`. */
+export const MODULES: Record<ModuleKey, Module> = {
+  sales: { name: "판매", area: "업무", note: "제품 매출과 매출원가", sap: "SD", starter: true },
+  purchase: { name: "구매", area: "업무", note: "재고, 용역, 비품 구입", sap: "MM", starter: true },
+  asset: { name: "고정자산", area: "업무", note: "설비 지출, 감가상각, 처분, 재평가", sap: "FI-AA", starter: true },
+  hr: { name: "인사·급여", area: "업무", note: "급여, 퇴직연금, 주식기준보상", sap: "HCM", starter: true },
+  investment: { name: "투자", area: "업무", note: "배당, 이자, 주식 취득과 처분", sap: "TRM", starter: false },
+  tax: { name: "세금", area: "세무", note: "법인세와 벌과금, 납부와 환급, 이연법인세", sap: "FI-GL", starter: true },
+  closing: { name: "결산 조정", area: "결산", note: "외환손익, 전기오류, 채무면제", sap: "FI-GL", starter: true },
 };
+export const MODULE_KEYS = Object.keys(MODULES) as ModuleKey[];

@@ -1,16 +1,18 @@
 import Link from "next/link";
 import { bookFields } from "../../../../lib/events/books.ts";
 import { EVENT_TYPES } from "../../../../lib/events/rules.ts";
-import { MODULES, type ModuleKey } from "../../../../lib/events/types.ts";
+import { MODULES } from "../../../../lib/events/types.ts";
 import { createEvent } from "../../../actions.ts";
-import { alone, company, companyPath, currentYear, events, yearData } from "../../../data.ts";
+import { alone, company, companyPath, currentYear, events, modulesOf, yearData } from "../../../data.ts";
 import { EventForm } from "../../../forms.tsx";
 import { Head, money, Status, Tabs } from "../../../ui.tsx";
 
 export default async function Events({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ module?: string; type?: string }> }) {
   const c = await company(params), base = companyPath(c);
   const q = await searchParams;
-  const module = (q.module && q.module in MODULES ? q.module : "investment") as ModuleKey;
+  const on = (await modulesOf(c.id)).filter((k) => !MODULES[k].path);
+  if (!on.length) return <Head title="모듈 거래">켜 둔 모듈이 없습니다. <Link href={`${base}/modules`}>모듈 관리</Link>에서 쓸 모듈을 켜거나 <Link href={`${base}/journals/new`}>전표를 직접 입력</Link>하세요.</Head>;
+  const module = on.find((k) => k === q.module) ?? on[0];
   const types = EVENT_TYPES.filter((t) => t.module === module && !t.offLedger);
   const type = types.find((t) => t.key === q.type) ?? types[0];
   const [d, year, solo] = [await yearData(), await currentYear(), await alone()];
@@ -19,7 +21,7 @@ export default async function Events({ params, searchParams }: { params: Promise
   return (
     <>
       <Head title="모듈 거래">아는 것만 입력하세요. 정보가 충분하면 전표가 만들어지고, 모자라면 이 회사의 판단 필요 목록으로 갑니다.{!solo && " 필라2에만 필요한 정보는 그룹에서 나중에 답해도 됩니다."}</Head>
-      <Tabs current={`${base}/events?module=${module}`} items={Object.entries(MODULES).map(([k, m]) => [`${base}/events?module=${k}`, m.name])} />
+      <Tabs current={`${base}/events?module=${module}`} items={on.map((k) => [`${base}/events?module=${k}`, MODULES[k].name])} />
       <section className="card">
         <div className="row" style={{ marginBottom: 16 }}>
           {types.map((t) => <Link key={t.key} className={`button ${t.key === type.key ? "" : "plain"}`} href={`${base}/events?module=${module}&type=${t.key}`}>{t.name}</Link>)}

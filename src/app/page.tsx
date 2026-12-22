@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { EVENT_TYPES, eventType } from "../lib/events/rules.ts";
-import { MODULES, type ModuleKey } from "../lib/events/types.ts";
+import { eventType } from "../lib/events/rules.ts";
+import { MODULE_KEYS, MODULES } from "../lib/events/types.ts";
 import { startCompany, startSample } from "./actions.ts";
-import { alone, companyPath, currentYear, entries, events, pending, started, yearData } from "./data.ts";
+import { alone, companyPath, currentYear, entries, events, modulesOf, pending, started, yearData } from "./data.ts";
 import { ActionForm } from "./forms.tsx";
 
 /** The first screen: straight into the modules of a company, its closing, or the group. */
@@ -11,6 +11,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
   const [year, d, counts, solo, q] = [await currentYear(), await yearData(), await pending(), await alone(), await searchParams];
   const c = d.entities.find((e) => e.code === q.company) ?? d.entities[0], base = companyPath(c), n = counts.get(c.id)!;
   const waiting = await events("and b.entity_id = $2 and b.status = 'needs_judgement'", [c.id]);
+  const on = await modulesOf(c.id);
   const open = [...counts.values()].reduce((s, x) => s + x.pillar2, 0);
   const empty = (await entries("and j.entity_id = $2", [c.id])).length === 0;
   const books: [href: string, name: string, note: string, warn?: string | false][] = [
@@ -28,12 +29,13 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
         return <Link key={e.id} href={`/?company=${encodeURIComponent(e.code)}`} aria-current={e.id === c.id ? "page" : undefined}>{e.name}{k > 0 && <span className="count" title="판단과 승인을 기다리는 거래">{k}</span>}</Link>;
       })}</nav>}
       {empty && <p className="note ok">처음이라면 <Link href={`${base}/journals/new?opening=1`}>기초잔액</Link>부터 입력하세요. 새로 만든 회사라 잔액이 없으면 바로 거래를 입력해도 됩니다.</p>}
-      <h2>모듈</h2>
-      <div className="picks">{(Object.keys(MODULES) as ModuleKey[]).map((m) => {
-        const types = EVENT_TYPES.filter((t) => t.module === m && !t.offLedger), k = waiting.filter((e) => eventType(e.type).module === m).length;
+      <h2>모듈 <Link className="small" href={`${base}/modules`}>켜고 끄기</Link></h2>
+      {on.length === 0 && <p className="card">켜 둔 모듈이 없습니다. 전표를 직접 입력해 결산할 수 있습니다.</p>}
+      <div className="picks">{on.map((m) => {
+        const k = waiting.filter((e) => eventType(e.type).module === m).length;
         return (
-          <Link className="pick" key={m} href={`${base}/events?module=${m}`}>
-            <b>{MODULES[m].name}</b><span>{types.slice(0, 3).map((t) => t.name).join(", ")}{types.length > 3 && ` 외 ${types.length - 3}가지`}</span>
+          <Link className="pick" key={m} href={`${base}/${MODULES[m].path ?? `events?module=${m}`}`}>
+            <b>{MODULES[m].name}</b><span>{MODULES[m].note}</span>
             {k > 0 && <span className="tag warn">판단 필요 {k}건</span>}
           </Link>
         );
@@ -66,6 +68,9 @@ function Start() {
             <label className="field">회계연도 (1월~12월)<input name="year" required inputMode="numeric" defaultValue={new Date().getFullYear()} /></label>
             <label className="field">통화<input name="currency" required maxLength={3} defaultValue="KRW" /></label>
             <label className="field">소재지국<input name="jurisdiction" required maxLength={2} defaultValue="KR" /></label>
+            <div className="full"><div className="soft small">쓸 모듈 (나중에 바꿀 수 있습니다)</div><div className="checks" style={{ marginTop: 6 }}>{MODULE_KEYS.map((k) => (
+              <label key={k}><input type="checkbox" name="module" value={k} defaultChecked={MODULES[k].starter} />{MODULES[k].name}</label>
+            ))}</div></div>
           </ActionForm>
         </section>
         <section className="card">
