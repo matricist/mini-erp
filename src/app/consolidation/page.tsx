@@ -29,7 +29,7 @@ export default async function ConsolidationPage({ searchParams }: { searchParams
           <section><h2 style={{ marginTop: 0 }}>연결재무상태표</h2><div className="scroll"><table><tbody>
             {section("자산")}{list("asset", 1)}{line("자산 합계", t.assets, true)}
             {section("부채")}{list("liability", -1)}{line("부채 합계", t.liabilities, true)}
-            {section("자본")}{line("자본금", t.capital)}{line("이익잉여금", t.retainedEarnings)}{line("해외사업환산차이", t.cta)}{line("비지배지분", t.nci)}{line("자본 합계", t.ownersEquity + t.nci, true)}
+            {section("자본")}{line("자본금", t.capital)}{line("이익잉여금", t.retainedEarnings)}{line("해외사업환산차이", t.cta)}{Math.abs(t.oci) >= 0.5 && line("기타포괄손익누계액", t.oci)}{line("비지배지분", t.nci)}{line("자본 합계", t.ownersEquity + t.nci, true)}
           </tbody></table></div></section>
           <section><h2 style={{ marginTop: 0 }}>연결손익계산서</h2><div className="scroll"><table><tbody>
             {section("수익")}{list("revenue", -1)}{section("비용")}{list("expense", 1)}

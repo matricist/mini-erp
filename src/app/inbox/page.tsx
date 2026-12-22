@@ -6,7 +6,7 @@ import { AnswerForm } from "../forms.tsx";
 import { Head, money } from "../ui.tsx";
 
 export default async function Inbox() {
-  const list = await events("and (b.status = 'needs_judgement' or (b.pillar2_open and b.status in ('posted', 'awaiting_approval')))");
+  const list = await events("and (b.status = 'needs_judgement' or (b.pillar2_open and b.status in ('posted', 'awaiting_approval', 'no_entry')))");
   const ids = new Set((await yearData()).entities.map((e) => e.id));
   return (
     <>
@@ -20,7 +20,7 @@ export default async function Inbox() {
         return (
           <article className="card two" key={`${e.id}-${questions.map((q) => q.key).join()}`}>
             <div>
-              <span className="tag warn">{waiting ? "전표 보류" : "전표 확정, 필라2 보류"}</span>
+              <span className="tag warn">{waiting ? "전표 보류" : e.status === "no_entry" ? "필라2 보류" : "전표 확정, 필라2 보류"}</span>
               <h2 style={{ margin: "8px 0 2px" }}><Link href={`/events/${e.id}`}>{e.description || type.name}</Link></h2>
               <p className="soft">{e.entity} · {type.name} · {e.date}</p>
               <p><b>{money(Number(e.payload.amount))} {e.currency}</b></p>

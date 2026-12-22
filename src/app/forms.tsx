@@ -36,7 +36,7 @@ function Input({ field: f, value, set, companies, answering }: { field: Field; v
       {f.kind === "select"
         ? <select {...common} required={f.need === "entry"}><option value="">{missing ? "모름 (회계에서 판단)" : "선택"}</option>{f.options!.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         : f.kind === "company"
-          ? <select {...common}><option value="">외부</option>{companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+          ? <select {...common} required={f.need === "entry"}><option value="">{f.need === "entry" ? "선택" : "외부"}</option>{companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
           : <input {...common} inputMode="decimal" required={f.need === "entry"} placeholder={missing ? "모르면 비워 두세요" : undefined} />}
     </label>
   );

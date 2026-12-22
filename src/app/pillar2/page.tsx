@@ -1,13 +1,16 @@
 import Link from "next/link";
-import { type Item, ITEMS } from "../../lib/pillar2/globe.ts";
-import { draftPillar2 } from "../actions.ts";
-import { minimumTax, yearData } from "../data.ts";
+import { Fragment } from "react";
+import type { GlobeResult } from "../../lib/pillar2/globe.ts";
+import { ADJUSTMENTS, ELECTIONS, type ItemGroup, type ItemSource } from "../../lib/pillar2/items.ts";
+import { eventType } from "../../lib/events/rules.ts";
+import { draftPillar2, saveElections } from "../actions.ts";
+import { events, minimumTax, taggedEvents, yearData } from "../data.ts";
 import { ActionForm } from "../forms.tsx";
 import { Head, mm, percent, Tabs } from "../ui.tsx";
 
-const TABS: [string, string][] = [["jurisdictions", "국가별 추가세액"], ["income", "소득과 대상조세"], ["allocation", "누가 내는가"]];
-const TOTALS = new Set<Item>(["income", "covered", "sbie"]);
-const SOURCE_ROLE: Partial<Record<Item, string>> = { taxes: "current_tax", dividends: "dividend_income", currentTax: "current_tax", deferredTax: "deferred_tax", payroll: "payroll", tangible: "tangible" };
+const TABS: [string, string][] = [["jurisdictions", "국가별 추가세액"], ["income", "소득과 대상조세"], ["items", "조정 항목"], ["elections", "선택"], ["allocation", "누가 내는가"]];
+const GROUPS: [ItemGroup, string][] = [["income", "분모: 소득 조정"], ["tax", "분자: 당기세금 조정"], ["deferred", "분자: 이연법인세 조정"]];
+const SOURCE_NAME: Record<ItemSource, string> = { ledger: "전표에서 계산", event: "거래에서 자동", manual: "직접 입력" };
 
 export default async function Pillar2({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const q = await searchParams;
@@ -21,6 +24,22 @@ export default async function Pillar2({ searchParams }: { searchParams: Promise<
     return `${j === "none" ? "무국적" : country(j)}${head ? ` · ${head} 그룹` : ""}${ie === "ie" ? " · 투자기업" : ""}`;
   };
   const open = d.entities.flatMap((e) => p.base.get(e.id)!.open.map((o) => ({ ...o, entity: e })));
+  const countries = [...new Set(d.entities.map((e) => e.jurisdiction))];
+  const code = (role: string) => d.accounts.find((a) => a.role === role)?.code;
+  const names = new Map(tab === "items" ? (await events()).map((e) => [e.id, e.description || eventType(e.type).name]) : []);
+  const elected = (entityId: number, article: string) => d.elections.some((x) => x.article === article && x.jurisdiction === d.entities.find((e) => e.id === entityId)!.jurisdiction);
+  const tagged = tab === "items" ? await taggedEvents() : [];
+  const sources = [...d.adjustments, ...tagged.map((x) => ({ ...x, election: null, entityId: 0 }))].filter((x, i, all) => all.findIndex((y) => y.eventId === x.eventId && y.item === x.item) === i)
+    .map((x) => ({ item: x.item, eventId: x.eventId, description: names.get(x.eventId), off: x.election !== null && !elected(x.entityId, x.election) }));
+  const Section = ({ title }: { title: string }) => <tr className="section"><td>{title}</td><td colSpan={d.entities.length} /></tr>;
+  const Row = ({ label, of, role, total }: { label: string; of: (g: GlobeResult) => number; role?: string; total?: boolean }) => (
+    <tr className={total ? "sum" : undefined}><td className="name">{label}</td>{d.entities.map((e) => {
+      const x = of(p.base.get(e.id)!);
+      return <td key={e.id} className="n">{role && Math.abs(x) >= 0.5 ? <Link href={`/journals?entity=${e.id}&account=${code(role)}`}>{mm(x)}</Link> : mm(x)}</td>;
+    })}</tr>
+  );
+  const items = (group: ItemGroup) => ADJUSTMENTS.filter((a) => a.group === group && d.entities.some((e) => Math.abs(p.base.get(e.id)!.items[a.code]) >= 0.5))
+    .map((a) => <Row key={a.code} label={a.name} of={(g) => g.items[a.code]} />);
   const roleOf = (i: number) => s.upe[i] ? "최종모기업" : s.pope[i] ? "부분소유 중간모기업" : s.ipe[i] ? "중간모기업" : s.jvmember[i] ? "공동기업" : s.ee[i] ? "제외기업" : "";
   const taxed = d.entities.flatMap((_, j) => (p.topupTax[j] + p.qdmttTax[j] > 0.5 ? [j] : []));
   return (
@@ -28,7 +47,7 @@ export default async function Pillar2({ searchParams }: { searchParams: Promise<
       <Head title="필라2 (글로벌최저한세)" action={<ActionForm className="" plain action={draftPillar2} submit="추가세액 전표 만들기" />}>전표에서 국가별 실효세율과 추가세액을 계산하고, 어느 회사가 내는지 정합니다. 금액 단위는 백만원입니다.</Head>
       <Tabs current={`/pillar2?tab=${tab}`} items={TABS.map(([k, l]) => [`/pillar2?tab=${k}`, l])} />
       {open.length > 0 && <div className="note" style={{ marginBottom: 14 }}>처리를 정하지 않은 금액이 있어 임시로 계산했습니다. <Link href="/inbox">판단하러 가기</Link>
-        <ul>{open.map((o, i) => <li key={i}>{o.entity.name} · {o.account} {mm(o.amount)}백만원: {o.assumed}</li>)}</ul></div>}
+        <ul>{open.map((o, i) => <li key={i}>{o.entity.name} · {o.name}{Math.abs(o.amount) >= 0.5 && ` ${mm(o.amount)}백만원`}: {o.assumed}</li>)}</ul></div>}
 
       {tab === "jurisdictions" && (
         <>
@@ -46,16 +65,53 @@ export default async function Pillar2({ searchParams }: { searchParams: Promise<
         <>
           <div className="scroll"><table className="pin">
             <thead><tr><th>항목</th>{d.entities.map((e) => <th key={e.id} className="n">{e.name}</th>)}</tr></thead>
-            <tbody>{(Object.keys(ITEMS) as Item[]).map((k) => {
-              const role = SOURCE_ROLE[k], account = role && d.accounts.find((a) => a.role === role)?.code;
-              return <tr key={k} className={TOTALS.has(k) ? "sum" : undefined}><td className="name">{ITEMS[k]}</td>{d.entities.map((e) => {
-                const x = p.base.get(e.id)!.items[k];
-                return <td key={e.id} className="n">{account && Math.abs(x) >= 0.5 ? <Link href={`/journals?entity=${e.id}&account=${account}`}>{mm(x)}</Link> : mm(x)}</td>;
-              })}</tr>;
-            })}</tbody>
+            <tbody>
+              <Section title="분모: 글로벌최저한세소득" />
+              <Row label="회계상 순이익" of={(g) => g.fanil} />{items("income")}<Row total label="글로벌최저한세소득" of={(g) => g.income} />
+              <Section title="이연법인세" />
+              <Row label="이연법인세비용" of={(g) => g.deferredExpense} role="deferred_tax" />{items("deferred")}<Row label="15%로 다시 계산한 차이" of={(g) => g.recast} /><Row total label="총이연법인세조정금액" of={(g) => g.deferred} />
+              <Section title="분자: 조정대상조세" />
+              <Row label="당기법인세비용" of={(g) => g.currentTax} role="current_tax" /><Row label="배당 원천세 배분" of={(g) => g.allocated} />{items("tax")}<Row total label="조정대상조세" of={(g) => g.covered} />
+              <Section title="실질기반제외" />
+              <Row label="적격 인건비" of={(g) => g.payroll} role="payroll" /><Row label="평균 유형자산" of={(g) => g.tangible} role="tangible" /><Row total label="실질기반제외소득" of={(g) => g.sbie} />
+            </tbody>
           </table></div>
-          <p className="soft small">회계상 순이익은 내부거래를 제거하기 전 금액입니다. 금액을 누르면 그 금액을 만든 전표가 나옵니다. 해외 회사는 평균환율로 환산했습니다.</p>
+          <p className="soft small">0이 아닌 조정만 보여 줍니다. 전체 목록과 근거 거래는 <Link href="/pillar2?tab=items">조정 항목</Link>에 있습니다.</p>
         </>
+      )}
+
+      {tab === "items" && (
+        <>
+          <p>정보신고서(GIR)가 요구하는 조정 {ADJUSTMENTS.length}개입니다. 거래를 입력하면 자동으로 채워지고, 장부 밖에서 계산해야 하는 항목은 <Link href="/events?module=tax&type=pillar2_adjustment">필라2 조정</Link>으로 입력합니다.</p>
+          <div className="scroll"><table>
+            <thead><tr><th>코드</th><th>모델규정</th><th>항목</th><th>만드는 방법</th><th className="n">그룹 합계</th><th>근거 거래</th></tr></thead>
+            <tbody>{GROUPS.map(([group, title]) => (
+              <Fragment key={group}>
+                <tr className="section"><td colSpan={6}>{title}</td></tr>
+                {ADJUSTMENTS.filter((a) => a.group === group).map((a) => {
+                  const from = sources.filter((x) => x.item === a.code);
+                  return (
+                    <tr key={a.code}><td>{a.code}</td><td className="name">{a.article}</td><td>{a.name}</td><td className="name">{SOURCE_NAME[a.source]}</td>
+                      <td className="n">{mm(d.entities.reduce((sum, e) => sum + p.base.get(e.id)!.items[a.code], 0))}</td>
+                      <td>{from.map((x, k) => <Fragment key={x.eventId}>{k > 0 && ", "}<Link href={`/events/${x.eventId}`}>{x.description}</Link>{x.off && <span className="soft"> (선택하지 않아 제외)</span>}</Fragment>)}</td></tr>
+                  );
+                })}
+              </Fragment>
+            ))}</tbody>
+          </table></div>
+        </>
+      )}
+
+      {tab === "elections" && (
+        <ActionForm action={saveElections} submit="선택 저장" className="stack">
+          <p>나라마다 신고기업이 고르는 규정입니다. 고르면 관련 거래의 조정이 바로 계산에 들어갑니다. 세 가지 모두 한 번 고르면 5년 동안 유지해야 합니다.</p>
+          <div className="scroll"><table>
+            <thead><tr><th>모델규정</th><th>내용</th>{countries.map((j) => <th key={j}>{country(j)}</th>)}</tr></thead>
+            <tbody>{Object.entries(ELECTIONS).map(([article, text]) => (
+              <tr key={article}><td>{article}</td><td>{text}</td>{countries.map((j) => <td key={j}><input type="checkbox" name="election" value={`${j}|${article}`} aria-label={`${country(j)} ${article}`} defaultChecked={d.elections.some((x) => x.jurisdiction === j && x.article === article)} /></td>)}</tr>
+            ))}</tbody>
+          </table></div>
+        </ActionForm>
       )}
 
       {tab === "allocation" && (

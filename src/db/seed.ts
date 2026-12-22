@@ -104,10 +104,19 @@ const EVENTS: E[] = [
   ["PHIL", "current_tax", "12-31", "법인세 (경제특구 5%)", { amount: 17.5, nature: "income" }],
   ["USA", "current_tax", "12-31", "연방·주 법인세", { amount: 0.65, nature: "income" }],
   ["JV", "current_tax", "12-31", "법인세", { amount: 1_700, nature: "income" }],
+  // 필라2 조정이 생기는 거래
+  ["ELEC", "pension", "12-31", "퇴직연금", { amount: 2_500, contribution: 1_900, fund: "fund", location: "local" }],
+  ["ELEC", "stock_compensation", "12-31", "임원 주식보상", { amount: 900, deduction: 1_300, location: "local" }],
+  ["ELEC", "tax_credit", "12-31", "연구개발 세액공제", { amount: 700, booked: "tax", refundable: "no" }],
+  ["ELEC", "revaluation", "12-31", "본사 토지 재평가", { amount: 5_000 }],
+  ["ELEC", "deferred_tax", "12-31", "토지 재평가 이연법인세", { amount: 1_155, rate: 23.1, origin: "oci" }],
+  ["HQ", "current_tax", "08-20", "공정거래 과징금", { amount: 400, nature: "penalty", large: "yes" }],
+  ["ELEC", "transfer_pricing", "12-31", "한빛아메리카 수출가격 조정", { amount: 600, mirror: "yes" }, "USA"],
   // 판단이 필요한 거래
   ["HQ", "dividend_received", "11-14", "대한부품 중간배당", { amount: 1_200, withholding: 0 }],
   ["ELEC", "asset_expenditure", "10-05", "2공장 설비 교체", { amount: 3_000 }],
   ["USA", "sale", "12-30", "연말 선적분 (도착지 인도)", { amount: 1.8, settlement: "credit" }],
+  ["HQ", "equity_gain", "12-31", "대한부품 주식 평가이익", { amount: 1_500, measure: "pl" }],
   ["ELEC", "deferred_tax", "12-31", "감가상각 차이 이연법인세", { amount: 880 }],
 ];
 

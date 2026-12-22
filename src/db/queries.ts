@@ -2,7 +2,8 @@
 import { type Account, type Company, consolidate, type Holding } from "../lib/consolidation/engine.ts";
 import { zeros } from "../lib/matrix.ts";
 import type { P2Tag } from "../lib/events/types.ts";
-import { globe, type LedgerLine } from "../lib/pillar2/globe.ts";
+import { type AdjustmentLine, globe, type LedgerLine } from "../lib/pillar2/globe.ts";
+import type { ItemCode } from "../lib/pillar2/items.ts";
 import { analyse, type EntityFlags, type JurisdictionLaw } from "../lib/pillar2/structure.ts";
 import { topUp, utpr } from "../lib/pillar2/topup.ts";
 import type { Database, Queryable } from "./client.ts";
@@ -65,7 +66,13 @@ export async function loadYear(db: Queryable, year: number) {
   const inventory = await db.query<{ sellerId: number; buyerId: number; opening: number; closing: number; taxRate: number }>(
     `select seller_id as "sellerId", buyer_id as "buyerId", opening::float8 as opening, closing::float8 as closing, tax_rate::float8 as "taxRate"
      from inventory_profits where fiscal_year = $1`, [year]);
-  return { settings, fiscalYear, entities, accounts, holdings, rules, rates, lines, historical, inventory };
+  // They count while their event stands: a reversed, cancelled or unapproved event brings none.
+  const adjustments = await db.query<{ eventId: number; sourceId: number; entityId: number; item: ItemCode; amount: number; election: string | null; assumed: string | null }>(
+    `select a.event_id as "eventId", b.entity_id as "sourceId", a.entity_id as "entityId", a.item, a.amount::float8 as amount, a.election, a.assumed
+     from p2_adjustments a join business_events b on b.id = a.event_id
+     where b.fiscal_year = $1 and b.status in ('posted', 'no_entry') order by a.id`, [year]);
+  const elections = await db.query<{ jurisdiction: string; article: string }>("select jurisdiction, article from p2_elections where fiscal_year = $1", [year]);
+  return { settings, fiscalYear, adjustments, elections, entities, accounts, holdings, rules, rates, lines, historical, inventory };
 }
 export type YearData = Awaited<ReturnType<typeof loadYear>>;
 
@@ -101,8 +108,19 @@ export function pillar2(d: YearData) {
     const r = rate(at.get(l.entityId)!);
     return { ...l, amount: l.amount * r, p2Amount: l.p2Amount === null ? null : l.p2Amount * r };
   });
-  const base = globe(d.entities.map((e) => e.id), d.accounts, ledger, d.fiscalYear.year);
-  const item = (k: "income" | "covered" | "sbie" | "tangible") => d.entities.map((e) => base.get(e.id)!.items[k]);
+  const elected = (entityId: number, article: string) =>
+    d.elections.some((x) => x.article === article && x.jurisdiction === d.entities[at.get(entityId)!].jurisdiction);
+  const adjustments: AdjustmentLine[] = d.adjustments
+    .filter((a) => !a.election || elected(a.entityId, a.election))
+    .map((a) => ({ ...a, amount: a.amount * rate(at.get(a.sourceId)!) }));
+  // Article 3.2.8: with the election, unrealised profits between companies of one calculation group leave their income.
+  for (const v of d.inventory) {
+    const key = structure.groupKey[at.get(v.sellerId)!];
+    if (key === null || key !== structure.groupKey[at.get(v.buyerId)!] || !elected(v.sellerId, "3.2.8")) continue;
+    adjustments.push({ entityId: v.sellerId, item: "GIR2018", amount: v.opening - v.closing, assumed: null });
+  }
+  const base = globe(d.entities.map((e) => e.id), d.accounts, ledger, adjustments, d.fiscalYear.year);
+  const item = (k: "income" | "covered" | "sbie" | "tangible") => d.entities.map((e) => base.get(e.id)![k]);
   const safe = new Set(d.rules.filter((r) => r.cbcrSafeHarbour).map((r) => r.jurisdiction));
   const top = topUp(structure, {
     globeIncome: item("income"), coveredTax: item("covered"), sbie: item("sbie"), law,

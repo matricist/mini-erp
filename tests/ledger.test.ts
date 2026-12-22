@@ -3,6 +3,8 @@ import { type Database, migrate, openPglite, openPostgres } from "../src/db/clie
 import * as ledger from "../src/db/ledger.ts";
 import { consolidation, draftPillar2Entries, loadYear, pillar2 } from "../src/db/queries.ts";
 import { seed } from "../src/db/seed.ts";
+import { eventType } from "../src/lib/events/rules.ts";
+import { ADJUSTMENTS } from "../src/lib/pillar2/items.ts";
 
 const YEAR = 2025;
 let db: Database;
@@ -71,9 +73,9 @@ describe("events", () => {
   });
   it("recasts deferred tax at 15% once the rate is known", async () => {
     const e = await sampleEvent("감가상각 차이 이연법인세");
-    const before = (await results()).p.base.get(id.get("ELEC")!)!.items.deferredTax;
+    const before = (await results()).p.base.get(id.get("ELEC")!)!.deferred;
     await ledger.answerEvent(db, e, { rate: 22 });
-    expect((await results()).p.base.get(id.get("ELEC")!)!.items.deferredTax).toBeCloseTo((before * 15) / 22, 0);
+    expect((await results()).p.base.get(id.get("ELEC")!)!.deferred).toBeCloseTo((before * 15) / 22, 0);
   });
   it("carries an answer into the consolidation", async () => {
     const before = (await results()).c.totals.profit;
@@ -95,6 +97,122 @@ describe("events", () => {
     await expect(dividend({ withholding: 2000 })).rejects.toThrow("원천징수세액");
     await expect(dividend({ source: "x" })).rejects.toThrow();
     await expect(dividend({ partner: id.get("HQ")! })).rejects.toThrow("자기 회사");
+  });
+});
+
+describe("Pillar Two adjustments", () => {
+  /** What one event changes in the calculation of its company. */
+  const effect = async (type: string, values: object, company = "ELEC") => {
+    const read = async () => (await results()).p.base.get(id.get(company)!)!;
+    const before = await read();
+    const e = await ledger.recordEvent(db, { type, entityId: id.get(company)!, date: "2025-06-30", description: "시험", values: { amount: 100e6, ...values } });
+    const after = await read();
+    const items = Object.fromEntries(Object.entries(after.items).map(([k, x]) => [k, Math.round((x - before.items[k as keyof typeof before.items]) / 1e6)]).filter(([, x]) => x !== 0));
+    return { id: e.id, status: e.status, items, income: Math.round((after.income - before.income) / 1e6), covered: Math.round((after.covered - before.covered) / 1e6) };
+  };
+  const elect = (...articles: string[]) => Promise.all(articles.map((a) => db.query("insert into p2_elections (fiscal_year, jurisdiction, article) values ($1, 'KR', $2)", [YEAR, a])));
+
+  // type, values, income, covered taxes
+  it.each([
+    ["equity_gain", { measure: "pl", share: "major" }, 0, 0],
+    ["equity_gain", { measure: "pl", share: "portfolio" }, 100, 0],
+    ["equity_gain", { measure: "oci" }, 0, 0],
+    ["interest", { direction: "paid" }, -100, 0],
+    ["hybrid_distribution", { capital: "yes" }, -100, 0],
+    ["revaluation", {}, 100, 0],
+    ["revaluation", { amount: -100e6, profit: -30e6 }, -100, 0],
+    ["asset_gain", { kind: "value" }, 100, 0],
+    ["pension", { contribution: 60e6, fund: "fund", location: "local" }, -60, 0],
+    ["pension", { contribution: 60e6, fund: "direct", location: "local" }, -100, 0],
+    ["stock_compensation", { deduction: 140e6, location: "local" }, -100, 0],
+    ["current_tax", { nature: "income" }, 0, 100],
+    ["current_tax", { nature: "income", timing: "uncertain" }, 0, 0],
+    ["current_tax", { nature: "income", timing: "late" }, 0, 0],
+    ["current_tax", { nature: "expensed" }, 0, 100],
+    ["current_tax", { nature: "penalty", large: "yes" }, 0, 0],
+    ["current_tax", { nature: "penalty", large: "no" }, -100, 0],
+    ["current_tax", { nature: "illegal" }, 0, 0],
+    ["tax_payment", { uncertain: 40e6 }, 0, 40],
+    ["tax_refund", { booked: "tax" }, 0, -100],
+    ["tax_refund", { booked: "income" }, 0, -100],
+    ["tax_credit", { booked: "tax", refundable: "qualified" }, 100, 0],
+    ["tax_credit", { booked: "income", refundable: "qualified" }, 100, 0],
+    ["tax_credit", { booked: "tax", refundable: "no" }, 0, -100],
+    ["tax_credit", { booked: "income", refundable: "no" }, 0, -100],
+    ["deferred_tax", { rate: 25 }, 0, 60],
+    ["deferred_tax", { rate: 10 }, 0, 100],
+    ["deferred_tax", { rate: 10, origin: "loss" }, 0, 150],
+    ["deferred_tax", { rate: 25, origin: "oci" }, 0, 60],
+    ["deferred_tax", { origin: "oci_excluded" }, 0, 0],
+    ["deferred_tax", { origin: "valuation" }, 0, 0],
+    ["foreign_exchange", { counter: "receivable", functional: "same" }, 100, 0],
+    ["foreign_exchange", { counter: "receivable", functional: "different", taxGain: -20e6 }, -20, 0],
+    ["correction", { counter: "receivable", nature: "error", period: "in" }, 100, 0],
+    ["correction", { counter: "receivable", nature: "policy", period: "before" }, 0, 0],
+    ["correction", { counter: "receivable", nature: "reopen" }, 0, 0],
+    ["debt_release", { distress: "court" }, 0, 0],
+    ["debt_release", { distress: "no" }, 100, 0],
+    ["pillar2_adjustment", { item: "GIR2025", amount: -50e6 }, -50, 0],
+    ["pillar2_adjustment", { item: "GIR2410", amount: -50e6 }, 0, -50],
+    ["pillar2_adjustment", { item: "GIR2509", amount: 30e6 }, 0, 30],
+  ])("%s %o", async (type, values, income, covered) => {
+    const e = await effect(type, values);
+    expect({ income: e.income, covered: e.covered }).toEqual({ income, covered });
+    expect((await db.query("select pillar2_open from business_events where id = $1", [e.id]))[0].pillar2_open).toBe(false);
+  });
+  it("keeps the books of the group in balance", async () => {
+    const { c } = await results();
+    expect(c.issues.filter((i) => i.level === "error")).toEqual([]);
+    expect(Math.abs(c.totals.assets - c.totals.liabilities - c.totals.ownersEquity - c.totals.nci)).toBeLessThan(1);
+  });
+  it("adds back the expense of a low-tax intragroup financing arrangement", async () => {
+    expect(await effect("interest", { direction: "paid", partner: id.get("HQ")!, arrangement: "low_tax" }, "VINA")).toMatchObject({ income: 0 });
+  });
+  it("moves income between two companies at the arm's length price, across currencies, without an entry", async () => {
+    const usa = async () => (await results()).p.base.get(id.get("USA")!)!.income;
+    const before = await usa();
+    const e = await effect("transfer_pricing", { partner: id.get("USA")! });
+    expect(e).toMatchObject({ status: "no_entry", income: 100, items: { GIR2013: 100 } });
+    expect(await usa()).toBeCloseTo(before - 100e6, -1);
+    expect(await lines(e.id)).toEqual([]);
+    await ledger.answerEvent(db, e.id, { mirror: "no" });
+    expect(await usa()).toBeCloseTo(before, -1);
+    await expect(ledger.answerEvent(db, e.id, { mirror: "yes" })).rejects.toThrow("이미 끝난");
+  });
+  it("counts an adjustment only while its entry stands", async () => {
+    const e = await effect("equity_gain", { measure: "pl", share: "major" });
+    expect(e.items).toEqual({ GIR2003: -100 });
+    const read = async () => (await results()).p.base.get(id.get("ELEC")!)!.items.GIR2003;
+    const before = await read();
+    const [entry] = await db.query<{ id: number }>("select id from journal_entries where event_id = $1", [e.id]);
+    await ledger.reverseEntry(db, entry.id);
+    expect(await read()).toBeCloseTo(before + 100e6, 0);
+  });
+  it("applies elections of the jurisdiction to what is already recorded", async () => {
+    const e = (await results()).p.base.get(id.get("ELEC")!)!;
+    expect([e.items.GIR2012, e.items.GIR2015, e.items.GIR2018]).toEqual([0, 0, 0]);
+    await elect("3.2.2", "3.2.5", "3.2.8");
+    expect((await effect("stock_compensation", { deduction: 140e6, location: "local" })).income).toBe(-140);
+    expect((await effect("asset_gain", { kind: "value" })).income).toBe(0);
+    expect((await effect("asset_gain", { kind: "disposal", proceeds: 300e6, excluded: 50e6 })).income).toBe(150);
+    expect((await results()).p.base.get(id.get("ELEC")!)!.items.GIR2018).toBe(0); // its buyers are in other countries
+    await db.query("insert into inventory_profits (fiscal_year, seller_id, buyer_id, opening, closing) values ($1, $2, $3, 10, 35)", [YEAR, id.get("ELEC")!, id.get("HQ")!]);
+    expect((await results()).p.base.get(id.get("ELEC")!)!.items.GIR2018).toBe(-25);
+    await db.query("delete from p2_elections");
+    await db.query("delete from inventory_profits where buyer_id = $1", [id.get("HQ")!]);
+  });
+  it("adds up to the totals of the return", async () => {
+    for (const g of (await results()).p.base.values()) {
+      const sum = (prefix: string) => Object.entries(g.items).reduce((s, [k, x]) => (k.startsWith(prefix) ? s + x : s), 0);
+      expect(g.income).toBeCloseTo(g.fanil + sum("GIR20"), 0);
+      expect(g.covered).toBeCloseTo(g.currentTax + g.allocated + sum("GIR24"), 0);
+      expect(g.items.GIR2416).toBeCloseTo(g.deferredExpense + sum("GIR25") + g.recast, 0);
+    }
+  });
+  it("covers every adjustment item of the return", () => {
+    expect(ADJUSTMENTS).toHaveLength(26 + 17 + 16);
+    const options = eventType("pillar2_adjustment").fields[0].options!.map(([k]) => k);
+    expect(ADJUSTMENTS.filter((a) => !options.includes(a.code)).map((a) => a.code)).toEqual(["GIR2416"]);
   });
 });
 

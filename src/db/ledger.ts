@@ -1,6 +1,6 @@
 /** Writing to the books: business events, manual entries, approval, reversal. */
 import { evaluate, eventType } from "../lib/events/rules.ts";
-import type { Context, Values } from "../lib/events/types.ts";
+import type { Adjustment, Context, Values } from "../lib/events/types.ts";
 import type { Database, Queryable } from "./client.ts";
 
 export type EventStatus = "needs_judgement" | "awaiting_approval" | "posted" | "no_entry" | "void";
@@ -49,6 +49,14 @@ async function context(tx: Queryable): Promise<Context> {
 const roles = async (tx: Queryable) =>
   new Map((await tx.query<{ role: string; code: string }>("select role, code from accounts where role is not null")).map((r) => [r.role, r.code]));
 
+async function saveAdjustments(tx: Queryable, event: EventRow, adjustments: Adjustment[]) {
+  await tx.query("delete from p2_adjustments where event_id = $1", [event.id]);
+  for (const a of adjustments) {
+    await tx.query("insert into p2_adjustments (event_id, entity_id, item, amount, election, assumed) values ($1, $2, $3, $4, $5, $6)",
+      [event.id, a.entityId ?? event.entity_id, a.item, cents(a.amount), a.election ?? null, a.assumed ?? null]);
+  }
+}
+
 interface EventRow {
   id: number;
   type: string;
@@ -58,8 +66,9 @@ interface EventRow {
   description: string;
   payload: Values;
   status: EventStatus;
+  pillar2_open: boolean;
 }
-const EVENT = `select id, type, entity_id, fiscal_year, event_date::text, description, payload, status from business_events where id = $1`;
+const EVENT = `select id, type, entity_id, fiscal_year, event_date::text, description, payload, status, pillar2_open from business_events where id = $1`;
 
 async function getEvent(tx: Queryable, id: number): Promise<EventRow> {
   const [event] = await tx.query<EventRow>(`${EVENT} for update`, [id]);
@@ -89,7 +98,8 @@ async function applyRule(tx: Queryable, event: EventRow): Promise<EventStatus> {
       status = auto ? "posted" : "awaiting_approval";
     }
   }
-  const open = result.pillar2.length > 0 && status !== "no_entry";
+  await saveAdjustments(tx, event, result.adjustments);
+  const open = result.pillar2.length > 0;
   await tx.query("update business_events set status = $2, pillar2_open = $3 where id = $1", [event.id, status, open]);
   return status;
 }
@@ -122,7 +132,7 @@ export function answerEvent(db: Database, id: number, answers: Values): Promise<
     const event = await getEvent(tx, id);
     const type = eventType(event.type);
     const before = event.status === "needs_judgement";
-    if (event.status === "void" || event.status === "no_entry") throw new Error("이미 끝난 거래입니다.");
+    if (event.status === "void" || (event.status === "no_entry" && !event.pillar2_open)) throw new Error("이미 끝난 거래입니다.");
     const accepted = type.fields.filter((f) => (f.need === "pillar2" || (before && f.need === "posting")) && answers[f.key] != null && answers[f.key] !== "");
     event.payload = { ...event.payload, ...Object.fromEntries(accepted.map((f) => [f.key, answers[f.key]])) };
     await tx.query("update business_events set payload = $2::text::jsonb where id = $1", [id, JSON.stringify(event.payload)]);
@@ -137,6 +147,7 @@ export function answerEvent(db: Database, id: number, answers: Values): Promise<
         [id, code.get(l.role)!, l.p2Tag ?? null, l.p2Amount == null ? null : cents(l.p2Amount)],
       );
     }
+    await saveAdjustments(tx, event, result.adjustments);
     await tx.query("update business_events set pillar2_open = $2 where id = $1", [id, result.pillar2.length > 0]);
     return event.status;
   });

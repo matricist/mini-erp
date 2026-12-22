@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { evaluate, eventType } from "../../../lib/events/rules.ts";
 import { MODULES } from "../../../lib/events/types.ts";
+import { ADJUSTMENTS, itemName } from "../../../lib/pillar2/items.ts";
 import { answerEvent, voidEvent } from "../../actions.ts";
 import { consolidated, entries, events, yearData } from "../../data.ts";
 import { EntryTable } from "../../entry-table.tsx";
@@ -17,11 +18,25 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
   const ids = new Set(d.entities.map((e) => e.id));
   const result = evaluate(type, event.payload, { isGroupCompany: (x) => ids.has(x) });
   const waiting = event.status === "needs_judgement";
-  const live = event.status !== "void" && event.status !== "no_entry";
+  const live = event.status !== "void" && (event.status !== "no_entry" || event.pillar2Open);
   const questions = (waiting ? [...result.posting, ...result.pillar2] : event.pillar2Open ? result.pillar2 : []).map(({ when: _, ...f }) => f);
   const list = await entries("and j.event_id = $2", [id]);
   const byRule = list.some((e) => e.source === "event");
   const company = c.companies.find((x) => x.id === event.entityId)!;
+  // What the event changes in Pillar Two beyond the lines of its entry.
+  const adjustments = event.status === "void" || (waiting || !(byRule || event.status === "no_entry")) ? [] : result.adjustments.map((a) => {
+    const owner = d.entities.find((e) => e.id === (a.entityId ?? event.entityId))!;
+    return { ...a, owner: owner.name, off: a.election !== undefined && !d.elections.some((x) => x.article === a.election && x.jurisdiction === owner.jurisdiction) };
+  });
+  const Adjustments = ({ rows }: { rows: typeof adjustments }) => (
+    <div className="scroll" style={{ marginBottom: 12 }}><table>
+      <thead><tr><th>필라2 조정</th><th>모델규정</th><th>회사</th><th className="n">증감 {event.currency}</th><th>상태</th></tr></thead>
+      <tbody>{rows.map((a, i) => (
+        <tr key={i}><td>{itemName(a.item)}</td><td className="name">{ADJUSTMENTS.find((x) => x.code === a.item)!.article}</td><td className="name">{a.owner}</td><td className="n">{money(a.amount)}</td>
+          <td>{a.off ? <>선택하지 않아 제외 (<Link href="/pillar2?tab=elections">선택 바꾸기</Link>)</> : a.assumed ?? "반영"}</td></tr>
+      ))}</tbody>
+    </table></div>
+  );
   const show = (key: string) => {
     const f = type.fields.find((x) => x.key === key)!, v = event.payload[key];
     if (v == null) return <span className="soft">입력하지 않음</span>;
@@ -31,7 +46,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
   };
   return (
     <>
-      <Head title={event.description || type.name} action={waiting && (
+      <Head title={event.description || type.name} action={(waiting || (type.offLedger && event.status === "no_entry")) && (
         <ActionForm action={voidEvent} submit="거래 취소" plain className=""><input type="hidden" name="id" value={id} /></ActionForm>
       )}>{event.entity} · {MODULES[type.module].name} · {type.name} · {event.date} <Status value={event.status} /></Head>
       <ol className="path">
@@ -48,22 +63,23 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
             {event.status === "void" && <p className="soft">취소한 거래입니다.</p>}
           </div>
         </li>
-        <li data-n="3" className={list.length ? undefined : "idle"}>
+        <li data-n="3" className={list.length || adjustments.length ? undefined : "idle"}>
           <h3>전표와 그다음 쓰임</h3>
-          {list.length === 0 ? <p className="soft">{event.status === "no_entry" ? "이 거래에는 전표가 필요하지 않습니다." : "아직 전표가 없습니다."}</p> : (
+          {adjustments.length > 0 && <Adjustments rows={adjustments} />}
+          {list.length === 0 ? <p className="soft">{event.status === "no_entry" ? "장부는 바뀌지 않아 전표가 없습니다." : "아직 전표가 없습니다."}</p> : (
             <div className="stack">{list.map((e) => (
               <div key={e.id}><p><Link href={`/journals/${e.id}`}>전표 {e.id}</Link> · {SOURCE[e.source]} <Status value={e.status} /></p><EntryTable entry={e} /></div>
             ))}</div>
           )}
         </li>
-        <li data-n="4" className={list.some((e) => e.status === "posted") ? undefined : "idle"}>
+        <li data-n="4" className={list.some((e) => e.status === "posted") || event.status === "no_entry" ? undefined : "idle"}>
           <h3>이어지는 결과</h3>
-          <p>
+{type.offLedger ? <p><Link href="/pillar2?tab=items">필라2 조정 항목</Link>에만 들어가고 시산표와 연결에는 영향이 없습니다.</p> : <p>
             <Link href={`/trial-balance?entity=${event.entityId}`}>{event.entity} 시산표</Link>에 더해지고, {company.consolidated
               ? <><Link href="/consolidation?tab=worksheet">연결정산표</Link>에서 지배기업 몫 {percent(company.effective)}로 이익이 나뉩니다.</>
               : <><Link href="/consolidation?tab=interests">지분법</Link>으로 지배기업 몫 {percent(company.effective)}만 반영됩니다.</>}
             {" "}필라2에서는 <Link href="/pillar2?tab=income">{event.entity}의 소득과 대상조세</Link>에 들어갑니다.
-          </p>
+          </p>}
         </li>
       </ol>
     </>

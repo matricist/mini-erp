@@ -6,10 +6,11 @@
  *   pillar2:  the entry can be posted, but how it enters the Pillar Two calculation is open.
  */
 import type { Role } from "../consolidation/engine.ts";
+import type { Election, ItemCode } from "../pillar2/items.ts";
 
 export type P2Tag =
   | "excluded_dividend" | "included_dividend" | "covered_tax" | "not_covered_tax" | "tax_to_payer"
-  | "eligible_payroll" | "not_eligible_payroll" | "disallowed";
+  | "eligible_payroll" | "not_eligible_payroll" | "not_eligible_tangible" | "disallowed";
 
 export const P2_TAGS: Record<P2Tag, string> = {
   excluded_dividend: "제외배당 (글로벌최저한세소득에서 차감)",
@@ -19,6 +20,7 @@ export const P2_TAGS: Record<P2Tag, string> = {
   tax_to_payer: "배당 지급회사의 대상조세로 배분",
   eligible_payroll: "실질기반제외 인건비",
   not_eligible_payroll: "실질기반제외 대상 아닌 인건비",
+  not_eligible_tangible: "실질기반제외에 넣지 않는 재평가 금액",
   disallowed: "소득에 다시 더하는 비용",
 };
 
@@ -30,6 +32,8 @@ export interface Field {
   kind: "money" | "percent" | "select" | "company";
   /** entry: needed to record the event at all. optional: never asked for. */
   need: "entry" | "optional" | "posting" | "pillar2";
+  /** The amount may be negative. */
+  signed?: boolean;
   options?: [value: string, label: string][];
   /** Asked in accounting where the answer is missing. */
   question?: string;
@@ -46,6 +50,19 @@ export interface Line {
   p2Amount?: number;
 }
 
+/** An adjustment that differs from the amount of a line, or has no line at all. Positive raises GloBE Income or Covered Taxes. */
+export interface Adjustment {
+  item: ItemCode;
+  /** In the currency of the company that recorded the event. */
+  amount: number;
+  /** The company it belongs to, where it is not the one that recorded the event. */
+  entityId?: number;
+  /** Counts only where this election is in force. */
+  election?: Election;
+  /** Set while an answer is missing: how the amount is treated meanwhile. */
+  assumed?: string;
+}
+
 export interface Context {
   isGroupCompany: (id: number) => boolean;
 }
@@ -55,10 +72,12 @@ export interface EventType {
   module: ModuleKey;
   name: string;
   fields: Field[];
-  build: (v: Values, ctx: Context) => { lines: Line[]; reasons: string[] };
+  /** Changes only the Pillar Two calculation and never makes an entry. */
+  offLedger?: boolean;
+  build: (v: Values, ctx: Context) => { lines: Line[]; reasons: string[]; adjustments?: Adjustment[] };
 }
 
-export type ModuleKey = "investment" | "sales" | "purchase" | "asset" | "hr" | "tax";
+export type ModuleKey = "investment" | "sales" | "purchase" | "asset" | "hr" | "tax" | "closing";
 export const MODULES: Record<ModuleKey, { name: string; sap: string }> = {
   investment: { name: "투자", sap: "TRM" },
   sales: { name: "판매", sap: "SD" },
@@ -66,4 +85,5 @@ export const MODULES: Record<ModuleKey, { name: string; sap: string }> = {
   asset: { name: "고정자산", sap: "FI-AA" },
   hr: { name: "인사·급여", sap: "HCM" },
   tax: { name: "세무", sap: "FI-GL" },
+  closing: { name: "결산", sap: "FI-GL" },
 };

@@ -1,5 +1,6 @@
 import "server-only";
 import { cache } from "react";
+import type { ItemCode } from "../lib/pillar2/items.ts";
 import { database } from "../db/client.ts";
 import { consolidation, loadYear, pillar2 } from "../db/queries.ts";
 
@@ -17,7 +18,7 @@ export const pendingCounts = cache(async () => {
   const db = await database();
   const [r] = await db.query<{ judgement: number; pillar2: number; approval: number }>(
     `select (select count(*) from business_events where fiscal_year = $1 and status = 'needs_judgement')::int as judgement,
-            (select count(*) from business_events where fiscal_year = $1 and pillar2_open and status in ('posted', 'awaiting_approval'))::int as pillar2,
+            (select count(*) from business_events where fiscal_year = $1 and pillar2_open and status in ('posted', 'awaiting_approval', 'no_entry'))::int as pillar2,
             (select count(*) from journal_entries where fiscal_year = $1 and status = 'draft')::int as approval`, [await currentYear()]);
   return r;
 });
@@ -33,6 +34,15 @@ export async function events(where = "", params: (string | number)[] = []) {
             b.status, b.pillar2_open as "pillar2Open"
      from business_events b join entities e on e.id = b.entity_id where b.fiscal_year = $1 ${where} order by b.id desc`,
     [await currentYear(), ...params]);
+}
+
+/** Events whose adjustment is the amount of one of their lines, by the treatment of that line. */
+export async function taggedEvents() {
+  const db = await database();
+  return db.query<{ eventId: number; item: ItemCode }>(
+    `select distinct b.id as "eventId", case l.p2_tag when 'excluded_dividend' then 'GIR2002' when 'disallowed' then 'GIR2007' else 'GIR2405' end as item
+     from journal_lines l join journal_entries e on e.id = l.entry_id join business_events b on b.id = e.event_id
+     where b.fiscal_year = $1 and b.status = 'posted' and l.p2_tag in ('excluded_dividend', 'disallowed', 'not_covered_tax') order by 1`, [await currentYear()]);
 }
 
 export interface EntryView {

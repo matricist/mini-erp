@@ -115,6 +115,19 @@ export async function draftPillar2(_: FormState, _f: FormData): Promise<FormStat
   });
 }
 
+export async function saveElections(_: FormState, f: FormData) {
+  return change(async () => {
+    const year = await currentYear();
+    await (await database()).transaction(async (tx) => {
+      await tx.query("delete from p2_elections where fiscal_year = $1", [year]);
+      for (const x of f.getAll("election")) {
+        const [jurisdiction, article] = String(x).split("|");
+        await tx.query("insert into p2_elections (fiscal_year, jurisdiction, article) values ($1, $2, $3)", [year, jurisdiction, article]);
+      }
+    });
+  });
+}
+
 // ---- Master data
 export async function setPosting(_: FormState, f: FormData) {
   return change(async () => {
