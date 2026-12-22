@@ -16,16 +16,19 @@ export interface Figures {
   sbie: number;
   globeRevenue: number;
   globeIncome: number;
+  fanil: number;
 }
 export interface JurisdictionInputs {
   jurisdiction: string;
   onceOut: boolean;
   cbcrRevenue: number | null; cbcrProfit: number | null; cbcrTax: number | null;
   revenue1: number | null; income1: number | null; revenue2: number | null; income2: number | null;
+  /** Only for the return. */
+  fanil1?: number | null; fanil2?: number | null;
 }
 /** What earlier years leave to the tests of a unit, by its key. */
 export interface UnitCarry { onceOut: boolean; /** GloBE Revenue and Income of the year before, and of the one before that. */ prior: (Amounts | null)[] }
-export interface Amounts { revenue: number; income: number }
+export interface Amounts { revenue: number; income: number; /** Accounting profit, for the return; unknown where only the other two were typed in. */ fanil?: number }
 export interface TestInput {
   year: number;
   figures: Figures[];
@@ -65,7 +68,7 @@ export function safeHarbours(s: Structure, t: TestInput): UnitTest[] {
   s.jur.forEach((j, i) => {
     if (!j || !(s.ce[i] || s.jvmember[i]) || s.ie[i] || s.stateless[i]) return;
     const jv = s.jvmember[i] ? s.jvId[i] : null, key = `${j}|${jv ?? "main"}`;
-    const u = units.get(key) ?? { key, jurisdiction: j, jv, members: [], figures: { revenue: 0, profit: 0, tax: 0, sbie: 0, globeRevenue: 0, globeIncome: 0 } } as unknown as UnitTest & { figures: Figures };
+    const u = units.get(key) ?? { key, jurisdiction: j, jv, members: [], figures: { revenue: 0, profit: 0, tax: 0, sbie: 0, globeRevenue: 0, globeIncome: 0, fanil: 0 } } as unknown as UnitTest & { figures: Figures };
     u.members.push(i);
     for (const k of Object.keys(u.figures) as (keyof Figures)[]) u.figures[k] += t.figures[i][k];
     units.set(key, u);
@@ -86,11 +89,11 @@ export function safeHarbours(s: Structure, t: TestInput): UnitTest[] {
     const applied = elected && passes && !blocked;
 
     // What is typed in comes before what the ledger knows of an earlier year.
-    const typed = (revenue?: number | null, income?: number | null): Amounts | null => (revenue != null && income != null ? { revenue, income } : null);
-    const now: Amounts = { revenue: f.globeRevenue, income: f.globeIncome };
-    const prior = [typed(input?.revenue1, input?.income1) ?? carry?.prior[0] ?? null, typed(input?.revenue2, input?.income2) ?? carry?.prior[1] ?? null];
+    const typed = (revenue?: number | null, income?: number | null, fanil?: number | null): Amounts | null => (revenue != null && income != null ? { revenue, income, fanil: fanil ?? undefined } : null);
+    const now: Amounts = { revenue: f.globeRevenue, income: f.globeIncome, fanil: f.fanil };
+    const prior = [typed(input?.revenue1, input?.income1, input?.fanil1) ?? carry?.prior[0] ?? null, typed(input?.revenue2, input?.income2, input?.fanil2) ?? carry?.prior[1] ?? null];
     const counted = [now, ...prior.filter((x) => x !== null)];
-    const average = (k: keyof Amounts) => counted.reduce((sum, x) => sum + x[k], 0) / counted.length;
+    const average = (k: "revenue" | "income") => counted.reduce((sum, x) => sum + x[k], 0) / counted.length;
     const averageRevenue = average("revenue"), income = average("income");
     const small = both(below(averageRevenue, DE_MINIMIS_REVENUE), below(income, DE_MINIMIS_PROFIT)), chosen = t.elected("5.5.1", u.jurisdiction);
     return {

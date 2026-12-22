@@ -83,6 +83,8 @@ export function topUp(s: Structure, input: TopupInput) {
     return {
       key, jurisdiction, members, netIncome, tax: numerator, etr, rate, sbie: total(sbie), excessProfit,
       regular, actt: actt415 + acttPrior, gross, qdmtt, topup, enteNext,
+      entePrior, enteUsed: entePrior - enteLeft, /** Added to the numerator, or kept back in a year without income. */ enteAdded: neg, enteGenerated: enteNext - enteLeft,
+      actt415, expected: r * netIncome,
     };
   });
 
@@ -125,5 +127,9 @@ export function utpr(s: Structure, topupTax: number[], input: UtprInput) {
   const byJurisdiction = Object.fromEntries(
     Object.entries(data).map(([j, [e, t]]) => [j, total * 0.5 * (e * inverseOrZero(emp) + t * inverseOrZero(tan))]),
   );
-  return { byEntity, total, byJurisdiction };
+  /** What each jurisdiction is allotted, and by what. */
+  const attribution = Object.entries(data).map(([jurisdiction, [employees, tangible]]) => ({
+    jurisdiction, employees, tangible, share: 0.5 * (employees * inverseOrZero(emp) + tangible * inverseOrZero(tan)), tax: byJurisdiction[jurisdiction],
+  }));
+  return { byEntity, total, byJurisdiction, attribution };
 }

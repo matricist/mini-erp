@@ -14,6 +14,10 @@ import { insertEntry } from "./ledger.ts";
 
 export interface Entity extends Company {
   jurisdiction: string;
+  /** The number the information return identifies it by, and the kind of that number. */
+  tin: string | null;
+  tinType: string;
+  excludedType: string | null;
   excluded: boolean;
   investment: boolean;
   flowThrough: boolean;
@@ -29,7 +33,8 @@ export interface Rule extends JurisdictionLaw {
 /** The companies of a year, or all of them. */
 export const listEntities = (db: Queryable, year: number | null = null) => db.query<Entity>(
   `select id, code, name, currency, jurisdiction, controller_id as "controllerId", is_upe as "isUpe", equity_method as "equityMethod",
-          is_excluded as excluded, is_investment as investment, is_flow_through as "flowThrough", is_pe as pe, employees::float8 as employees, legal_form as "legalForm"
+          is_excluded as excluded, is_investment as investment, is_flow_through as "flowThrough", is_pe as pe, employees::float8 as employees, legal_form as "legalForm",
+          tin, tin_type as "tinType", excluded_type as "excludedType"
    from entities where $1::int is null or coalesce(first_year, 0) <= $1 order by id`, [year]);
 export const listAccounts = (db: Queryable) => db.query<Account>("select code, name, category, translation, role from accounts order by code");
 export const listHoldings = (db: Queryable, year: number) => db.query<Holding & { id: number }>(
@@ -67,7 +72,7 @@ export async function loadYear(db: Queryable, year: number) {
             l.p2_tag as "p2Tag", sum(l.p2_amount)::float8 as "p2Amount", e.source = 'opening' as opening
      from journal_lines l join journal_entries e on e.id = l.entry_id
      where e.fiscal_year = $1 and e.status = 'posted'
-     group by e.entity_id, l.account_code, l.partner_id, l.p2_tag, l.p2_amount is null, e.source = 'opening'
+     group by e.entity_id, l.account_code, l.partner_id, l.p2_tag, l.p2_amount is null, abs(l.p2_amount) > abs(l.amount), e.source = 'opening'
      order by 1, 2`, [year]);
   const historical = await db.query<{ id: number; account: string; amount: number }>(
     "select entity_id as id, account_code as account, amount::float8 as amount from historical_equity where fiscal_year = $1", [year]);
@@ -84,7 +89,7 @@ export async function loadYear(db: Queryable, year: number) {
     `select in_scope as "inScope", eur_rate::float8 as "eurRate", upe_tax_rate::float8 as "upeTaxRate" from p2_year_inputs where fiscal_year = $1`, [year]);
   const jurisdictionInputs = await db.query<JurisdictionInputs>(
     `select jurisdiction, once_out as "onceOut", cbcr_revenue::float8 as "cbcrRevenue", cbcr_profit::float8 as "cbcrProfit", cbcr_tax::float8 as "cbcrTax",
-            revenue_1::float8 as revenue1, income_1::float8 as income1, revenue_2::float8 as revenue2, income_2::float8 as income2
+            revenue_1::float8 as revenue1, income_1::float8 as income1, revenue_2::float8 as revenue2, income_2::float8 as income2, fanil_1::float8 as fanil1, fanil_2::float8 as fanil2
      from p2_jurisdiction_inputs where fiscal_year = $1`, [year]);
   const securities = await db.query<{ id: number; name: string; issued: number }>("select id, name, issued_shares::float8 as issued from securities order by id");
   const movements = await db.query<Movement & { id: number; entityId: number; securityId: number; eventId: number | null }>(
@@ -284,7 +289,7 @@ function figures(d: YearData, ledger: LedgerLine[], base: Map<number, GlobeResul
       revenue: f.all - f.dividends, profit: g.fanil + f.taxes - f.dividends,
       // Uncertain tax positions stay out (GIR2408).
       tax: f.covered + g.items.GIR2408, sbie: g.sbie,
-      globeRevenue: f.all + Math.min(g.items.GIR2002, 0) + Math.min(g.items.GIR2003, 0), globeIncome: g.income * alpha[i],
+      globeRevenue: f.all + Math.min(g.items.GIR2002, 0) + Math.min(g.items.GIR2003, 0), globeIncome: g.income * alpha[i], fanil: g.fanil,
     };
   });
 }

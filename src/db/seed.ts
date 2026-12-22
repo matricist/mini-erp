@@ -152,6 +152,8 @@ export async function seed(db: Database): Promise<boolean> {
       await tx.query("insert into jurisdiction_rules (fiscal_year, jurisdiction, name, iir, qiir, qutpr, qdmtt) values ($1, $2, $3, $4, $5, $6, $7)",
         [YEAR, j, name, on.includes("iir"), on.includes("qiir"), on.includes("qutpr"), on.includes("qdmtt")]);
     }
+    await tx.query("update entities set tin = 'SAMPLE-' || code");
+    await tx.query("insert into p2_filings (fiscal_year, accounting_standard, test_data) values ($1, 'K-IFRS', true)", [YEAR]);
     await tx.query("insert into p2_year_inputs (fiscal_year, eur_rate, upe_tax_rate) values ($1, $2, $3)", [YEAR, 1_500, 0.24]);
     for (const [seller, buyer, opening, closing, rate] of [["ELEC", "USA", 800, 1_200, 0.25], ["VINA", "ELEC", 500, 900, 0.231]] as const) {
       await tx.query("insert into inventory_profits (fiscal_year, seller_id, buyer_id, opening, closing, tax_rate) values ($1, $2, $3, $4, $5, $6)",
