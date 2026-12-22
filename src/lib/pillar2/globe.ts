@@ -1,6 +1,7 @@
-/** GloBE Income, Adjusted Covered Taxes and the substance-based exclusion of each company, read from journal lines. */
+/** GloBE Income, Adjusted Covered Taxes and the substance-based exclusion of each company, from journal lines and adjustments. */
 import type { Account } from "../consolidation/engine.ts";
 import type { P2Tag } from "../events/types.ts";
+import { ADJUSTMENTS, type ItemCode, itemName } from "./items.ts";
 import { sbieRates } from "./topup.ts";
 
 export interface LedgerLine {
@@ -10,80 +11,104 @@ export interface LedgerLine {
   /** Debit positive, group currency at the average rate. */
   amount: number;
   p2Tag: P2Tag | null;
+  /** Deferred tax: the amount recast at the Minimum Rate. */
   p2Amount: number | null;
   opening: boolean;
 }
 
-export const ITEMS = {
-  fanil: "회계상 순이익",
-  taxes: "법인세비용 더하기",
-  dividends: "제외배당 빼기",
-  equityIncome: "지분법이익 빼기",
-  disallowed: "벌금 등 더하기",
-  income: "글로벌최저한세소득",
-  currentTax: "당기법인세",
-  deferredTax: "이연법인세 (최대 15%)",
-  allocatedTax: "배당 원천세 배분",
-  covered: "조정대상조세",
-  payroll: "적격 인건비",
-  tangible: "평균 유형자산",
-  sbie: "실질기반제외소득",
-} as const;
-export type Item = keyof typeof ITEMS;
-
-export interface GlobeResult {
-  items: Record<Item, number>;
-  /** Lines whose Pillar Two treatment has not been decided, and the treatment used meanwhile. */
-  open: { account: string; amount: number; assumed: string }[];
+/** An adjustment that is not simply the amount of a journal line. Positive raises GloBE Income or Covered Taxes. */
+export interface AdjustmentLine {
+  entityId: number;
+  item: ItemCode;
+  /** Group currency at the average rate. */
+  amount: number;
+  /** Set while an answer is missing: how the amount was treated meanwhile. */
+  assumed: string | null;
 }
 
-export function globe(entityIds: number[], accounts: Account[], lines: LedgerLine[], year: number): Map<number, GlobeResult> {
+export interface GlobeResult {
+  fanil: number;
+  income: number;
+  /** Current tax expense in the accounts. */
+  currentTax: number;
+  /** Tax on distributions, moved from the recipient to the company that paid the dividend (Article 4.3.2(e)). */
+  allocated: number;
+  covered: number;
+  deferredExpense: number;
+  recast: number;
+  deferred: number;
+  payroll: number;
+  tangible: number;
+  sbie: number;
+  /** The net amount of each adjustment. */
+  items: Record<ItemCode, number>;
+  /** Amounts whose Pillar Two treatment has not been decided, and the treatment used meanwhile. */
+  open: { name: string; amount: number; assumed: string }[];
+}
+
+const blank = (): GlobeResult => ({
+  fanil: 0, income: 0, currentTax: 0, allocated: 0, covered: 0, deferredExpense: 0, recast: 0, deferred: 0, payroll: 0, tangible: 0, sbie: 0,
+  items: Object.fromEntries(ADJUSTMENTS.map((a) => [a.code, 0])) as Record<ItemCode, number>, open: [],
+});
+
+export function globe(entityIds: number[], accounts: Account[], lines: LedgerLine[], adjustments: AdjustmentLine[], year: number): Map<number, GlobeResult> {
   const role = new Map(accounts.map((a) => [a.code, a]));
-  const out = new Map<number, GlobeResult>(
-    entityIds.map((id) => [id, { items: Object.fromEntries(Object.keys(ITEMS).map((k) => [k, 0])) as Record<Item, number>, open: [] }]),
-  );
+  const out = new Map(entityIds.map((id) => [id, blank()]));
   for (const l of lines) {
     const g = out.get(l.entityId), a = role.get(l.account);
     if (!g || !a) continue;
     const t = g.items;
-    if (a.category === "revenue" || a.category === "expense") t.fanil -= l.amount;
+    if (a.category === "revenue" || a.category === "expense") g.fanil -= l.amount;
     switch (a.role) {
       case "current_tax":
-        t.taxes += l.amount;
+        t.GIR2001 += l.amount;
+        g.currentTax += l.amount;
         if (l.p2Tag === "tax_to_payer" && l.partnerId !== null && out.has(l.partnerId)) {
-          out.get(l.partnerId)!.items.allocatedTax += l.amount;
-        } else if (l.p2Tag !== "not_covered_tax") t.currentTax += l.amount;
+          g.allocated -= l.amount;
+          out.get(l.partnerId)!.allocated += l.amount;
+        } else if (l.p2Tag === "not_covered_tax") t.GIR2405 -= l.amount;
         break;
       case "deferred_tax":
-        t.taxes += l.amount;
-        t.deferredTax += l.p2Amount ?? l.amount;
-        if (!l.p2Tag) g.open.push({ account: a.name, amount: l.amount, assumed: "적용세율을 몰라 전액을 대상조세로 계산" });
+        t.GIR2001 += l.amount;
+        g.deferredExpense += l.amount;
+        g.recast += (l.p2Amount ?? l.amount) - l.amount;
+        if (!l.p2Tag) g.open.push({ name: a.name, amount: l.amount, assumed: "적용세율을 몰라 전액을 대상조세로 계산" });
         break;
       case "p2_tax":
-        t.taxes += l.amount;
+        t.GIR2001 += l.amount;
         break;
       case "dividend_income":
-        if (l.p2Tag === "excluded_dividend" || (!l.p2Tag && l.partnerId !== null)) t.dividends += l.amount;
-        else if (!l.p2Tag) g.open.push({ account: a.name, amount: -l.amount, assumed: "보유 형태를 몰라 소득에 포함" });
+        if (l.p2Tag === "excluded_dividend" || (!l.p2Tag && l.partnerId !== null)) t.GIR2002 += l.amount;
+        else if (!l.p2Tag) g.open.push({ name: a.name, amount: -l.amount, assumed: "종목과 보유 내역이 없어 소득에 포함" });
         break;
       case "equity_income":
-        t.equityIncome += l.amount;
+        t.GIR2003 += l.amount;
         break;
       case "payroll":
-        if (l.p2Tag === "eligible_payroll") t.payroll += l.amount;
-        else if (!l.p2Tag) g.open.push({ account: a.name, amount: l.amount, assumed: "근무지를 몰라 실질기반제외에서 제외" });
+        if (l.p2Tag === "eligible_payroll") g.payroll += l.amount;
+        else if (!l.p2Tag) g.open.push({ name: a.name, amount: l.amount, assumed: "근무지를 몰라 실질기반제외에서 제외" });
         break;
       case "tangible":
-        t.tangible += l.opening ? l.amount : l.amount / 2; // average of the opening and the closing balance
+        // Average of the opening and the closing balance, without revaluations.
+        if (l.p2Tag !== "not_eligible_tangible") g.tangible += l.opening ? l.amount : l.amount / 2;
         break;
     }
-    if (l.p2Tag === "disallowed") t.disallowed += l.amount;
+    if (l.p2Tag === "disallowed") t.GIR2007 += l.amount;
+  }
+  for (const x of adjustments) {
+    const g = out.get(x.entityId);
+    if (!g) continue;
+    g.items[x.item] += x.amount;
+    if (x.assumed) g.open.push({ name: itemName(x.item), amount: x.amount, assumed: x.assumed });
   }
   const [payrollRate, tangibleRate] = sbieRates(year);
-  for (const { items: t } of out.values()) {
-    t.income = t.fanil + t.taxes + t.dividends + t.equityIncome + t.disallowed;
-    t.covered = t.currentTax + t.deferredTax + t.allocatedTax;
-    t.sbie = payrollRate * Math.max(t.payroll, 0) + tangibleRate * Math.max(t.tangible, 0);
+  for (const g of out.values()) {
+    const sum = (group: string) => ADJUSTMENTS.reduce((s, a) => (a.group === group ? s + g.items[a.code] : s), 0);
+    g.deferred = g.deferredExpense + sum("deferred") + g.recast;
+    g.items.GIR2416 = g.deferred;
+    g.income = g.fanil + sum("income");
+    g.covered = g.currentTax + g.allocated + sum("tax");
+    g.sbie = payrollRate * Math.max(g.payroll, 0) + tangibleRate * Math.max(g.tangible, 0);
   }
   return out;
 }

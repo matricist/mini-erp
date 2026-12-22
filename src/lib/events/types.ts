@@ -6,10 +6,11 @@
  *   pillar2:  the entry can be posted, but how it enters the Pillar Two calculation is open.
  */
 import type { Role } from "../consolidation/engine.ts";
+import type { Election, ItemCode } from "../pillar2/items.ts";
 
 export type P2Tag =
   | "excluded_dividend" | "included_dividend" | "covered_tax" | "not_covered_tax" | "tax_to_payer"
-  | "eligible_payroll" | "not_eligible_payroll" | "disallowed";
+  | "eligible_payroll" | "not_eligible_payroll" | "not_eligible_tangible" | "disallowed" | "by_holding";
 
 export const P2_TAGS: Record<P2Tag, string> = {
   excluded_dividend: "제외배당 (글로벌최저한세소득에서 차감)",
@@ -19,6 +20,8 @@ export const P2_TAGS: Record<P2Tag, string> = {
   tax_to_payer: "배당 지급회사의 대상조세로 배분",
   eligible_payroll: "실질기반제외 인건비",
   not_eligible_payroll: "실질기반제외 대상 아닌 인건비",
+  not_eligible_tangible: "실질기반제외에 넣지 않는 재평가 금액",
+  by_holding: "지분율과 보유기간으로 그룹에서 판정",
   disallowed: "소득에 다시 더하는 비용",
 };
 
@@ -27,14 +30,18 @@ export type Values = Record<string, string | number | null | undefined>;
 export interface Field {
   key: string;
   label: string;
-  kind: "money" | "percent" | "select" | "company";
-  /** entry: needed to record the event at all. optional: never asked for. */
-  need: "entry" | "optional" | "posting" | "pillar2";
+  kind: "money" | "number" | "percent" | "select" | "company" | "security";
+  /** derived: worked out from the records, never typed. entry: needed to record the event at all. optional: never asked for. */
+  need: "derived" | "entry" | "optional" | "posting" | "pillar2";
+  /** The amount may be negative. */
+  signed?: boolean;
   options?: [value: string, label: string][];
   /** Asked in accounting where the answer is missing. */
   question?: string;
   why?: string;
   when?: (v: Values, ctx: Context) => boolean;
+  /** In a company outside any group: false where only Pillar Two uses the field, or the options that matter to the books. */
+  books?: false | [value: string, label: string][];
 }
 
 export interface Line {
@@ -46,6 +53,19 @@ export interface Line {
   p2Amount?: number;
 }
 
+/** An adjustment that differs from the amount of a line, or has no line at all. Positive raises GloBE Income or Covered Taxes. */
+export interface Adjustment {
+  item: ItemCode;
+  /** In the currency of the company that recorded the event. */
+  amount: number;
+  /** The company it belongs to, where it is not the one that recorded the event. */
+  entityId?: number;
+  /** Counts only where this election is in force. */
+  election?: Election;
+  /** Set while an answer is missing: how the amount is treated meanwhile. */
+  assumed?: string;
+}
+
 export interface Context {
   isGroupCompany: (id: number) => boolean;
 }
@@ -55,15 +75,33 @@ export interface EventType {
   module: ModuleKey;
   name: string;
   fields: Field[];
-  build: (v: Values, ctx: Context) => { lines: Line[]; reasons: string[] };
+  /** Changes only the Pillar Two calculation and never makes an entry. */
+  offLedger?: boolean;
+  /** Moves a holding of shares outside the group, and what it does to it. */
+  shares?: (v: Values) => "acquire" | "dispose" | "value" | "return" | null;
+  build: (v: Values, ctx: Context) => { lines: Line[]; reasons: string[]; adjustments?: Adjustment[] };
 }
 
-export type ModuleKey = "investment" | "sales" | "purchase" | "asset" | "hr" | "tax";
-export const MODULES: Record<ModuleKey, { name: string; sap: string }> = {
-  investment: { name: "투자", sap: "TRM" },
-  sales: { name: "판매", sap: "SD" },
-  purchase: { name: "구매", sap: "MM" },
-  asset: { name: "고정자산", sap: "FI-AA" },
-  hr: { name: "인사·급여", sap: "HCM" },
-  tax: { name: "세무", sap: "FI-GL" },
+export type ModuleKey = "investment" | "sales" | "purchase" | "asset" | "hr" | "tax" | "closing";
+export const AREAS = ["업무", "세무", "결산"] as const;
+export interface Module {
+  name: string;
+  area: (typeof AREAS)[number];
+  note: string;
+  sap: string;
+  /** Its own screen under the company, for a module that is more than a form of events. */
+  path?: string;
+  /** Ticked when a single company opens its books. */
+  starter: boolean;
+}
+/** Every module. A new one needs a line here and its event types in rules.ts, or a screen of its own named by `path`. */
+export const MODULES: Record<ModuleKey, Module> = {
+  sales: { name: "판매", area: "업무", note: "제품 매출과 매출원가", sap: "SD", starter: true },
+  purchase: { name: "구매", area: "업무", note: "재고, 용역, 비품 구입", sap: "MM", starter: true },
+  asset: { name: "고정자산", area: "업무", note: "설비 지출, 감가상각, 처분, 재평가", sap: "FI-AA", starter: true },
+  hr: { name: "인사·급여", area: "업무", note: "급여, 퇴직연금, 주식기준보상", sap: "HCM", starter: true },
+  investment: { name: "투자", area: "업무", note: "배당, 이자, 주식 취득과 처분", sap: "TRM", starter: false },
+  tax: { name: "세금", area: "세무", note: "법인세와 벌과금, 납부와 환급, 이연법인세", sap: "FI-GL", starter: true },
+  closing: { name: "결산 조정", area: "결산", note: "외환손익, 전기오류, 채무면제", sap: "FI-GL", starter: true },
 };
+export const MODULE_KEYS = Object.keys(MODULES) as ModuleKey[];

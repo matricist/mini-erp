@@ -1,8 +1,8 @@
 /** The sample group: seven companies, one year. Every name, amount and exchange rate is made up. */
 import type { Values } from "../lib/events/types.ts";
-import { ACCOUNTS } from "./accounts.ts";
 import type { Database } from "./client.ts";
 import { insertEntry, recordEvent } from "./ledger.ts";
+import { openBooks } from "./start.ts";
 
 const YEAR = 2025;
 const M = 1e6;
@@ -41,9 +41,9 @@ const RULES: [string, string, string[]][] = [
 ];
 
 /** Opening balances in millions of the own currency: cash is what is left. */
-interface Opening { inventory?: number; tangible: number; borrowings?: number; capital: number; retained: number; investments?: [string, number][] }
+interface Opening { inventory?: number; tangible: number; borrowings?: number; capital: number; retained: number; investments?: [string, number][]; /** Shares outside the group. */ shares?: number }
 const OPENING: Record<string, Opening> = {
-  HQ: { tangible: 50_000, borrowings: 60_000, capital: 300_000, retained: 180_000, investments: [["ELEC", 200_000], ["ASIA", 80_000], ["USA", 24_000], ["JV", 30_000]] },
+  HQ: { tangible: 50_000, borrowings: 60_000, capital: 300_000, retained: 180_000, investments: [["ELEC", 200_000], ["ASIA", 80_000], ["USA", 24_000], ["JV", 30_000]], shares: 6_000 },
   ELEC: { inventory: 60_000, tangible: 90_000, borrowings: 20_000, capital: 200_000, retained: 45_000, investments: [["VINA", 100_000]] },
   VINA: { inventory: 400_000, tangible: 950_000, borrowings: 300_000, capital: 2_000_000, retained: 400_000 },
   ASIA: { inventory: 20, tangible: 8, capital: 100, retained: 10, investments: [["PHIL", 33]] },
@@ -104,6 +104,18 @@ const EVENTS: E[] = [
   ["PHIL", "current_tax", "12-31", "법인세 (경제특구 5%)", { amount: 17.5, nature: "income" }],
   ["USA", "current_tax", "12-31", "연방·주 법인세", { amount: 0.65, nature: "income" }],
   ["JV", "current_tax", "12-31", "법인세", { amount: 1_700, nature: "income" }],
+  // 그룹 밖 주식: 사실만 기록하고, 처분원가와 필라2 보유기간은 따로 계산한다
+  ["HQ", "share_purchase", "03-03", "대한부품 추가 취득", { amount: 3_600, shares: 30_000, security: 1 }],
+  ["HQ", "dividend_received", "04-30", "대한부품 결산배당", { amount: 900, source: "earnings", security: 1 }],
+  ["HQ", "share_disposal", "09-05", "대한부품 일부 처분", { amount: 1_300, shares: 10_000, measure: "pl", security: 1 }],
+  // 필라2 조정이 생기는 거래
+  ["ELEC", "pension", "12-31", "퇴직연금", { amount: 2_500, contribution: 1_900, fund: "fund", location: "local" }],
+  ["ELEC", "stock_compensation", "12-31", "임원 주식보상", { amount: 900, deduction: 1_300, location: "local" }],
+  ["ELEC", "tax_credit", "12-31", "연구개발 세액공제", { amount: 700, booked: "tax", refundable: "no" }],
+  ["ELEC", "revaluation", "12-31", "본사 토지 재평가", { amount: 5_000 }],
+  ["ELEC", "deferred_tax", "12-31", "토지 재평가 이연법인세", { amount: 1_155, rate: 23.1, origin: "oci" }],
+  ["HQ", "current_tax", "08-20", "공정거래 과징금", { amount: 400, nature: "penalty", large: "yes" }],
+  ["ELEC", "transfer_pricing", "12-31", "한빛아메리카 수출가격 조정", { amount: 600, mirror: "yes" }, "USA"],
   // 판단이 필요한 거래
   ["HQ", "dividend_received", "11-14", "대한부품 중간배당", { amount: 1_200, withholding: 0 }],
   ["ELEC", "asset_expenditure", "10-05", "2공장 설비 교체", { amount: 3_000 }],
@@ -114,11 +126,7 @@ const EVENTS: E[] = [
 export async function seed(db: Database): Promise<boolean> {
   if ((await db.query("select 1 from settings")).length) return false;
   await db.transaction(async (tx) => {
-    await tx.query("insert into settings (group_name, group_currency) values ('한빛그룹 (샘플)', 'KRW')");
-    await tx.query("insert into fiscal_years (year) values ($1)", [YEAR]);
-    for (const a of ACCOUNTS) {
-      await tx.query("insert into accounts (code, name, category, translation, role) values ($1, $2, $3, $4, $5)", [a.code, a.name, a.category, a.translation, a.role]);
-    }
+    await openBooks(tx, { name: "한빛그룹 (샘플)", currency: "KRW", year: YEAR });
     const id = new Map<string, number>();
     for (const [code, name, jurisdiction, currency, controller, employees, flag] of COMPANIES) {
       const [row] = await tx.query<{ id: number }>(
@@ -150,7 +158,7 @@ export async function seed(db: Database): Promise<boolean> {
     }
     for (const [code, o] of Object.entries(OPENING)) {
       const lines = [
-        ["1200", o.inventory ?? 0], ["1400", o.tangible], ["2100", -(o.borrowings ?? 0)], ["3010", -o.capital], ["3020", -o.retained],
+        ["1200", o.inventory ?? 0], ["1400", o.tangible], ["1300", o.shares ?? 0], ["2100", -(o.borrowings ?? 0)], ["3010", -o.capital], ["3020", -o.retained],
         ...(o.investments ?? []).map(([to, cost]) => ["1300", cost, id.get(to)!] as const),
       ].filter((l) => l[1] !== 0).map(([account, amount, partnerId]) => ({ account: String(account), amount: Number(amount) * M, partnerId: partnerId as number | undefined }));
       lines.unshift({ account: "1010", amount: -lines.reduce((s, l) => s + l.amount, 0), partnerId: undefined });
@@ -165,12 +173,15 @@ export async function seed(db: Database): Promise<boolean> {
       entityId: id.get("HQ")!, year: YEAR, date: `${YEAR}-12-31`, description: "차입금 이자", source: "manual",
       lines: [{ account: "5210", amount: 2_400 * M }, { account: "1010", amount: -2_400 * M }],
     }, true);
+    // 대한부품: 60,000 of 1,000,000 shares since 2023, at the cost in the opening balance of HQ
+    const [{ id: security }] = await tx.query<{ id: number }>("insert into securities (name, issued_shares) values ('대한부품 보통주', 1000000) returning id");
+    await tx.query("insert into share_movements (entity_id, security_id, kind, moved_on, shares, amount) values ($1, $2, 'acquire', '2023-05-10', 60000, $3)", [id.get("HQ")!, security, 6_000 * M]);
     const inner: Database = { ...db, query: tx.query, transaction: (run) => run(tx) };
     for (const [company, type, day, description, values, partner] of EVENTS) {
-      const scaled = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, typeof v === "number" && k !== "rate" ? Math.round(v * M * 100) / 100 : v]));
+      const scaled = Object.fromEntries(Object.entries(values).map(([k, v]) => [k, typeof v === "number" && !["rate", "shares", "security"].includes(k) ? Math.round(v * M * 100) / 100 : v]));
       await recordEvent(inner, {
         type, entityId: id.get(company)!, date: `${YEAR}-${day}`, description,
-        values: { ...scaled, partner: partner ? id.get(partner)! : null },
+        values: { ...scaled, ...("security" in values && { security }), partner: partner ? id.get(partner)! : null },
       });
     }
   });

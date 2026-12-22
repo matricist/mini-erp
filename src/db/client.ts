@@ -63,15 +63,14 @@ export async function migrate(db: Database): Promise<string[]> {
 
 const globals = globalThis as unknown as { erpDatabase?: Promise<Database> };
 
-/** The database of the app. PGlite is migrated and filled with the sample group on first use. */
+/** The database of the app. PGlite is migrated on first use; a public demo starts with the sample group. */
 export function database(): Promise<Database> {
   globals.erpDatabase ??= (async () => {
     if (process.env.DATABASE_URL) return openPostgres(process.env.DATABASE_URL);
     const memory = process.env.PGLITE_DIR === "memory" || Boolean(process.env.VERCEL);
     const db = await openPglite(memory ? undefined : path.resolve(/* turbopackIgnore: true */ process.env.PGLITE_DIR ?? ".data/erp"));
     await migrate(db);
-    const { seed } = await import("./seed.ts");
-    await seed(db);
+    if (process.env.DEMO_READONLY === "1" || process.env.VERCEL) await (await import("./seed.ts")).seed(db);
     return db;
   })().catch((e) => {
     globals.erpDatabase = undefined;

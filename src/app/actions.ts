@@ -4,9 +4,11 @@ import { redirect } from "next/navigation";
 import { database } from "../db/client.ts";
 import * as ledger from "../db/ledger.ts";
 import { draftPillar2Entries } from "../db/queries.ts";
+import { seed } from "../db/seed.ts";
+import * as start from "../db/start.ts";
 import { EVENT_TYPES, eventType } from "../lib/events/rules.ts";
-import { P2_TAGS, type Values } from "../lib/events/types.ts";
-import { currentYear } from "./data.ts";
+import { MODULE_KEYS, P2_TAGS, type Values } from "../lib/events/types.ts";
+import { companyPath, currentYear, eventPath } from "./data.ts";
 
 export interface FormState { error?: string; done?: string }
 
@@ -26,6 +28,14 @@ async function change(run: () => Promise<string | void>): Promise<FormState> {
     return { error: e instanceof Error ? e.message : "저장하지 못했습니다." };
   }
 }
+/** The page of an event or an entry. */
+async function pathOf(table: "business_events" | "journal_entries", id: number): Promise<string> {
+  const type = table === "business_events" ? "x.type" : "null::text";
+  const [row] = await (await database()).query<{ code: string; type: string | null }>(
+    `select e.code, ${type} as type from ${table} x join entities e on e.id = x.entity_id where x.id = $1`, [id]);
+  if (!row) throw new Error("자료를 찾을 수 없습니다.");
+  return row.type ? eventPath({ id, type: row.type, code: row.code }) : `${companyPath(row)}/journals/${id}`;
+}
 const text = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 const optional = (f: FormData, k: string) => (text(f, k) ? Number(text(f, k).replaceAll(",", "")) : null);
 const number = (f: FormData, k: string, label: string) => {
@@ -33,6 +43,11 @@ const number = (f: FormData, k: string, label: string) => {
   if (n === null || !Number.isFinite(n)) throw new Error(`${label}을(를) 숫자로 입력해 주세요.`);
   return n;
 };
+
+function checkPlace(jurisdiction: string, currency: string) {
+  if (!/^[A-Z]{2}$/.test(jurisdiction)) throw new Error("소재지국은 KR처럼 두 글자로 입력해 주세요.");
+  if (!/^[A-Z]{3}$/.test(currency)) throw new Error("통화는 KRW처럼 세 글자로 입력해 주세요.");
+}
 
 function eventValues(type: string, f: FormData): Values {
   return Object.fromEntries(eventType(type).fields.map((field) => {
@@ -51,7 +66,7 @@ export async function createEvent(_: FormState, f: FormData): Promise<FormState>
     })).id;
   });
   if (state.error) return state;
-  redirect(`/events/${id}`);
+  redirect(await pathOf("business_events", id));
 }
 
 export async function answerEvent(_: FormState, f: FormData): Promise<FormState> {
@@ -89,7 +104,7 @@ export async function createEntry(_: FormState, f: FormData): Promise<FormState>
     }, text(f, "intent") !== "draft");
   });
   if (state.error) return state;
-  redirect(`/journals/${id}`);
+  redirect(await pathOf("journal_entries", id));
 }
 export async function approveEntry(_: FormState, f: FormData) {
   return change(async () => {
@@ -98,21 +113,81 @@ export async function approveEntry(_: FormState, f: FormData) {
   });
 }
 export async function deleteDraft(_: FormState, f: FormData): Promise<FormState> {
-  const state = await change(async () => ledger.deleteDraft(await database(), number(f, "id", "전표")));
+  let to = "";
+  const state = await change(async () => {
+    const id = number(f, "id", "전표");
+    to = await pathOf("journal_entries", id);
+    await ledger.deleteDraft(await database(), id);
+  });
   if (state.error) return state;
-  redirect("/journals");
+  redirect(to.slice(0, to.lastIndexOf("/")));
 }
 export async function reverseEntry(_: FormState, f: FormData): Promise<FormState> {
   let id = 0;
   const state = await change(async () => void (id = await ledger.reverseEntry(await database(), number(f, "id", "전표"))));
   if (state.error) return state;
-  redirect(`/journals/${id}`);
+  redirect(await pathOf("journal_entries", id));
 }
 export async function draftPillar2(_: FormState, _f: FormData): Promise<FormState> {
   return change(async () => {
     const n = await draftPillar2Entries(await database(), await currentYear());
-    return n ? `임시 전표 ${n}건을 만들었습니다. 전표 화면에서 승인하면 확정됩니다.` : "추가세액이 없어 만들 전표가 없습니다.";
+    return n ? `임시 전표 ${n}건을 만들었습니다. 각 회사의 전표 화면에서 승인하면 확정됩니다.` : "추가세액이 없어 만들 전표가 없습니다.";
   });
+}
+
+export async function addSecurity(_: FormState, f: FormData) {
+  return change(async () => {
+    const name = text(f, "name"), issued = number(f, "issued", "발행주식 수");
+    if (!name) throw new Error("종목 이름을 입력해 주세요.");
+    if (issued <= 0) throw new Error("발행주식 수는 0보다 커야 합니다.");
+    await (await database()).query("insert into securities (name, issued_shares) values ($1, $2)", [name, issued]);
+    return `${name}을(를) 등록했습니다.`;
+  });
+}
+export async function addOpeningLot(_: FormState, f: FormData) {
+  return change(async () => ledger.addOpeningLot(await database(), {
+    entityId: number(f, "entity", "회사"), securityId: number(f, "security", "종목"), date: text(f, "date"), shares: number(f, "shares", "주식 수"), cost: number(f, "cost", "취득원가"),
+  }));
+}
+export async function setCostMethod(_: FormState, f: FormData) {
+  return change(async () => ledger.setCostMethod(await database(), text(f, "method") === "fifo" ? "fifo" : "average"));
+}
+export async function saveElections(_: FormState, f: FormData) {
+  return change(async () => {
+    const year = await currentYear();
+    await (await database()).transaction(async (tx) => {
+      await tx.query("delete from p2_elections where fiscal_year = $1", [year]);
+      await tx.query("delete from p2_portfolio_elections where fiscal_year = $1", [year]);
+      for (const x of f.getAll("portfolio")) await tx.query("insert into p2_portfolio_elections (fiscal_year, entity_id) values ($1, $2)", [year, Number(x)]);
+      for (const x of f.getAll("election")) {
+        const [jurisdiction, article] = String(x).split("|");
+        await tx.query("insert into p2_elections (fiscal_year, jurisdiction, article) values ($1, $2, $3)", [year, jurisdiction, article]);
+      }
+    });
+  });
+}
+
+export async function saveModules(_: FormState, f: FormData) {
+  return change(async () => {
+    const entity = number(f, "entity", "회사"), on = f.getAll("module");
+    await (await database()).transaction((tx) => start.setModules(tx, entity, MODULE_KEYS.filter((k) => on.includes(k))));
+    return "모듈을 저장했습니다.";
+  });
+}
+
+// ---- The first screen
+export async function startCompany(_: FormState, f: FormData) {
+  return change(async () => {
+    const [name, currency, jurisdiction, year] = [text(f, "name"), text(f, "currency").toUpperCase(), text(f, "jurisdiction").toUpperCase(), number(f, "year", "회계연도")];
+    if (!name) throw new Error("회사명을 입력해 주세요.");
+    checkPlace(jurisdiction, currency);
+    const on = f.getAll("module");
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new Error("회계연도는 2026처럼 네 자리로 입력해 주세요.");
+    await start.startCompany(await database(), { name, currency, jurisdiction, year, modules: MODULE_KEYS.filter((k) => on.includes(k)) });
+  });
+}
+export async function startSample(_: FormState, _f: FormData) {
+  return change(async () => void (await seed(await database())));
 }
 
 // ---- Master data
@@ -130,11 +205,13 @@ export async function addEntity(_: FormState, f: FormData) {
     const kind = text(f, "kind");
     const [code, name, jurisdiction, currency] = [text(f, "code"), text(f, "name"), text(f, "jurisdiction").toUpperCase(), text(f, "currency").toUpperCase()];
     if (!code || !name) throw new Error("코드와 회사명을 입력해 주세요.");
-    if (!/^[A-Z]{2}$/.test(jurisdiction)) throw new Error("소재지국은 KR처럼 두 글자로 입력해 주세요.");
-    if (!/^[A-Z]{3}$/.test(currency)) throw new Error("통화는 KRW처럼 세 글자로 입력해 주세요.");
+    checkPlace(jurisdiction, currency);
     const controller = kind === "equity" ? null : optional(f, "controller");
     if (kind !== "equity" && controller === null) throw new Error("직접 지배하는 회사를 골라 주세요.");
-    await (await database()).query(
+    const db = await database();
+    // With its second company a single company becomes a group, and the first screen needs a name for it.
+    await db.query("update settings set group_name = group_name || ' 그룹' where (select count(*) from entities) = 1 and right(group_name, 2) <> '그룹'");
+    await db.query(
       `insert into entities (code, name, jurisdiction, currency, controller_id, employees, equity_method, is_investment, is_excluded)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [code, name, jurisdiction, currency, controller, optional(f, "employees") ?? 0, kind === "equity", kind === "investment", kind === "excluded"]);

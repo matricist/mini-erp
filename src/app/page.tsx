@@ -1,70 +1,84 @@
 import Link from "next/link";
-import { database } from "../db/client.ts";
 import { eventType } from "../lib/events/rules.ts";
-import { consolidated, currentYear, events, minimumTax, pendingCounts } from "./data.ts";
-import { Head, mm, percent, Status } from "./ui.tsx";
+import { MODULE_KEYS, MODULES } from "../lib/events/types.ts";
+import { startCompany, startSample } from "./actions.ts";
+import { alone, companyPath, currentYear, entries, events, modulesOf, pending, started, yearData } from "./data.ts";
+import { ActionForm } from "./forms.tsx";
 
-export default async function Home() {
-  const [year, counts, c, p] = [await currentYear(), await pendingCounts(), await consolidated(), await minimumTax()];
-  const db = await database();
-  const [n] = await db.query<{ events: number; entries: number; accounts: number }>(
-    `select (select count(*) from business_events where fiscal_year = $1 and status <> 'void')::int as events,
-            (select count(*) from journal_entries where fiscal_year = $1 and status = 'posted')::int as entries,
-            (select count(distinct (e.entity_id, l.account_code)) from journal_lines l join journal_entries e on e.id = l.entry_id
-              where e.fiscal_year = $1 and e.status = 'posted')::int as accounts`, [year]);
-  const waiting = await events("and (b.status = 'needs_judgement' or b.pillar2_open)");
-  const topup = p.groups.reduce((s, g) => s + g.gross, 0);
-  const steps: [href: string, step: string, value: string, note: string, warn?: boolean][] = [
-    ["/events", "1. 모듈 거래", `${n.events}건`, "투자·판매·구매·자산·급여·세무에서 입력"],
-    ["/inbox", "2. 판단 필요", `${counts.judgement + counts.pillar2}건`, "정보가 모자라 회계가 답할 거래", counts.judgement + counts.pillar2 > 0],
-    ["/journals", "3. 전표", `${n.entries}건`, counts.approval ? `승인 대기 ${counts.approval}건` : "자동 전표와 직접 입력한 전표"],
-    ["/trial-balance", "4. 시산표", `${n.accounts}개 잔액`, "회사별·계정별 합계"],
-    ["/consolidation", "5. 연결", `${mm(c.totals.profit)}백만`, "연결당기순이익, 원"],
-    ["/pillar2", "6. 필라2", `${mm(topup)}백만`, "추가세액, 원"],
+/** The first screen: straight into the modules of a company, its closing, or the group. */
+export default async function Home({ searchParams }: { searchParams: Promise<{ company?: string }> }) {
+  if (!(await started())) return <Start />;
+  const [year, d, counts, solo, q] = [await currentYear(), await yearData(), await pending(), await alone(), await searchParams];
+  const c = d.entities.find((e) => e.code === q.company) ?? d.entities[0], base = companyPath(c), n = counts.get(c.id)!;
+  const waiting = await events("and b.entity_id = $2 and b.status = 'needs_judgement'", [c.id]);
+  const on = await modulesOf(c.id);
+  const open = [...counts.values()].reduce((s, x) => s + x.pillar2, 0);
+  const empty = (await entries("and j.entity_id = $2", [c.id])).length === 0;
+  const books: [href: string, name: string, note: string, warn?: string | false][] = [
+    ["inbox", "판단 필요", "정보가 모자라 회계가 답할 거래", n.judgement > 0 && `${n.judgement}건`],
+    ["journals", "전표", "자동 전표 확인과 직접 입력", n.approval > 0 && `승인 대기 ${n.approval}건`],
+    ["trial-balance", "시산표", "계정별 기초, 변동, 잔액"],
+    ["statements", "별도재무제표", "재무상태표와 포괄손익계산서"],
   ];
   return (
-    <>
-      <Head title="거래 한 건이 연결과 필라2까지 가는 길">모듈에서 입력한 거래가 전표가 되고, 같은 전표가 시산표, 연결재무제표, 필라2 계산에 함께 쓰입니다.</Head>
-      <ol className="flow">
-        {steps.map(([href, step, value, note, warn]) => (
-          <li key={href} className={warn ? "warn" : undefined}><Link href={href}><span className="step">{step}</span><b>{value}</b><span className="soft small">{note}</span></Link></li>
-        ))}
-      </ol>
-
-      <h2>회계의 판단을 기다리는 거래</h2>
-      {waiting.length === 0 ? <p className="card">기다리는 거래가 없습니다.</p> : (
-        <div className="scroll"><table>
-          <thead><tr><th>거래</th><th>회사</th><th>거래일</th><th>모자란 정보</th><th>상태</th></tr></thead>
-          <tbody>{waiting.map((e) => {
-            const open = eventType(e.type).fields.filter((f) => (f.need === "posting" && e.status === "needs_judgement" || f.need === "pillar2" && e.pillar2Open) && e.payload[f.key] == null);
-            return (
-              <tr key={e.id}><td><Link href={`/events/${e.id}`}>{e.description || eventType(e.type).name}</Link></td><td className="name">{e.entity}</td><td className="name">{e.date}</td>
-                <td>{open.map((f) => f.label).join(", ")}</td><td>{e.status === "needs_judgement" ? <Status value={e.status} /> : <span className="tag warn">필라2 판단 필요</span>}</td></tr>
-            );
-          })}</tbody>
-        </table></div>
+    <main className="choose">
+      <h1>{d.settings.name}</h1>
+      <p className="soft">{year}년{solo ? ` · ${c.currency}` : " · 회사를 고르고 모듈로 들어갑니다. 연결과 필라2는 그룹에서 합니다."}</p>
+      {!solo && <nav className="tabs companies" aria-label="회사">{d.entities.map((e) => {
+        const k = counts.get(e.id)!.judgement + counts.get(e.id)!.approval;
+        return <Link key={e.id} href={`/?company=${encodeURIComponent(e.code)}`} aria-current={e.id === c.id ? "page" : undefined}>{e.name}{k > 0 && <span className="count" title="판단과 승인을 기다리는 거래">{k}</span>}</Link>;
+      })}</nav>}
+      {empty && <p className="note ok">처음이라면 <Link href={`${base}/journals/new?opening=1`}>기초잔액</Link>부터 입력하세요. 새로 만든 회사라 잔액이 없으면 바로 거래를 입력해도 됩니다.</p>}
+      <h2>모듈 <Link className="small" href={`${base}/modules`}>켜고 끄기</Link></h2>
+      {on.length === 0 && <p className="card">켜 둔 모듈이 없습니다. 전표를 직접 입력해 결산할 수 있습니다.</p>}
+      <div className="picks">{on.map((m) => {
+        const k = waiting.filter((e) => eventType(e.type).module === m).length;
+        return (
+          <Link className="pick" key={m} href={`${base}/${MODULES[m].path ?? `events?module=${m}`}`}>
+            <b>{MODULES[m].name}</b><span>{MODULES[m].note}</span>
+            {k > 0 && <span className="tag warn">판단 필요 {k}건</span>}
+          </Link>
+        );
+      })}</div>
+      <h2>회계와 결산</h2>
+      <div className="picks">{books.map(([href, name, note, warn]) => (
+        <Link className="pick" key={href} href={`${base}/${href}`}><b>{name}</b><span>{note}</span>{warn && <span className="tag warn">{warn}</span>}</Link>
+      ))}</div>
+      {solo ? <p className="small" style={{ marginTop: 24 }}><Link href={`${base}/settings`}>회계 기준과 회사 추가</Link></p> : (
+        <>
+          <h2>그룹</h2>
+          <Link className="pick" href="/group"><b>연결과 필라2</b><span>연결재무제표, 필라2 계산과 판단, 지분·환율·국가별 제도</span>{open > 0 && <span className="tag warn">필라2 판단 {open}건</span>}</Link>
+        </>
       )}
+      <p className="soft small" style={{ marginTop: 24 }}>학습용입니다. 실제 결산이나 신고에 쓰지 마세요.</p>
+    </main>
+  );
+}
 
-      <div className="two">
-        <section>
-          <h2>연결 요약 <span className="soft small">백만원</span></h2>
-          <div className="scroll"><table><tbody>
-            <tr><td>매출</td><td className="n">{mm(c.totals.revenue)}</td></tr>
-            <tr><td>당기순이익</td><td className="n">{mm(c.totals.profit)}</td></tr>
-            <tr><td>지배기업 몫 / 비지배지분 몫</td><td className="n">{mm(c.totals.ownersProfit)} / {mm(c.totals.nciProfit)}</td></tr>
-            <tr><td>자산</td><td className="n">{mm(c.totals.assets)}</td></tr>
-            <tr><td>자본 (비지배지분 포함)</td><td className="n">{mm(c.totals.ownersEquity + c.totals.nci)}</td></tr>
-          </tbody></table></div>
+function Start() {
+  return (
+    <main className="choose">
+      <h1>어떻게 시작할까요?</h1>
+      <div className="two" style={{ marginTop: 20 }}>
+        <section className="card">
+          <h2 style={{ marginTop: 0 }}>회사 하나로 시작</h2>
+          <p className="soft">거래를 입력해 전표, 시산표, 별도재무제표까지 만듭니다. 회사가 늘면 그때 그룹으로 넓힐 수 있습니다.</p>
+          <ActionForm action={startCompany} submit="시작하기">
+            <label className="field full">회사명<input name="name" required /></label>
+            <label className="field">회계연도 (1월~12월)<input name="year" required inputMode="numeric" defaultValue={new Date().getFullYear()} /></label>
+            <label className="field">통화<input name="currency" required maxLength={3} defaultValue="KRW" /></label>
+            <label className="field">소재지국<input name="jurisdiction" required maxLength={2} defaultValue="KR" /></label>
+            <div className="full"><div className="soft small">쓸 모듈 (나중에 바꿀 수 있습니다)</div><div className="checks" style={{ marginTop: 6 }}>{MODULE_KEYS.map((k) => (
+              <label key={k}><input type="checkbox" name="module" value={k} defaultChecked={MODULES[k].starter} />{MODULES[k].name}</label>
+            ))}</div></div>
+          </ActionForm>
         </section>
-        <section>
-          <h2>국가별 실효세율</h2>
-          <div className="scroll"><table><tbody>{p.groups.map((g) => (
-            <tr key={g.key}><td>{g.key.split("|")[0]}{g.key.split("|")[1] !== "main" && ` (${g.key.split("|")[1]})`}</td><td className="n">{percent(g.etr)}</td>
-              <td>{g.gross > 0 ? <span className="tag warn">추가세액 {mm(g.gross)}백만원</span> : <span className="tag ok">추가세액 없음</span>}</td></tr>
-          ))}</tbody></table></div>
+        <section className="card">
+          <h2 style={{ marginTop: 0 }}>샘플 그룹 둘러보기</h2>
+          <p className="soft">일곱 회사의 한 해 거래로 연결재무제표와 필라2(글로벌최저한세) 계산까지 봅니다. 회사와 금액은 모두 가정한 값입니다.</p>
+          <ActionForm action={startSample} submit="샘플 불러오기" plain className="" />
         </section>
       </div>
-      <p className="soft small" style={{ marginTop: 24 }}>샘플 그룹의 회사, 금액, 환율은 모두 가정한 값입니다. 신고에 쓰지 마세요.</p>
-    </>
+    </main>
   );
 }

@@ -17,9 +17,9 @@ import { EPS, leontief, multiplyVector, zeros } from "../matrix.ts";
 export type Category = "asset" | "liability" | "equity" | "revenue" | "expense";
 export type Translation = "closing" | "average" | "historical";
 export type Role =
-  | "cash" | "receivable" | "inventory" | "tangible" | "investment" | "goodwill" | "dta" | "payable" | "tax_payable" | "p2_payable"
-  | "capital" | "retained_earnings" | "dividends_declared" | "cta" | "nci"
-  | "sales" | "dividend_income" | "equity_income" | "cogs" | "payroll" | "depreciation" | "expense"
+  | "cash" | "receivable" | "inventory" | "tangible" | "investment" | "goodwill" | "dta" | "payable" | "tax_payable" | "p2_payable" | "borrowings"
+  | "capital" | "retained_earnings" | "dividends_declared" | "cta" | "nci" | "oci" | "other_equity"
+  | "sales" | "dividend_income" | "equity_income" | "cogs" | "payroll" | "depreciation" | "expense" | "other_income" | "interest" | "investment_gain" | "asset_gain" | "fx_gain"
   | "current_tax" | "deferred_tax" | "p2_tax";
 
 export interface Account {
@@ -268,6 +268,8 @@ export function consolidate(input: ConsolidationInput) {
   }
 
   // ---- 5. Investment and equity, goodwill, equity method, non-controlling interests
+  const ociCode = accounts.find((a) => a.role === "oci")?.code;
+  const oci = N.map((i) => -total((l) => l.i === i && l.a.code === ociCode));
   const goodwill = links.map((h) => {
     const cost = total((l) => l.i === h.i && l.a.role === "investment" && l.partner === h.j);
     if (Math.abs(cost) < 1e-6) warn(`${companies[h.i].name}의 장부에 ${companies[h.j].name} 투자주식이 없습니다.`);
@@ -283,7 +285,7 @@ export function consolidate(input: ConsolidationInput) {
     own2[g.i] += g.closing - g.cost;
     cta[g.i] += g.closing - g.atAcquisition - (g.cost - g.costAtAcquisition);
   }
-  const V = multiplyVector(L, own2), P = multiplyVector(L, ownProfit), Vcta = multiplyVector(L, cta);
+  const V = multiplyVector(L, own2), P = multiplyVector(L, ownProfit), Vcta = multiplyVector(L, cta), Voci = multiplyVector(L, oci);
   const nci = N.map((j) => outsideShare[j] * V[j]);
   const nciProfit = N.map((j) => outsideShare[j] * P[j]);
   const sum = (v: number[]) => v.reduce((a, b) => a + b, 0);
@@ -303,14 +305,15 @@ export function consolidate(input: ConsolidationInput) {
   // Equity: what the subsidiaries report is removed; the parent's share and the non-controlling interests replace it.
   const re = codeOf("retained_earnings");
   let parentCapital = 0;
-  for (const a of accounts.filter((x) => x.category === "equity" && x.code !== re && x.code !== ctaCode && x.role !== "nci")) {
+  for (const a of accounts.filter((x) => x.category === "equity" && x.code !== re && x.code !== ctaCode && x.code !== ociCode && x.role !== "nci")) {
     const removedAlready = a.code === declared ? sum(dividends.lines.filter((l) => l.account === declared).map((l) => l.amount)) : 0;
     post(equity, a.code, -total((l) => l.a.code === a.code && full[l.i] && l.i !== upe) - removedAlready, "종속기업 자본");
     parentCapital -= total((l) => l.a.code === a.code && l.i === upe);
   }
   post(equity, ctaCode, -total((l) => l.a.code === ctaCode && full[l.i]) - Vcta[upe], "지배기업 몫으로 조정");
+  if (ociCode) post(equity, ociCode, -total((l) => l.a.code === ociCode && full[l.i]) - Voci[upe], "지배기업 몫으로 조정");
   post(equity, codeOf("nci"), -(sum(nci) - sum(nciProfit)), "당기순이익 배분 전 비지배지분");
-  const openingRe = V[upe] - parentCapital - Vcta[upe] - P[upe]; // parentCapital is net of the parent's own dividends
+  const openingRe = V[upe] - parentCapital - Vcta[upe] - Voci[upe] - P[upe]; // parentCapital is net of the parent's own dividends
   const stockRe = sum(stock.lines.filter((l) => l.account === re).map((l) => l.amount));
   post(equity, re, -openingRe - total((l) => l.a.code === re && full[l.i]) - stockRe, "지배기업 몫으로 조정");
 
@@ -349,7 +352,8 @@ export function consolidate(input: ConsolidationInput) {
       ownersProfit: P[upe], nciProfit: sum(nciProfit),
       ownersEquity: V[upe], nci: sum(nci), cta: Vcta[upe],
       capital: paidIn,
-      retainedEarnings: V[upe] - paidIn - Vcta[upe],
+      oci: Voci[upe],
+      retainedEarnings: V[upe] - paidIn - Vcta[upe] - Voci[upe],
     },
   };
 }
