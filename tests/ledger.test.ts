@@ -1,0 +1,136 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type Database, migrate, openPglite, openPostgres } from "../src/db/client.ts";
+import * as ledger from "../src/db/ledger.ts";
+import { consolidation, draftPillar2Entries, loadYear, pillar2 } from "../src/db/queries.ts";
+import { seed } from "../src/db/seed.ts";
+
+const YEAR = 2025;
+let db: Database;
+const id = new Map<string, number>();
+
+// TEST_DATABASE_URL runs the same tests on a PostgreSQL server; the database must be empty.
+beforeAll(async () => {
+  db = process.env.TEST_DATABASE_URL ? await openPostgres(process.env.TEST_DATABASE_URL) : await openPglite();
+  await migrate(db);
+  await seed(db);
+  for (const e of await db.query<{ id: number; code: string }>("select id, code from entities")) id.set(e.code, e.id);
+}, 60_000);
+afterAll(() => db.close());
+
+const lines = (event: number) => db.query<{ account: string; amount: number; tag: string | null; p2: number | null }>(
+  `select l.account_code as account, l.amount::float8 as amount, l.p2_tag as tag, l.p2_amount::float8 as p2 from journal_lines l
+   join journal_entries e on e.id = l.entry_id where e.event_id = $1 order by e.id, l.line_no`, [event]);
+const dividend = (values: object) => ledger.recordEvent(db, {
+  type: "dividend_received", entityId: id.get("HQ")!, date: "2025-06-30", description: "시험 배당", values: { amount: 1000, ...values },
+});
+const results = async () => {
+  const d = await loadYear(db, YEAR);
+  return { c: consolidation(d), p: pillar2(d) };
+};
+const sampleEvent = async (description: string) => (await db.query<{ id: number }>("select id from business_events where description = $1", [description]))[0].id;
+
+describe("sample group", () => {
+  it("consolidates without error, and the statements agree", async () => {
+    const { c } = await results();
+    expect(c.issues.filter((i) => i.level === "error")).toEqual([]);
+    expect(Math.abs(c.totals.assets - c.totals.liabilities - c.totals.ownersEquity - c.totals.nci)).toBeLessThan(1);
+    expect(Math.abs(c.totals.profit - c.totals.ownersProfit - c.totals.nciProfit)).toBeLessThan(1);
+    expect(c.reconciliation.filter((r) => Math.abs(r.difference) > 1e-5 * r.debit)).toHaveLength(2); // the 50 put there on purpose
+  });
+  it("Vietnam is taxed by its QDMTT, the Philippines through the partially-owned parent", async () => {
+    const { p } = await results();
+    const group = (j: string) => p.groups.find((g) => g.key === `${j}|main|-`)!;
+    expect(group("VN").etr).toBeCloseTo(0.1);
+    expect(group("VN").qdmtt).toBeCloseTo(group("VN").gross);
+    expect(p.structure.pope[3]).toBe(true);
+    expect(p.iir[3][4]).toBeCloseTo(0.9 * group("PH").topup, 0);
+    expect(p.iir[0][4]).toBeCloseTo(0, 0);
+  });
+});
+
+describe("events", () => {
+  it("posts a dividend at once when the source is known", async () => {
+    const e = await dividend({ partner: id.get("JV")!, source: "earnings" });
+    expect(e.status).toBe("posted");
+    expect(await lines(e.id)).toMatchObject([{ account: "1010", amount: 1000 }, { account: "4020", amount: -1000, tag: "excluded_dividend" }]);
+  });
+  it("waits for a judgement when the source is missing, then posts", async () => {
+    const e = await dividend({ withholding: 100 });
+    expect(e.status).toBe("needs_judgement");
+    expect(await lines(e.id)).toEqual([]);
+    expect(await ledger.answerEvent(db, e.id, { source: "earnings" })).toBe("posted");
+    const [row] = await db.query("select pillar2_open from business_events where id = $1", [e.id]);
+    expect(row.pillar2_open).toBe(true); // the holding period is still open
+    await ledger.answerEvent(db, e.id, { holding: "short", source: "premium" }); // the source is settled and does not change
+    expect(await lines(e.id)).toMatchObject([
+      { account: "1010", amount: 900 }, { account: "5910", amount: 100, tag: "covered_tax" }, { account: "4020", amount: -1000, tag: "included_dividend" }]);
+  });
+  it("treats a dividend out of capital reserves as a return of the investment", async () => {
+    const e = await dividend({ partner: id.get("JV")!, source: "premium" });
+    expect(await lines(e.id)).toMatchObject([{ account: "1010" }, { account: "1300", amount: -1000 }]);
+  });
+  it("recasts deferred tax at 15% once the rate is known", async () => {
+    const e = await sampleEvent("감가상각 차이 이연법인세");
+    const before = (await results()).p.base.get(id.get("ELEC")!)!.items.deferredTax;
+    await ledger.answerEvent(db, e, { rate: 22 });
+    expect((await results()).p.base.get(id.get("ELEC")!)!.items.deferredTax).toBeCloseTo((before * 15) / 22, 0);
+  });
+  it("carries an answer into the consolidation", async () => {
+    const before = (await results()).c.totals.profit;
+    await ledger.answerEvent(db, await sampleEvent("2공장 설비 교체"), { nature: "repair" });
+    expect((await results()).c.totals.profit).toBeCloseTo(before - 3_000e6, 0);
+  });
+  it("drafts instead of posting where automatic posting is off", async () => {
+    await db.query("insert into posting_rules (event_type, auto_post) values ('dividend_declared', false)");
+    const e = await ledger.recordEvent(db, { type: "dividend_declared", entityId: id.get("HQ")!, date: "2025-07-01", description: "", values: { amount: 7 } });
+    expect(e.status).toBe("awaiting_approval");
+    const [entry] = await db.query<{ id: number; status: string }>("select id, status from journal_entries where event_id = $1", [e.id]);
+    expect(entry.status).toBe("draft");
+    await ledger.approveEntry(db, entry.id);
+    expect((await db.query("select status from business_events where id = $1", [e.id]))[0].status).toBe("posted");
+  });
+  it("refuses impossible input", async () => {
+    await expect(dividend({ amount: null })).rejects.toThrow("배당금 총액");
+    await expect(dividend({ amount: -5 })).rejects.toThrow();
+    await expect(dividend({ withholding: 2000 })).rejects.toThrow("원천징수세액");
+    await expect(dividend({ source: "x" })).rejects.toThrow();
+    await expect(dividend({ partner: id.get("HQ")! })).rejects.toThrow("자기 회사");
+  });
+});
+
+describe("books", () => {
+  const entry = (amounts: number[]) => ({
+    entityId: id.get("HQ")!, year: YEAR, date: "2025-08-01", description: "시험", lines: amounts.map((amount) => ({ account: "1010", amount })),
+  });
+  it("refuse an entry that does not balance, and leave nothing behind", async () => {
+    const count = async () => (await db.query<{ n: number }>("select count(*)::int as n from journal_entries"))[0].n;
+    const before = await count();
+    await expect(ledger.recordManual(db, entry([100, -99]), true)).rejects.toThrow("맞지 않습니다");
+    expect(await count()).toBe(before);
+  });
+  it("never change a posted entry, but reverse it once", async () => {
+    const n = await ledger.recordManual(db, entry([100, -100]), true);
+    await expect(db.query("update journal_lines set amount = 5 where entry_id = $1", [n])).rejects.toThrow("확정된 전표");
+    await expect(db.query("insert into journal_lines (entry_id, line_no, account_code, amount) values ($1, 9, '1010', 1)", [n])).rejects.toThrow("확정된 전표");
+    await expect(db.query("delete from journal_entries where id = $1", [n])).rejects.toThrow("확정된 전표");
+    await ledger.reverseEntry(db, n);
+    await expect(ledger.reverseEntry(db, n)).rejects.toThrow("이미 역분개");
+  });
+  it("are locked for a closed year", async () => {
+    await db.query("update fiscal_years set closed = true where year = $1", [YEAR]);
+    await expect(ledger.recordManual(db, entry([1, -1]), true)).rejects.toThrow("마감");
+    await db.query("update fiscal_years set closed = false where year = $1", [YEAR]);
+  });
+  it("take the Pillar Two tax without changing the Pillar Two result", async () => {
+    const before = (await results()).p;
+    expect(await draftPillar2Entries(db, YEAR)).toBe(2);
+    expect(await draftPillar2Entries(db, YEAR)).toBe(2); // drafts are replaced
+    const drafts = await db.query<{ id: number }>("select id from journal_entries where source = 'pillar2'");
+    expect(drafts).toHaveLength(2);
+    for (const x of drafts) await ledger.approveEntry(db, x.id);
+    const after = await results();
+    after.p.groups.forEach((g, i) => expect(g.gross).toBeCloseTo(before.groups[i].gross, 0));
+    expect(after.c.rows.find((r) => r.account.role === "p2_tax")!.consolidated).toBeCloseTo(before.payable.reduce((s, x) => s + x.qdmtt + x.iir, 0), -3);
+    await expect(draftPillar2Entries(db, YEAR)).rejects.toThrow("이미 확정");
+  });
+});
