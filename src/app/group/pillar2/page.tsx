@@ -6,13 +6,13 @@ import type { GlobeResult } from "../../../lib/pillar2/globe.ts";
 import { ADJUSTMENTS, type ItemCode, type ItemGroup, type ItemSource } from "../../../lib/pillar2/items.ts";
 import { eventType } from "../../../lib/events/rules.ts";
 import { draftPillar2 } from "../../actions.ts";
-import { companyPath, eventPath, events, carriedData, minimumTax, taggedEvents, eventNames } from "../../data.ts";
+import { companyPath, eventPath, events, carriedData, heldBack, minimumTax, erpAdjusted, taggedEvents, eventNames } from "../../data.ts";
 import { ActionForm } from "../../forms.tsx";
 import { Head, mm, money, percent, Tabs } from "../../ui.tsx";
 
 const TABS: [string, string][] = [["jurisdictions", "국가별 추가세액"], ["income", "소득과 대상조세"], ["items", "조정 항목"], ["holdings", "주식 보유 판정"], ["allocation", "누가 내는가"]];
 const GROUPS: [ItemGroup, string][] = [["income", "분모: 소득 조정"], ["tax", "분자: 당기세금 조정"], ["deferred", "분자: 이연법인세 조정"]];
-const SOURCE_NAME: Record<ItemSource, string> = { ledger: "전표에서 계산", event: "거래에서 자동", manual: "직접 입력" };
+const SOURCE_NAME: Record<ItemSource, string> = { ledger: "전표에서 계산", event: "거래나 ERP 전표에서 자동", manual: "직접 입력" };
 
 export default async function Pillar2({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const q = await searchParams;
@@ -35,8 +35,16 @@ export default async function Pillar2({ searchParams }: { searchParams: Promise<
     const of = (item: ItemCode, on: boolean) => (on ? [{ item, eventId: h.eventId, election: null, entityId: h.entityId }] : []);
     return [...of("GIR2002", h.dividend !== 0 && h.judgement.excluded > 0), ...of("GIR2405", h.tax !== 0 && h.judgement.excluded > 0), ...of("GIR2003", h.gain !== 0 && h.judgement.major)];
   });
-  const sources = [...d.adjustments, ...tagged.map((x) => ({ ...x, election: null, entityId: 0 })), ...judged].filter((x, i, all) => all.findIndex((y) => y.eventId === x.eventId && y.item === x.item) === i)
-    .map((x) => ({ item: x.item, eventId: x.eventId, ...names.get(x.eventId)!, off: x.election !== null && !elected(x.entityId, x.election) }));
+  const ofErp = tab === "items" ? await erpAdjusted() : [];
+  const sources = [
+    ...[...d.adjustments.flatMap((x) => (x.eventId === null ? [] : [{ ...x, eventId: x.eventId }])), ...tagged.map((x) => ({ ...x, election: null, entityId: 0 })), ...judged]
+      .filter((x, i, all) => all.findIndex((y) => y.eventId === x.eventId && y.item === x.item) === i)
+      .map((x) => ({ key: `e${x.eventId}`, item: x.item, ...names.get(x.eventId)!, off: x.election !== null && !elected(x.entityId, x.election) })),
+    ...ofErp.map((x) => {
+      const own = d.adjustments.filter((a) => a.entryId === x.entryId && a.item === x.item);
+      return { key: `j${x.entryId}`, item: x.item, name: x.name, href: `${companyPath(x)}/journals/${x.entryId}`, off: own.length > 0 && own.every((a) => a.election !== null && !elected(a.entityId, a.election)) };
+    }),
+  ];
   const Section = ({ title }: { title: string }) => <tr className="section"><td>{title}</td><td colSpan={d.entities.length} /></tr>;
   const Row = ({ label, of, role, total }: { label: string; of: (g: GlobeResult) => number; role?: string; total?: boolean }) => (
     <tr className={total ? "sum" : undefined}><td className="name">{label}</td>{d.entities.map((e) => {
@@ -48,10 +56,12 @@ export default async function Pillar2({ searchParams }: { searchParams: Promise<
     .map((a) => <Row key={a.code} label={a.name} of={(g) => g.items[a.code]} />);
   const roleOf = (i: number) => s.upe[i] ? "최종모기업" : s.pope[i] ? "부분소유 중간모기업" : s.ipe[i] ? "중간모기업" : s.jvmember[i] ? "공동기업" : s.ee[i] ? "제외기업" : "";
   const taxed = d.entities.flatMap((_, j) => (p.topupTax[j] + p.qdmttTax[j] > 0.5 ? [j] : []));
+  const held = await heldBack();
   return (
     <>
       <Head title="필라2 (글로벌최저한세)" action={<ActionForm className="" plain action={draftPillar2} submit="추가세액 전표 만들기" />}>전표에서 국가별 실효세율과 추가세액을 계산하고, 어느 회사가 내는지 정합니다. 금액 단위는 백만원입니다.</Head>
       <Tabs current={`/group/pillar2?tab=${tab}`} items={TABS.map(([k, l]) => [`/group/pillar2?tab=${k}`, l])} />
+      {held > 0 && <p className="note" style={{ marginBottom: 14 }}>규격에 맞지 않아 장부에 넣지 못한 ERP 전표 {held}건은 이 계산에 없습니다. <Link href="/erp/review">검토 필요</Link></p>}
       {open.length > 0 && <div className="note" style={{ marginBottom: 14 }}>처리를 정하지 않은 금액이 있어 임시로 계산했습니다. <Link href="/group/judgements">판단하러 가기</Link>
         <ul>{open.map((o, i) => <li key={i}>{o.entity.name} · {o.name}{Math.abs(o.amount) >= 0.5 && ` ${mm(o.amount)}백만원`}: {o.assumed}</li>)}</ul></div>}
 
@@ -103,7 +113,7 @@ export default async function Pillar2({ searchParams }: { searchParams: Promise<
                   return (
                     <tr key={a.code}><td>{a.code}</td><td className="name">{a.article}</td><td>{a.name}</td><td className="name">{SOURCE_NAME[a.source]}</td>
                       <td className="n">{mm(d.entities.reduce((sum, e) => sum + p.base.get(e.id)!.items[a.code], 0))}</td>
-                      <td>{from.map((x, k) => <Fragment key={x.eventId}>{k > 0 && ", "}<Link href={x.href}>{x.name}</Link>{x.off && <span className="soft"> (선택하지 않아 제외)</span>}</Fragment>)}</td></tr>
+                      <td>{from.slice(0, 5).map((x, k) => <Fragment key={x.key}>{k > 0 && ", "}<Link href={x.href}>{x.name}</Link>{x.off && <span className="soft"> (선택하지 않아 제외)</span>}</Fragment>)}{from.length > 5 && ` 외 ${from.length - 5}건`}</td></tr>
                   );
                 })}
               </Fragment>

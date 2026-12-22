@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Account } from "../../../lib/consolidation/engine.ts";
-import { companyPath, consolidated, yearData } from "../../data.ts";
+import { companyPath, consolidated, heldBack, yearData } from "../../data.ts";
 import { Head, mm, percent, Tabs } from "../../ui.tsx";
 
 const TABS: [string, string][] = [["statements", "재무제표"], ["worksheet", "연결정산표"], ["entries", "연결조정분개"], ["interests", "지분·영업권"], ["matching", "내부거래 대사"]];
@@ -18,9 +18,11 @@ export default async function ConsolidationPage({ searchParams }: { searchParams
   const line = (label: string, amount: number, sum = false) => <tr className={sum ? "sum" : undefined}><td>{label}</td><td className="n">{mm(amount)}</td></tr>;
   const section = (label: string) => <tr className="section"><td colSpan={2}>{label}</td></tr>;
   const t = c.totals;
+  const held = await heldBack();
   return (
     <>
       <Head title="연결회계">각 회사가 확정한 전표에서 바로 계산합니다. 금액 단위는 백만원입니다.</Head>
+      {held > 0 && <p className="note" style={{ marginBottom: 14 }}>규격에 맞지 않아 장부에 넣지 못한 ERP 전표 {held}건은 이 계산에 없습니다. <Link href="/erp/review">검토 필요</Link></p>}
       <Tabs current={`/group/consolidation?tab=${tab}`} items={TABS.map(([k, l]) => [`/group/consolidation?tab=${k}`, l])} />
       {errors.length > 0 && <div className="note bad" style={{ marginBottom: 14 }}>계산을 믿을 수 없는 문제가 있습니다.<ul>{errors.map((e) => <li key={e.message}>{e.message}</li>)}</ul></div>}
       {warnings.length > 0 && tab !== "interests" && <div className="note" style={{ marginBottom: 14 }}>확인할 점<ul>{warnings.map((e) => <li key={e.message}>{e.message}</li>)}</ul></div>}

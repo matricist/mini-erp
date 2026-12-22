@@ -9,7 +9,7 @@ export async function Shell({ title, note, current, items, children }: { title: 
   return (
     <div className="shell">
       <aside className="side">
-        <Link className="home small" href={current === "group" ? "/" : `/?company=${encodeURIComponent(current.slice(1))}`}>{solo ? "첫 화면" : d.settings.name}</Link>
+        <Link className="home small" href={!current.startsWith(":") ? "/" : `/?company=${encodeURIComponent(current.slice(1))}`}>{solo ? "첫 화면" : d.settings.name}</Link>
         {!solo && <Switcher current={current} companies={d.entities.map(({ code, name }) => ({ code, name }))} />}
         {all.length > 1 && <YearSwitcher years={all.map((y) => y.year)} current={year} />}
         <strong>{title}</strong>

@@ -3,6 +3,8 @@ import { GROUP_ROLES } from "../../../../lib/events/books.ts";
 import { alone, company, companyPath, entries, yearData } from "../../../data.ts";
 import { Head, money, SOURCE, Status } from "../../../ui.tsx";
 
+const SHOWN = 500;
+
 export default async function Journals({ params: route, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ account?: string; status?: string }> }) {
   const q = await searchParams;
   const d = await yearData(), solo = await alone();
@@ -26,12 +28,13 @@ export default async function Journals({ params: route, searchParams }: { params
       {list.length === 0 ? <p className="card">조건에 맞는 전표가 없습니다.</p> : (
         <div className="scroll"><table>
           <thead><tr><th>번호</th><th>적요</th><th>전표일</th><th className="n">금액</th><th>통화</th><th>출처</th><th>상태</th></tr></thead>
-          <tbody>{list.map((e) => (
+          <tbody>{list.slice(0, SHOWN).map((e) => (
             <tr key={e.id}><td>{e.id}</td><td><Link href={`${base}/journals/${e.id}`}>{e.description}</Link></td><td className="name">{e.date}</td><td className="n">{money(e.total)}</td><td>{e.currency}</td>
-              <td className="name">{SOURCE[e.source]}</td><td><Status value={e.status} /> {e.reversedBy && <span className="tag">역분개됨</span>}</td></tr>
+              <td className="name">{SOURCE[e.source]}{e.erpDoc && <span className="soft small"> {e.erpDoc}</span>}</td><td><Status value={e.status} /> {e.reversedBy && <span className="tag">역분개됨</span>}</td></tr>
           ))}</tbody>
         </table></div>
       )}
+      {list.length > SHOWN && <p className="soft">최근 {SHOWN}건만 보입니다. 전체는 {list.length}건입니다. 계정과목으로 좁혀 보세요.</p>}
     </>
   );
 }

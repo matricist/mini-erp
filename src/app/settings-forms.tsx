@@ -10,7 +10,7 @@ export async function AccountingPolicy() {
   const d = await yearData(), solo = await alone();
   const rules = new Map((await (await database()).query<{ event_type: string; auto_post: boolean }>("select event_type, auto_post from posting_rules")).map((r) => [r.event_type, r.auto_post]));
   // The form saves every type, so those a single company does not see travel along unchanged.
-  const shown = EVENT_TYPES.filter((t) => (!solo || !t.offLedger) && d.entities.some((e) => (MODULES[t.module].only ?? e.legalForm) === e.legalForm)), hidden = EVENT_TYPES.filter((t) => !shown.includes(t) && (rules.get(t.key) ?? true));
+  const shown = EVENT_TYPES.filter((t) => (!solo || !t.offLedger)), hidden = EVENT_TYPES.filter((t) => !shown.includes(t) && (rules.get(t.key) ?? true));
   return (
     <>
       <h2>주식의 원가흐름 가정</h2>

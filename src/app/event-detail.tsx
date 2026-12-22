@@ -3,8 +3,6 @@ import { notFound } from "next/navigation";
 import { bookFields, bookText } from "../lib/events/books.ts";
 import { evaluate, eventType } from "../lib/events/rules.ts";
 import { MODULES } from "../lib/events/types.ts";
-import { database } from "../db/client.ts";
-import { listCounterparties, listPayees } from "../db/tax.ts";
 import { ADJUSTMENTS, itemName } from "../lib/pillar2/items.ts";
 import { electedIn, judgeHoldings } from "../db/queries.ts";
 import { answerEvent, voidEvent } from "./actions.ts";
@@ -23,8 +21,7 @@ export async function EventDetail({ id: raw, entityId }: { id: string; entityId?
   const type = eventType(event.type), fields = solo ? bookFields(type) : type.fields;
   const ids = new Set(d.entities.map((e) => e.id));
   const result = evaluate(type, event.payload, { isGroupCompany: (x) => ids.has(x) });
-  const waiting = event.status === "needs_judgement", who = type.fields.find((f) => f.kind === "counterparty" || f.kind === "payee")?.kind;
-  const names = new Map(who ? (await (who === "payee" ? listPayees : listCounterparties)(await database(), event.entityId)).map((x) => [x.id, x.name]) : []);
+  const waiting = event.status === "needs_judgement";
   // The company settles the entry; what only Pillar Two needs is answered in the group.
   const later = !solo && event.pillar2Open && !waiting && !type.offLedger;
   const questions = (waiting ? result.posting : event.pillar2Open && type.offLedger ? result.pillar2 : []).map(({ when: _, ...f }) => (solo ? { ...f, why: bookText(f.why ?? "") } : f));
@@ -53,7 +50,6 @@ export async function EventDetail({ id: raw, entityId }: { id: string; entityId?
     if (v == null) return <span className="soft">입력하지 않음</span>;
     if (f.kind === "select") return f.options!.find(([o]) => o === v)?.[1];
     if (f.kind === "security") return d.securities.find((x) => x.id === Number(v))?.name;
-    if (f.kind === "counterparty" || f.kind === "payee") return names.get(Number(v)) ?? "–";
     if (f.kind === "number") return money(Number(v));
     if (f.kind === "company") return d.entities.find((e) => e.id === Number(v))?.name;
     return f.kind === "percent" ? `${v}%` : `${money(Number(v))} ${event.currency}`;

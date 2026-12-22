@@ -2,18 +2,20 @@ import Link from "next/link";
 import { bookText } from "../../../../lib/events/books.ts";
 import { evaluate, eventType } from "../../../../lib/events/rules.ts";
 import { answerEvent } from "../../../actions.ts";
-import { alone, company, companyPath, events, yearData } from "../../../data.ts";
+import { alone, company, companyPath, events, fromErp, yearData } from "../../../data.ts";
+import { ErpReview } from "../../../erp/review.tsx";
 import { AnswerForm } from "../../../forms.tsx";
 import { Head, money } from "../../../ui.tsx";
 
 export default async function Inbox({ params }: { params: Promise<{ code: string }> }) {
   const c = await company(params), base = companyPath(c);
   const list = await events("and b.entity_id = $2 and b.status = 'needs_judgement'", [c.id]);
-  const d = await yearData(), solo = await alone(), ids = new Set(d.entities.map((e) => e.id));
+  const d = await yearData(), solo = await alone(), erp = await fromErp(), ids = new Set(d.entities.map((e) => e.id));
   return (
     <>
-      <Head title="판단 필요">모듈에서 넘어왔지만 정보가 모자란 거래입니다. 답을 고르면 전표가 만들어집니다.</Head>
-      {list.length === 0 && <p className="card">모든 거래가 정리되었습니다.</p>}
+      <Head title="판단 필요">{erp ? "규격에 맞지 않는 ERP 전표와, 정보가 모자란 모듈 거래입니다." : "모듈에서 넘어왔지만 정보가 모자란 거래입니다. 답을 고르면 전표가 만들어집니다."}</Head>
+      {list.length === 0 && !erp && <p className="card">모든 거래가 정리되었습니다.</p>}
+      {erp && list.length > 0 && <h2>모듈 거래</h2>}
       <div className="stack">{list.map((e) => {
         const type = eventType(e.type);
         const r = evaluate(type, e.payload, { isGroupCompany: (x) => ids.has(x) });
@@ -30,6 +32,7 @@ export default async function Inbox({ params }: { params: Promise<{ code: string
           </article>
         );
       })}</div>
+      {erp && <ErpReview entityId={c.id} />}
     </>
   );
 }

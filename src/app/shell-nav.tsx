@@ -6,16 +6,16 @@ import { selectYear } from "./year-actions.ts";
 
 export type NavItem = [href: string, label: string, count?: number];
 
-/** Moves between the group and the companies; from company to company it stays on the same screen. */
+/** Moves between the group, the ERP and the companies; from company to company it stays on the same screen. */
 export function Switcher({ companies, current }: { companies: { code: string; name: string }[]; current: string }) {
   const path = usePathname(), router = useRouter();
   const section = path.startsWith("/company/") ? (path.split("/")[3] ?? "") : "";
   return (
     <select aria-label="회사나 그룹 선택" value={current} onChange={(e) => {
       const to = e.target.value;
-      router.push(to === "group" ? "/group" : `/company/${encodeURIComponent(to.slice(1))}${section && `/${section}`}`);
+      router.push(!to.startsWith(":") ? `/${to}` : `/company/${encodeURIComponent(to.slice(1))}${section && `/${section}`}`);
     }}>
-      <option value="group">그룹 전체 (연결·필라2)</option>
+      <option value="group">그룹 전체 (연결·필라2)</option><option value="erp">ERP 연동</option>
       <optgroup label="회사">{companies.map((c) => <option key={c.code} value={`:${c.code}`}>{c.name}</option>)}</optgroup>
     </select>
   );

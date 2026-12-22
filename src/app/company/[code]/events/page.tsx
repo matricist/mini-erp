@@ -10,7 +10,7 @@ import { Head, money, Status, Tabs } from "../../../ui.tsx";
 export default async function Events({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ module?: string; type?: string }> }) {
   const c = await company(params), base = companyPath(c);
   const q = await searchParams;
-  const on = (await modulesOf(c.id)).filter((k) => !MODULES[k].path);
+  const on = await modulesOf(c.id);
   if (!on.length) return <Head title="모듈 거래">켜 둔 모듈이 없습니다. <Link href={`${base}/modules`}>모듈 관리</Link>에서 쓸 모듈을 켜거나 <Link href={`${base}/journals/new`}>전표를 직접 입력</Link>하세요.</Head>;
   const module = on.find((k) => k === q.module) ?? on[0];
   const types = EVENT_TYPES.filter((t) => t.module === module && !t.offLedger);
