@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { separateStatements, type StatementRow } from "../../../../lib/statements.ts";
-import { company, companyPath, yearData } from "../../../data.ts";
+import { alone, company, companyPath, yearData } from "../../../data.ts";
 import { Head, money } from "../../../ui.tsx";
 
 export default async function Statements({ params }: { params: Promise<{ code: string }> }) {
@@ -20,7 +20,7 @@ export default async function Statements({ params }: { params: Promise<{ code: s
   );
   return (
     <>
-      <Head title="별도재무제표">{c.name}의 확정된 전표만으로 만듭니다. 종속·관계기업 투자는 취득원가로 두고, 금액 단위는 {c.currency}입니다.</Head>
+      <Head title="별도재무제표">{c.name}의 확정된 전표만으로 만듭니다. {!(await alone()) && "종속·관계기업 투자는 취득원가로 두고, "}금액 단위는 {c.currency}입니다.</Head>
       <div className="two">
         <section><h2 style={{ marginTop: 0 }}>재무상태표</h2><div className="scroll"><table>
           <thead><tr><th>계정과목</th><th className="n">기초</th><th className="n">기말</th></tr></thead>

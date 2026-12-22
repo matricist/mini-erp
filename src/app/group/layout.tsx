@@ -1,9 +1,11 @@
+import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
-import { pending, yearData } from "../data.ts";
+import { alone, pending, yearData } from "../data.ts";
 import { Shell } from "../shell.tsx";
 
 /** The group: consolidation and Pillar Two, on the books the companies have posted. */
 export default async function GroupLayout({ children }: { children: ReactNode }) {
+  if (await alone()) redirect("/");
   const d = await yearData(), open = [...(await pending()).values()].reduce((s, c) => s + c.pillar2, 0);
   return (
     <Shell title="그룹 전체" note={d.settings.currency} current="group" items={[

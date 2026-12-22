@@ -1,20 +1,36 @@
 import "server-only";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { eventType } from "../lib/events/rules.ts";
 import type { ItemCode } from "../lib/pillar2/items.ts";
 import { database } from "../db/client.ts";
 import { consolidation, loadYear, pillar2 } from "../db/queries.ts";
 
+/** False until the first screen has opened the books. */
+export const started = cache(async () => (await (await database()).query("select 1 from settings")).length > 0);
 export const currentYear = cache(async () => {
   const db = await database();
   const [row] = await db.query<{ year: number }>("select max(year) as year from fiscal_years");
-  if (!row?.year) throw new Error("회계연도가 없습니다. npm run db:migrate -- --sample 로 샘플을 넣을 수 있습니다.");
+  if (!row?.year) redirect("/");
   return row.year;
 });
 export const yearData = cache(async () => loadYear(await database(), await currentYear()));
-export const consolidated = cache(async () => consolidation(await yearData()));
-export const minimumTax = cache(async () => pillar2(await yearData()));
+/** Currencies of the companies that still need a rate before the group can be calculated. */
+export const missingRates = cache(async () => {
+  const d = await yearData(), known = new Set([d.settings.currency, ...d.rates.map((r) => r.currency)]);
+  return [...new Set(d.entities.map((e) => e.currency))].filter((c) => !known.has(c));
+});
+async function ratesFirst() {
+  if ((await missingRates()).length) redirect("/group/settings?tab=rates");
+}
+export const consolidated = cache(async () => { await ratesFirst(); return consolidation(await yearData()); });
+export const minimumTax = cache(async () => { await ratesFirst(); return pillar2(await yearData()); });
+
+/** One company and no group: consolidation and Pillar Two stay out of sight. */
+export const alone = cache(async () => (await yearData()).entities.length === 1);
+
+/** Whether the screens of a company can show what becomes of its entries in the group. */
+export const inGroup = cache(async () => !(await alone()) && (await missingRates()).length === 0);
 
 /** The company named in the address. */
 export async function company(params: Promise<{ code: string }>) {

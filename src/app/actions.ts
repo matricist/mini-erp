@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { database } from "../db/client.ts";
 import * as ledger from "../db/ledger.ts";
 import { draftPillar2Entries } from "../db/queries.ts";
+import { seed } from "../db/seed.ts";
+import * as start from "../db/start.ts";
 import { EVENT_TYPES, eventType } from "../lib/events/rules.ts";
 import { P2_TAGS, type Values } from "../lib/events/types.ts";
 import { companyPath, currentYear, eventPath } from "./data.ts";
@@ -41,6 +43,11 @@ const number = (f: FormData, k: string, label: string) => {
   if (n === null || !Number.isFinite(n)) throw new Error(`${label}을(를) 숫자로 입력해 주세요.`);
   return n;
 };
+
+function checkPlace(jurisdiction: string, currency: string) {
+  if (!/^[A-Z]{2}$/.test(jurisdiction)) throw new Error("소재지국은 KR처럼 두 글자로 입력해 주세요.");
+  if (!/^[A-Z]{3}$/.test(currency)) throw new Error("통화는 KRW처럼 세 글자로 입력해 주세요.");
+}
 
 function eventValues(type: string, f: FormData): Values {
   return Object.fromEntries(eventType(type).fields.map((field) => {
@@ -160,6 +167,20 @@ export async function saveElections(_: FormState, f: FormData) {
   });
 }
 
+// ---- The first screen
+export async function startCompany(_: FormState, f: FormData) {
+  return change(async () => {
+    const [name, currency, jurisdiction, year] = [text(f, "name"), text(f, "currency").toUpperCase(), text(f, "jurisdiction").toUpperCase(), number(f, "year", "회계연도")];
+    if (!name) throw new Error("회사명을 입력해 주세요.");
+    checkPlace(jurisdiction, currency);
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new Error("회계연도는 2026처럼 네 자리로 입력해 주세요.");
+    await start.startCompany(await database(), { name, currency, jurisdiction, year });
+  });
+}
+export async function startSample(_: FormState, _f: FormData) {
+  return change(async () => void (await seed(await database())));
+}
+
 // ---- Master data
 export async function setPosting(_: FormState, f: FormData) {
   return change(async () => {
@@ -175,11 +196,13 @@ export async function addEntity(_: FormState, f: FormData) {
     const kind = text(f, "kind");
     const [code, name, jurisdiction, currency] = [text(f, "code"), text(f, "name"), text(f, "jurisdiction").toUpperCase(), text(f, "currency").toUpperCase()];
     if (!code || !name) throw new Error("코드와 회사명을 입력해 주세요.");
-    if (!/^[A-Z]{2}$/.test(jurisdiction)) throw new Error("소재지국은 KR처럼 두 글자로 입력해 주세요.");
-    if (!/^[A-Z]{3}$/.test(currency)) throw new Error("통화는 KRW처럼 세 글자로 입력해 주세요.");
+    checkPlace(jurisdiction, currency);
     const controller = kind === "equity" ? null : optional(f, "controller");
     if (kind !== "equity" && controller === null) throw new Error("직접 지배하는 회사를 골라 주세요.");
-    await (await database()).query(
+    const db = await database();
+    // With its second company a single company becomes a group, and the first screen needs a name for it.
+    await db.query("update settings set group_name = group_name || ' 그룹' where (select count(*) from entities) = 1 and right(group_name, 2) <> '그룹'");
+    await db.query(
       `insert into entities (code, name, jurisdiction, currency, controller_id, employees, equity_method, is_investment, is_excluded)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [code, name, jurisdiction, currency, controller, optional(f, "employees") ?? 0, kind === "equity", kind === "investment", kind === "excluded"]);

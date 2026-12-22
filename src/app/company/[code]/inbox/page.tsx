@@ -1,14 +1,15 @@
 import Link from "next/link";
+import { bookText } from "../../../../lib/events/books.ts";
 import { evaluate, eventType } from "../../../../lib/events/rules.ts";
 import { answerEvent } from "../../../actions.ts";
-import { company, companyPath, events, yearData } from "../../../data.ts";
+import { alone, company, companyPath, events, yearData } from "../../../data.ts";
 import { AnswerForm } from "../../../forms.tsx";
 import { Head, money } from "../../../ui.tsx";
 
 export default async function Inbox({ params }: { params: Promise<{ code: string }> }) {
   const c = await company(params), base = companyPath(c);
   const list = await events("and b.entity_id = $2 and b.status = 'needs_judgement'", [c.id]);
-  const d = await yearData(), ids = new Set(d.entities.map((e) => e.id));
+  const d = await yearData(), solo = await alone(), ids = new Set(d.entities.map((e) => e.id));
   return (
     <>
       <Head title="판단 필요">모듈에서 넘어왔지만 정보가 모자란 거래입니다. 답을 고르면 전표가 만들어집니다.</Head>
@@ -16,7 +17,7 @@ export default async function Inbox({ params }: { params: Promise<{ code: string
       <div className="stack">{list.map((e) => {
         const type = eventType(e.type);
         const r = evaluate(type, e.payload, { isGroupCompany: (x) => ids.has(x) });
-        const questions = r.posting.map(({ when: _, ...f }) => f);
+        const questions = r.posting.map(({ when: _, ...f }) => (solo ? { ...f, why: bookText(f.why ?? "") } : f));
         return (
           <article className="card two" key={`${e.id}-${questions.map((q) => q.key).join()}`}>
             <div>

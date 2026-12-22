@@ -1,30 +1,79 @@
 import Link from "next/link";
-import { companyPath, consolidated, currentYear, pending, yearData } from "./data.ts";
-import { percent } from "./ui.tsx";
+import { EVENT_TYPES, eventType } from "../lib/events/rules.ts";
+import { MODULES, type ModuleKey } from "../lib/events/types.ts";
+import { startCompany, startSample } from "./actions.ts";
+import { alone, companyPath, currentYear, entries, events, pending, started, yearData } from "./data.ts";
+import { ActionForm } from "./forms.tsx";
 
-/** Where to work: in one company, or on the group. */
-export default async function Home() {
-  const [year, d, c, counts] = [await currentYear(), await yearData(), await consolidated(), await pending()];
+/** The first screen: straight into the modules of a company, its closing, or the group. */
+export default async function Home({ searchParams }: { searchParams: Promise<{ company?: string }> }) {
+  if (!(await started())) return <Start />;
+  const [year, d, counts, solo, q] = [await currentYear(), await yearData(), await pending(), await alone(), await searchParams];
+  const c = d.entities.find((e) => e.code === q.company) ?? d.entities[0], base = companyPath(c), n = counts.get(c.id)!;
+  const waiting = await events("and b.entity_id = $2 and b.status = 'needs_judgement'", [c.id]);
   const open = [...counts.values()].reduce((s, x) => s + x.pillar2, 0);
-  const country = (j: string) => d.rules.find((r) => r.jurisdiction === j)?.name ?? j;
+  const empty = (await entries("and j.entity_id = $2", [c.id])).length === 0;
+  const books: [href: string, name: string, note: string, warn?: string | false][] = [
+    ["inbox", "판단 필요", "정보가 모자라 회계가 답할 거래", n.judgement > 0 && `${n.judgement}건`],
+    ["journals", "전표", "자동 전표 확인과 직접 입력", n.approval > 0 && `승인 대기 ${n.approval}건`],
+    ["trial-balance", "시산표", "계정별 기초, 변동, 잔액"],
+    ["statements", "별도재무제표", "재무상태표와 포괄손익계산서"],
+  ];
   return (
     <main className="choose">
       <h1>{d.settings.name}</h1>
-      <p className="soft">{year}년 · 별도 회계는 회사마다 들어가서 하고, 연결과 필라2는 그룹에서 합니다.</p>
-      <h2>그룹</h2>
-      <Link className="pick" href="/group"><b>그룹 전체</b><span>연결재무제표, 필라2 계산과 판단, 지분·환율·국가별 제도</span>{open > 0 && <span className="tag warn">필라2 판단 {open}건</span>}</Link>
-      <h2>회사</h2>
-      <div className="picks">{d.entities.map((e) => {
-        const n = counts.get(e.id)!, x = c.companies.find((y) => y.id === e.id)!;
+      <p className="soft">{year}년{solo ? ` · ${c.currency}` : " · 회사를 고르고 모듈로 들어갑니다. 연결과 필라2는 그룹에서 합니다."}</p>
+      {!solo && <nav className="tabs companies" aria-label="회사">{d.entities.map((e) => {
+        const k = counts.get(e.id)!.judgement + counts.get(e.id)!.approval;
+        return <Link key={e.id} href={`/?company=${encodeURIComponent(e.code)}`} aria-current={e.id === c.id ? "page" : undefined}>{e.name}{k > 0 && <span className="count" title="판단과 승인을 기다리는 거래">{k}</span>}</Link>;
+      })}</nav>}
+      {empty && <p className="note ok">처음이라면 <Link href={`${base}/journals/new?opening=1`}>기초잔액</Link>부터 입력하세요. 새로 만든 회사라 잔액이 없으면 바로 거래를 입력해도 됩니다.</p>}
+      <h2>모듈</h2>
+      <div className="picks">{(Object.keys(MODULES) as ModuleKey[]).map((m) => {
+        const types = EVENT_TYPES.filter((t) => t.module === m && !t.offLedger), k = waiting.filter((e) => eventType(e.type).module === m).length;
         return (
-          <Link className="pick" key={e.id} href={companyPath(e)}>
-            <b>{e.name}</b>
-            <span>{country(e.jurisdiction)} · {e.currency} · {e.isUpe ? "최종모기업" : `${x.consolidated ? "종속기업" : "지분법"}, 지배기업 몫 ${percent(x.effective)}`}</span>
-            {n.judgement + n.approval > 0 && <span className="row" style={{ gap: 6 }}>{n.judgement > 0 && <span className="tag warn">판단 필요 {n.judgement}건</span>}{n.approval > 0 && <span className="tag warn">승인 대기 {n.approval}건</span>}</span>}
+          <Link className="pick" key={m} href={`${base}/events?module=${m}`}>
+            <b>{MODULES[m].name}</b><span>{types.slice(0, 3).map((t) => t.name).join(", ")}{types.length > 3 && ` 외 ${types.length - 3}가지`}</span>
+            {k > 0 && <span className="tag warn">판단 필요 {k}건</span>}
           </Link>
         );
       })}</div>
-      <p className="soft small" style={{ marginTop: 24 }}>샘플 그룹의 회사, 금액, 환율은 모두 가정한 값입니다. 신고에 쓰지 마세요.</p>
+      <h2>회계와 결산</h2>
+      <div className="picks">{books.map(([href, name, note, warn]) => (
+        <Link className="pick" key={href} href={`${base}/${href}`}><b>{name}</b><span>{note}</span>{warn && <span className="tag warn">{warn}</span>}</Link>
+      ))}</div>
+      {solo ? <p className="small" style={{ marginTop: 24 }}><Link href={`${base}/settings`}>회계 기준과 회사 추가</Link></p> : (
+        <>
+          <h2>그룹</h2>
+          <Link className="pick" href="/group"><b>연결과 필라2</b><span>연결재무제표, 필라2 계산과 판단, 지분·환율·국가별 제도</span>{open > 0 && <span className="tag warn">필라2 판단 {open}건</span>}</Link>
+        </>
+      )}
+      <p className="soft small" style={{ marginTop: 24 }}>학습용입니다. 실제 결산이나 신고에 쓰지 마세요.</p>
+    </main>
+  );
+}
+
+function Start() {
+  return (
+    <main className="choose">
+      <h1>어떻게 시작할까요?</h1>
+      <div className="two" style={{ marginTop: 20 }}>
+        <section className="card">
+          <h2 style={{ marginTop: 0 }}>회사 하나로 시작</h2>
+          <p className="soft">거래를 입력해 전표, 시산표, 별도재무제표까지 만듭니다. 회사가 늘면 그때 그룹으로 넓힐 수 있습니다.</p>
+          <ActionForm action={startCompany} submit="시작하기">
+            <label className="field full">회사명<input name="name" required /></label>
+            <label className="field">회계연도 (1월~12월)<input name="year" required inputMode="numeric" defaultValue={new Date().getFullYear()} /></label>
+            <label className="field">통화<input name="currency" required maxLength={3} defaultValue="KRW" /></label>
+            <label className="field">소재지국<input name="jurisdiction" required maxLength={2} defaultValue="KR" /></label>
+          </ActionForm>
+        </section>
+        <section className="card">
+          <h2 style={{ marginTop: 0 }}>샘플 그룹 둘러보기</h2>
+          <p className="soft">일곱 회사의 한 해 거래로 연결재무제표와 필라2(글로벌최저한세) 계산까지 봅니다. 회사와 금액은 모두 가정한 값입니다.</p>
+          <ActionForm action={startSample} submit="샘플 불러오기" plain className="" />
+        </section>
+      </div>
     </main>
   );
 }

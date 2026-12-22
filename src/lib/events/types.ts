@@ -40,6 +40,8 @@ export interface Field {
   question?: string;
   why?: string;
   when?: (v: Values, ctx: Context) => boolean;
+  /** In a company outside any group: false where only Pillar Two uses the field, or the options that matter to the books. */
+  books?: false | [value: string, label: string][];
 }
 
 export interface Line {

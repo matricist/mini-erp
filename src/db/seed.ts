@@ -1,8 +1,8 @@
 /** The sample group: seven companies, one year. Every name, amount and exchange rate is made up. */
 import type { Values } from "../lib/events/types.ts";
-import { ACCOUNTS } from "./accounts.ts";
 import type { Database } from "./client.ts";
 import { insertEntry, recordEvent } from "./ledger.ts";
+import { openBooks } from "./start.ts";
 
 const YEAR = 2025;
 const M = 1e6;
@@ -126,11 +126,7 @@ const EVENTS: E[] = [
 export async function seed(db: Database): Promise<boolean> {
   if ((await db.query("select 1 from settings")).length) return false;
   await db.transaction(async (tx) => {
-    await tx.query("insert into settings (group_name, group_currency) values ('한빛그룹 (샘플)', 'KRW')");
-    await tx.query("insert into fiscal_years (year) values ($1)", [YEAR]);
-    for (const a of ACCOUNTS) {
-      await tx.query("insert into accounts (code, name, category, translation, role) values ($1, $2, $3, $4, $5)", [a.code, a.name, a.category, a.translation, a.role]);
-    }
+    await openBooks(tx, { name: "한빛그룹 (샘플)", currency: "KRW", year: YEAR });
     const id = new Map<string, number>();
     for (const [code, name, jurisdiction, currency, controller, employees, flag] of COMPANIES) {
       const [row] = await tx.query<{ id: number }>(

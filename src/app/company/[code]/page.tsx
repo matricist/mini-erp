@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { eventType } from "../../../lib/events/rules.ts";
 import { separateStatements } from "../../../lib/statements.ts";
-import { company, companyPath, entries, events, pending, yearData } from "../../data.ts";
+import { alone, company, companyPath, entries, events, pending, yearData } from "../../data.ts";
 import { Head, money, Status } from "../../ui.tsx";
 
 export default async function CompanyHome({ params }: { params: Promise<{ code: string }> }) {
@@ -19,7 +19,7 @@ export default async function CompanyHome({ params }: { params: Promise<{ code: 
   ];
   return (
     <>
-      <Head title={c.name}>이 회사의 거래를 전표와 별도재무제표로 만듭니다. 확정된 전표는 <Link href="/group">그룹의 연결과 필라2</Link>에서 그대로 씁니다.</Head>
+      <Head title={c.name}>이 회사의 거래를 전표와 별도재무제표로 만듭니다.{!(await alone()) && <> 확정된 전표는 <Link href="/group">그룹의 연결과 필라2</Link>에서 그대로 씁니다.</>}</Head>
       <ol className="flow five">
         {steps.map(([href, step, value, note, warn]) => (
           <li key={href} className={warn ? "warn" : undefined}><Link href={`${base}/${href}`}><span className="step">{step}</span><b>{value}</b><span className="soft small">{note}</span></Link></li>

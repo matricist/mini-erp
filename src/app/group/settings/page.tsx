@@ -1,9 +1,7 @@
-import { database } from "../../../db/client.ts";
-import { EVENT_TYPES } from "../../../lib/events/rules.ts";
-import { MODULES } from "../../../lib/events/types.ts";
-import { addEntity, saveHistorical, saveHolding, saveInventoryProfit, saveRate, saveRule, setCostMethod, setPosting } from "../../actions.ts";
-import { consolidated, minimumTax, yearData } from "../../data.ts";
+import { saveHistorical, saveHolding, saveInventoryProfit, saveRate, saveRule } from "../../actions.ts";
+import { consolidated, minimumTax, missingRates, yearData } from "../../data.ts";
 import { ActionForm } from "../../forms.tsx";
+import { AccountingPolicy, AddCompany } from "../../settings-forms.tsx";
 import { StructureChart } from "../../structure-chart.tsx";
 import { Head, mm, money, percent, Tabs } from "../../ui.tsx";
 
@@ -13,7 +11,7 @@ const RULES = [["iir", "소득산입규칙"], ["qiir", "적격 소득산입규�
 export default async function Group({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const q = await searchParams;
   const tab = TABS.some(([k]) => k === q.tab) ? q.tab! : "structure";
-  const d = await yearData();
+  const d = await yearData(), missing = await missingRates(), year = d.fiscalYear.year;
   const name = (id: number) => d.entities.find((e) => e.id === id)!.name;
   const companies = <><option value="">선택</option>{d.entities.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</>;
   return (
@@ -23,9 +21,10 @@ export default async function Group({ searchParams }: { searchParams: Promise<{ 
       {tab === "structure" && <Structure />}
       {tab === "rates" && (
         <>
+          {missing.length > 0 && <p className="note">{missing.join(", ")} 환율이 없어 연결과 필라2를 계산할 수 없습니다. 아래 환율 입력에 {year}년 평균환율과 기말환율을 넣어 주세요.</p>}
           <h2 style={{ marginTop: 0 }}>환율 <span className="soft small">외화 1단위당 {d.settings.currency}</span></h2>
           <div className="scroll"><table><thead><tr><th>통화</th><th className="n">평균환율</th><th className="n">기말환율</th></tr></thead><tbody>{d.rates.map((r) => <tr key={r.currency}><td>{r.currency}</td><td className="n">{r.average}</td><td className="n">{r.closing}</td></tr>)}</tbody></table></div>
-          <details style={{ marginTop: 12 }}><summary>환율 입력</summary><ActionForm action={saveRate} submit="환율 저장">
+          <details open={missing.length > 0} style={{ marginTop: 12 }}><summary>환율 입력</summary><ActionForm action={saveRate} submit="환율 저장">
             <label className="field">통화<input name="currency" required maxLength={3} placeholder="USD" /></label><label className="field">평균환율<input name="average" required inputMode="decimal" /></label><label className="field">기말환율<input name="closing" required inputMode="decimal" /></label>
           </ActionForm></details>
           <h2>해외 회사 자본의 환산액 <span className="soft small">백만원, 역사적 환율</span></h2>
@@ -54,7 +53,7 @@ export default async function Group({ searchParams }: { searchParams: Promise<{ 
           </ActionForm>
         </>
       )}
-      {tab === "posting" && <Posting />}
+      {tab === "posting" && <AccountingPolicy />}
     </>
   );
 
@@ -77,28 +76,8 @@ export default async function Group({ searchParams }: { searchParams: Promise<{ 
             <label className="field">직접 지분율 (%)<input name="ratio" required inputMode="decimal" /></label><label className="field">취득일 순자산, 피투자회사 통화<input name="assets" required inputMode="decimal" /></label>
             <label className="field">취득일 피투자회사 환율<input name="investeeRate" inputMode="decimal" placeholder={`${d.settings.currency}이면 비워 두세요`} /></label><label className="field">취득일 투자회사 환율<input name="holderRate" inputMode="decimal" placeholder={`${d.settings.currency}이면 비워 두세요`} /></label>
           </ActionForm></details>
-          <details><summary>법인 추가</summary><ActionForm action={addEntity} submit="법인 추가">
-            <label className="field">코드<input name="code" required /></label><label className="field">회사명<input name="name" required /></label><label className="field">소재지국<input name="jurisdiction" required maxLength={2} placeholder="KR" /></label><label className="field">통화<input name="currency" required maxLength={3} placeholder="KRW" /></label>
-            <label className="field">구분<select name="kind"><option value="full">종속기업</option><option value="equity">관계·공동기업 (지분법)</option><option value="investment">투자기업 (필라2)</option><option value="excluded">제외기업 (필라2)</option></select></label>
-            <label className="field">직접 지배하는 회사<select name="controller"><option value="">없음 (지분법)</option>{d.entities.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</select></label><label className="field">종업원 수<input name="employees" inputMode="decimal" /></label>
-          </ActionForm></details>
+          <details><summary>법인 추가</summary><AddCompany /></details>
         </div>
-      </>
-    );
-  }
-
-  async function Posting() {
-    const rules = new Map((await (await database()).query<{ event_type: string; auto_post: boolean }>("select event_type, auto_post from posting_rules")).map((r) => [r.event_type, r.auto_post]));
-    return (
-      <>
-        <h2 style={{ marginTop: 0 }}>주식의 원가흐름 가정</h2>
-        <p>주식을 일부만 처분할 때 장부금액을 얼마나 뺄지 정합니다. 그룹의 모든 회사에 같은 방법을 씁니다. 필라2의 보유기간은 이 선택과 상관없이 가장 최근에 취득한 주식부터 처분한 것으로 봅니다.</p>
-        <ActionForm action={setCostMethod} submit="방법 저장"><label className="field">방법<select name="method" defaultValue={d.settings.costMethod}><option value="average">이동평균법</option><option value="fifo">선입선출법</option></select></label></ActionForm>
-        <h2>자동 전표</h2>
-        <p>정보가 충분할 때 전표를 바로 확정할지, 회계 승인을 기다릴지 거래 유형마다 정합니다. 정보가 모자라면 이 설정과 상관없이 판단 필요 목록으로 갑니다.</p>
-        <ActionForm action={setPosting} submit="설정 저장" className="stack">
-          <div className="scroll"><table><thead><tr><th>모듈</th><th>거래</th><th>바로 확정</th></tr></thead><tbody>{EVENT_TYPES.map((t) => <tr key={t.key}><td>{MODULES[t.module].name}</td><td>{t.name}</td><td><input type="checkbox" name={t.key} aria-label={`${t.name} 바로 확정`} defaultChecked={rules.get(t.key) ?? true} /></td></tr>)}</tbody></table></div>
-        </ActionForm>
       </>
     );
   }

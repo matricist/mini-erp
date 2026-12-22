@@ -74,7 +74,7 @@ export function AnswerForm({ action, id, type, questions, submit, securities = [
       {questions.map((f) => (
         <div key={f.key}>
           <h3>{f.question} <span className={`tag ${f.need === "posting" ? "warn" : ""}`}>{f.need === "posting" ? "전표에 필요" : "필라2에 필요"}</span></h3>
-          <p className="soft small">{f.why}</p>
+          {f.why && <p className="soft small">{f.why}</p>}
           <div style={{ maxWidth: 380 }}><Input answering companies={[]} securities={securities} value={String(values[f.key] ?? "")} set={(v) => setValues({ ...values, [f.key]: v })} field={{ ...f, label: "답" }} /></div>
         </div>
       ))}
@@ -85,13 +85,15 @@ export function AnswerForm({ action, id, type, questions, submit, securities = [
 interface EntryLine { account: string; debit: string; credit: string; partner: string; tag: string }
 const BLANK: EntryLine = { account: "", debit: "", credit: "", partner: "", tag: "" };
 
-export function EntryForm({ action, entityId, companies, accounts, tags, year, event }: {
+export function EntryForm({ action, entityId, companies, accounts, tags, year, event, solo, opening: isOpening = false }: {
   action: Action; entityId: number; companies: Option[]; year: number; accounts: { code: string; name: string }[]; tags: [string, string][];
+  /** No group, so no counterparty in it and no Pillar Two treatment. */
+  solo?: boolean; opening?: boolean;
   event?: { id: number; date: string; description: string };
 }) {
   const [state, submit, pending] = useActionState(action, {});
-  const [head, setHead] = useState({ date: event?.date ?? `${year}-12-31`, description: event?.description ?? "" });
-  const [opening, setOpening] = useState(false);
+  const [head, setHead] = useState({ date: event?.date ?? `${year}-${isOpening ? "01-01" : "12-31"}`, description: event?.description ?? (isOpening ? "기초잔액" : "") });
+  const [opening, setOpening] = useState(isOpening);
   const [lines, setLines] = useState<EntryLine[]>([BLANK, BLANK]);
   const set = (i: number, patch: Partial<EntryLine>) => setLines(lines.map((l, k) => (k === i ? { ...l, ...patch } : l)));
   const sum = (k: "debit" | "credit") => lines.reduce((s, l) => s + (Number(l[k].replaceAll(",", "")) || 0), 0);
@@ -105,21 +107,21 @@ export function EntryForm({ action, entityId, companies, accounts, tags, year, e
         <label className="field">적요<input name="description" required value={head.description} onChange={(e) => setHead({ ...head, description: e.target.value })} /></label>
       </div>
       <div className="scroll">
-        <table className="lines" style={{ minWidth: 900 }}>
-          <thead><tr><th>계정과목</th><th className="n">차변</th><th className="n">대변</th><th>상대 그룹사</th><th>필라2 처리</th><th /></tr></thead>
+        <table className="lines" style={{ minWidth: solo ? 560 : 900 }}>
+          <thead><tr><th>계정과목</th><th className="n">차변</th><th className="n">대변</th>{!solo && <><th>상대 그룹사</th><th>필라2 처리</th></>}<th /></tr></thead>
           <tbody>
             {lines.map((l, i) => (
               <tr key={i}>
                 <td><select name="account" aria-label="계정과목" value={l.account} onChange={(e) => set(i, { account: e.target.value })}><option value="">선택</option>{accounts.map((a) => <option key={a.code} value={a.code}>{a.code} {a.name}</option>)}</select></td>
                 <td><input name="debit" aria-label="차변" inputMode="decimal" style={{ textAlign: "right" }} value={l.debit} onChange={(e) => set(i, { debit: e.target.value, credit: "" })} /></td>
                 <td><input name="credit" aria-label="대변" inputMode="decimal" style={{ textAlign: "right" }} value={l.credit} onChange={(e) => set(i, { credit: e.target.value, debit: "" })} /></td>
-                <td><select name="partner" aria-label="상대 그룹사" value={l.partner} onChange={(e) => set(i, { partner: e.target.value })}><option value="">없음</option>{companies.filter((c) => c.id !== entityId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></td>
-                <td><select name="tag" aria-label="필라2 처리" value={l.tag} onChange={(e) => set(i, { tag: e.target.value })}><option value="">계정과목의 기본 처리</option>{tags.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></td>
+                {!solo && <><td><select name="partner" aria-label="상대 그룹사" value={l.partner} onChange={(e) => set(i, { partner: e.target.value })}><option value="">없음</option>{companies.filter((c) => c.id !== entityId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></td>
+                <td><select name="tag" aria-label="필라2 처리" value={l.tag} onChange={(e) => set(i, { tag: e.target.value })}><option value="">계정과목의 기본 처리</option>{tags.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></td></>}
                 <td>{lines.length > 2 && <button type="button" className="plain" onClick={() => setLines(lines.filter((_, k) => k !== i))}>삭제</button>}</td>
               </tr>
             ))}
           </tbody>
-          <tfoot><tr className="sum"><td><button type="button" className="plain" onClick={() => setLines([...lines, BLANK])}>줄 추가</button></td><td className="n">{show(debit)}</td><td className="n">{show(credit)}</td><td colSpan={3}>{difference === 0 ? (debit > 0 ? "차변과 대변이 맞습니다." : "") : <span className="message bad">차이 {show(difference)}</span>}</td></tr></tfoot>
+          <tfoot><tr className="sum"><td><button type="button" className="plain" onClick={() => setLines([...lines, BLANK])}>줄 추가</button></td><td className="n">{show(debit)}</td><td className="n">{show(credit)}</td><td colSpan={solo ? 1 : 3}>{difference === 0 ? (debit > 0 ? "차변과 대변이 맞습니다." : "") : <span className="message bad">차이 {show(difference)}</span>}</td></tr></tfoot>
         </table>
       </div>
       {!event && <label className="row" style={{ gap: 0 }}><input type="checkbox" name="opening" checked={opening} onChange={(e) => setOpening(e.target.checked)} />기초잔액 전표</label>}

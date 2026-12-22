@@ -5,7 +5,7 @@ const rows: Row[] = [
   ["1010", "현금및현금성자산", "asset", "cash"],
   ["1100", "매출채권및기타채권", "asset", "receivable"],
   ["1200", "재고자산", "asset", "inventory"],
-  ["1300", "종속·관계기업투자", "asset", "investment"],
+  ["1300", "투자주식", "asset", "investment"],
   ["1400", "유형자산", "asset", "tangible"],
   ["1500", "영업권", "asset", "goodwill"],
   ["1600", "이연법인세자산", "asset", "dta"],

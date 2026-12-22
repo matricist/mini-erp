@@ -55,7 +55,7 @@ export const EVENT_TYPES: EventType[] = [
       {
         key: "security", label: "종목 (외부 주식이면 선택)", kind: "security", need: "posting",
         question: "어느 종목의 배당인가요?",
-        why: "종목을 알면 취득 기록으로 지분율과 보유기간을 계산해 필라2의 제외배당 여부를 정합니다 (모델규정 3.2.1(b)).",
+        why: "보유 주식에 등록한 종목 중에서 고릅니다. 종목을 알면 취득 기록으로 지분율과 보유기간을 계산해 필라2의 제외배당 여부를 정합니다 (모델규정 3.2.1(b)).",
         when: (v, ctx) => !inGroup(v, ctx),
       },
       { ...amount, label: "배당금 총액 (원천징수 전)" },
@@ -306,7 +306,7 @@ export const EVENT_TYPES: EventType[] = [
       },
       { ...amount, label: "이익 (손실이면 음수)", signed: true },
       { key: "proceeds", label: "처분대금", kind: "money", need: "optional" },
-      { key: "excluded", label: "처분 전까지 필라2에서 뺀 평가손익 누계", kind: "money", need: "optional", signed: true },
+      { key: "excluded", label: "처분 전까지 필라2에서 뺀 평가손익 누계", kind: "money", need: "optional", books: false, signed: true },
     ],
     build(v) {
       const a = num(v, "amount"), disposal = v.kind === "disposal", proceeds = disposal ? num(v, "proceeds") : 0;
@@ -371,11 +371,12 @@ export const EVENT_TYPES: EventType[] = [
           ["income", "소득에 대한 법인세"], ["expensed", "판관비로 처리하는 대상조세"],
           ["penalty", "벌금·과태료"], ["illegal", "뇌물 등 불법 지급"],
         ],
+        books: [["income", "소득에 대한 법인세"], ["penalty", "벌금·과태료"], ["illegal", "뇌물 등 불법 지급"]],
         question: "소득에 대한 세금인가요, 벌금이나 불법 지급인가요?",
-        why: "법인세비용과 판매비와관리비로 나뉘고, 필라2에서도 대상조세인지 다시 더할 비용인지가 달라집니다.",
+        why: "법인세비용과 판매비와관리비로 나뉩니다. 필라2에서도 대상조세인지 다시 더할 비용인지가 달라집니다.",
       },
       {
-        key: "timing", label: "불확실하거나 늦게 내는 세금", kind: "select", need: "optional",
+        key: "timing", label: "불확실하거나 늦게 내는 세금", kind: "select", need: "optional", books: false,
         options: [["uncertain", "불확실한 세무처리에 대한 세금"], ["late", "3년 안에 내지 않을 세금"]],
       },
       {
@@ -421,7 +422,7 @@ export const EVENT_TYPES: EventType[] = [
     key: "tax_payment", module: "tax", name: "세금 납부",
     fields: [
       amount,
-      { key: "uncertain", label: "그중 전에 대상조세에서 뺀 불확실한 세무처리 세금", kind: "money", need: "optional" },
+      { key: "uncertain", label: "그중 전에 대상조세에서 뺀 불확실한 세무처리 세금", kind: "money", need: "optional", books: false },
     ],
     build(v) {
       const a = num(v, "amount"), u = num(v, "uncertain");
@@ -440,7 +441,7 @@ export const EVENT_TYPES: EventType[] = [
         key: "booked", label: "회계처리", kind: "select", need: "posting",
         options: [["tax", "법인세비용에서 차감"], ["income", "기타수익"]],
         question: "환급액을 법인세비용에서 뺐나요, 기타수익으로 잡나요?",
-        why: "기타수익으로 잡으면 대상조세가 줄지 않으므로 필라2에서 따로 빼야 합니다 (모델규정 4.1.3(c)).",
+        why: "전표가 달라집니다. 기타수익으로 잡으면 대상조세가 줄지 않으므로 필라2에서 따로 빼야 합니다 (모델규정 4.1.3(c)).",
       },
     ],
     build(v) {
@@ -498,6 +499,7 @@ export const EVENT_TYPES: EventType[] = [
           ["rate_change", "세율 변경에 따른 재측정"], ["credit", "세액공제의 발생과 사용"],
           ["oci", "기타포괄손익에 인식, 관련 손익이 필라2 소득에 포함"], ["oci_excluded", "기타포괄손익에 인식, 관련 손익이 필라2 소득에 없음"],
         ],
+        books: [["oci", "기타포괄손익에 인식한 항목"]],
       },
       {
         key: "rate", label: "적용한 세율 (%)", kind: "percent", need: "pillar2",
