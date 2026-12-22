@@ -15,7 +15,7 @@ export default async function CompanyLayout({ children, params }: { children: Re
       ...(on.includes("investment") ? [[`${base}/shares`, "보유 주식"] satisfies NavItem] : []),
       "회계", [`${base}/inbox`, "판단 필요", counts.judgement], [`${base}/journals`, "전표", counts.approval],
       "결산", [`${base}/trial-balance`, "시산표"], [`${base}/statements`, "별도재무제표"],
-      "설정", [`${base}/modules`, "모듈 관리"], ...((await alone()) ? [[`${base}/settings`, "회계 기준"] satisfies NavItem] : []),
+      "설정", [`${base}/modules`, "모듈 관리"], ...(c.legalForm === "individual" ? [[`${base}/tax-settings`, "세무 기준"] satisfies NavItem] : []), ...((await alone()) ? [[`${base}/settings`, "회계 기준"] satisfies NavItem] : []),
     ]}>{children}</Shell>
   );
 }

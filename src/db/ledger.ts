@@ -1,8 +1,11 @@
 /** Writing to the books: business events, manual entries, approval, reversal. */
 import { evaluate, eventType } from "../lib/events/rules.ts";
+import { type LegalForm, MODULES } from "../lib/events/types.ts";
 import type { Adjustment, Context, Values } from "../lib/events/types.ts";
 import { type CostMethod, type Movement, position } from "../lib/shares.ts";
 import type { Database, Queryable } from "./client.ts";
+import { deriveTax, fileVat, refuseIfFiled } from "./tax.ts";
+import type { Extras, Period } from "../lib/tax/vat.ts";
 
 export type EventStatus = "needs_judgement" | "awaiting_approval" | "posted" | "no_entry" | "void";
 export interface EntryLine {
@@ -17,7 +20,7 @@ export interface NewEntry {
   year: number;
   date: string;
   description: string;
-  source: "manual" | "event" | "opening" | "pillar2" | "reversal";
+  source: "manual" | "event" | "opening" | "pillar2" | "reversal" | "tax";
   eventId?: number | null;
   reversesId?: number | null;
   lines: EntryLine[];
@@ -136,6 +139,11 @@ async function applyRule(tx: Queryable, event: EventRow): Promise<EventStatus> {
   if (event.payload.partner && Number(event.payload.partner) === event.entity_id) throw new Error("거래처가 자기 회사입니다.");
   evaluate(type, event.payload, await context(tx)); // refuses bad input before anything is worked out from it
   await applyShares(tx, event);
+  if (MODULES[type.module].only === "individual") {
+    await refuseIfFiled(tx, event);
+    await deriveTax(tx, event);
+    await tx.query("update business_events set payload = $2::text::jsonb where id = $1", [event.id, JSON.stringify(event.payload)]);
+  }
   const result = evaluate(type, event.payload, await context(tx));
   let status: EventStatus = "needs_judgement";
   if (!result.posting.length) {
@@ -172,6 +180,8 @@ export function recordEvent(db: Database, e: NewEvent): Promise<{ id: number; st
   return db.transaction(async (tx) => {
     const type = eventType(e.type);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(e.date)) throw new Error("거래일을 입력해 주세요.");
+    const only = MODULES[type.module].only, [entity] = await tx.query<{ form: LegalForm }>("select legal_form as form from entities where id = $1", [e.entityId]);
+    if (only && entity && only !== entity.form) throw new Error(only === "individual" ? "개인사업자만 쓰는 모듈입니다." : "법인만 쓰는 모듈입니다.");
     if (!type.offLedger && (await tx.query("select 1 from entity_modules where entity_id = $1 and module = $2 and not enabled", [e.entityId, type.module])).length) {
       throw new Error("이 회사에서 꺼 둔 모듈입니다. 모듈 관리에서 켜 주세요.");
     }
@@ -262,7 +272,10 @@ export function approveEntry(db: Database, id: number): Promise<void> {
     const [row] = await tx.query<{ event_id: number | null }>(
       "update journal_entries set status = 'posted' where id = $1 and status = 'draft' returning event_id", [id]);
     if (!row) throw new Error("승인할 전표가 없습니다.");
-    if (row.event_id) await tx.query("update business_events set status = 'posted' where id = $1", [row.event_id]);
+    if (row.event_id) {
+      await refuseIfFiled(tx, await getEvent(tx, row.event_id));
+      await tx.query("update business_events set status = 'posted' where id = $1", [row.event_id]);
+    }
   });
 }
 
@@ -284,7 +297,11 @@ export function reverseEntry(db: Database, id: number): Promise<number> {
     if (e.carried) throw new Error("이월된 기초잔액은 이전 연도의 마감을 취소하고 고쳐 주세요.");
     if (e.source === "reversal") throw new Error("역분개 전표는 다시 역분개할 수 없습니다.");
     if ((await tx.query("select 1 from journal_entries where reverses_id = $1", [id])).length) throw new Error("이미 역분개한 전표입니다.");
-    if (e.event_id) await refuseIfFollowed(tx, e.event_id);
+    if (e.event_id) {
+      await refuseIfFollowed(tx, e.event_id);
+      await refuseIfFiled(tx, await getEvent(tx, e.event_id));
+    }
+    if (e.source === "tax") await refuseIfLaterFiled(tx, id);
     const lines = await tx.query<{ account: string; amount: number; partner: number | null; tag: string | null; p2: number | null }>(
       `select account_code as account, amount::float8 as amount, partner_id as partner, p2_tag as tag, p2_amount::float8 as p2
        from journal_lines where entry_id = $1 order by line_no`, [id]);
@@ -297,3 +314,15 @@ export function reverseEntry(db: Database, id: number): Promise<number> {
     return reversal;
   });
 }
+
+/** Returns are filed in order, so they are taken back from the last one. */
+async function refuseIfLaterFiled(tx: Queryable, entryId: number): Promise<void> {
+  const later = await tx.query(
+    `select 1 from vat_returns r join vat_returns n on n.entity_id = r.entity_id and n.fiscal_year = r.fiscal_year and n.period > r.period
+     where r.entry_id = $1 and not exists (select 1 from journal_entries j where j.reverses_id = n.entry_id)`, [entryId]);
+  if (later.length) throw new Error("뒤 과세기간의 부가가치세 신고가 확정되어 있습니다. 그 확정을 먼저 취소해 주세요.");
+}
+
+/** Closes the value added tax accounts of a period into the amount due. Reversing the entry takes the return back. */
+export const fileVatReturn = (db: Database, entityId: number, year: number, period: Period, extras: Extras) =>
+  fileVat(db, entityId, year, period, extras, (tx, e) => insertEntry(tx, { ...e, entityId, year, source: "tax" }, true));

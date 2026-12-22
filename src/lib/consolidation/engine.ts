@@ -20,7 +20,9 @@ export type Role =
   | "cash" | "receivable" | "inventory" | "tangible" | "investment" | "goodwill" | "dta" | "payable" | "tax_payable" | "p2_payable" | "borrowings"
   | "capital" | "retained_earnings" | "dividends_declared" | "cta" | "nci" | "oci" | "other_equity"
   | "sales" | "dividend_income" | "equity_income" | "cogs" | "payroll" | "depreciation" | "expense" | "other_income" | "interest" | "investment_gain" | "asset_gain" | "fx_gain"
-  | "current_tax" | "deferred_tax" | "p2_tax";
+  | "current_tax" | "deferred_tax" | "p2_tax"
+  | "vat_in" | "vat_out" | "vat_payable" | "prepaid_tax" | "withheld_tax" | "insurance_payable" | "owner"
+  | "rent" | "supplies" | "utilities" | "vehicle" | "entertainment" | "welfare" | "advertising" | "fees" | "premium" | "dues" | "employer_insurance";
 
 export interface Account {
   code: string;

@@ -2,6 +2,7 @@
 import type { Database, Queryable } from "./client.ts";
 import { insertEntry } from "./ledger.ts";
 import { loadYear, missingRates, type YearData } from "./queries.ts";
+import { carryProfiles, refuseUnfiled } from "./tax.ts";
 
 interface Year { year: number; closed: boolean }
 export const listYears = (db: Queryable) => db.query<Year>("select year, closed from fiscal_years order by year");
@@ -25,6 +26,7 @@ export function openNextYear(db: Database): Promise<number> {
       `insert into jurisdiction_rules (fiscal_year, jurisdiction, name, iir, qiir, domestic_iir, self_iir, qutpr, qdmtt)
        select $1, jurisdiction, name, iir, qiir, domestic_iir, self_iir, qutpr, qdmtt from jurisdiction_rules where fiscal_year = $2`, [next, last.year]);
     await tx.query("insert into p2_year_inputs (fiscal_year, upe_tax_rate) select $1, upe_tax_rate from p2_year_inputs where fiscal_year = $2", [next, last.year]);
+    await carryProfiles(tx, last.year, next);
     if (last.closed) await carryOver(tx, last.year, next);
     return next;
   });
@@ -43,7 +45,11 @@ export function closeYear(db: Database, year: number): Promise<void> {
               (select count(*) from journal_entries where fiscal_year = $1 and status = 'draft')::int as drafts`, [year]);
     if (n.waiting) throw new Error(`판단이 필요한 거래가 ${n.waiting}건 남아 있습니다.`);
     if (n.drafts) throw new Error(`승인하지 않은 전표가 ${n.drafts}건 남아 있습니다.`);
-    if (all.some((y) => y.year === year + 1)) await carryOver(tx, year, year + 1);
+    await refuseUnfiled(tx, year);
+    if (all.some((y) => y.year === year + 1)) {
+      await carryOver(tx, year, year + 1);
+      await carryProfiles(tx, year, year + 1);
+    }
     await tx.query("update fiscal_years set closed = true where year = $1", [year]);
   });
 }

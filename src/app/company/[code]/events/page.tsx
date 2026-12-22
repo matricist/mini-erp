@@ -36,7 +36,7 @@ export default async function Events({ params, searchParams }: { params: Promise
           <thead><tr><th>거래</th><th>유형</th><th>거래일</th><th className="n">금액</th><th>통화</th><th>상태</th></tr></thead>
           <tbody>{list.map((e) => (
             <tr key={e.id}><td><Link href={`${base}/events/${e.id}`}>{e.description || "적요 없음"}</Link></td><td className="name">{types.find((t) => t.key === e.type)!.name}</td><td className="name">{e.date}</td>
-              <td className="n">{money(Number(e.payload.amount))}</td><td>{e.currency}</td><td><Status value={e.status} /> {!solo && e.pillar2Open && e.status !== "needs_judgement" && <Link className="tag warn" href="/group/judgements">필라2 판단 필요</Link>}</td></tr>
+              <td className="n">{money(Number(e.payload.amount ?? 0))}</td><td>{e.currency}</td><td><Status value={e.status} /> {!solo && e.pillar2Open && e.status !== "needs_judgement" && <Link className="tag warn" href="/group/judgements">필라2 판단 필요</Link>}</td></tr>
           ))}</tbody>
         </table></div>
       )}

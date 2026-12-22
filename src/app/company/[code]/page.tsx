@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { eventType } from "../../../lib/events/rules.ts";
+import { MODULES } from "../../../lib/events/types.ts";
 import { separateStatements } from "../../../lib/statements.ts";
-import { alone, company, companyPath, entries, events, pending, yearData } from "../../data.ts";
+import { alone, company, companyPath, entries, events, modulesOf, pending, yearData } from "../../data.ts";
 import { Head, money, Status } from "../../ui.tsx";
 
 export default async function CompanyHome({ params }: { params: Promise<{ code: string }> }) {
@@ -10,8 +11,9 @@ export default async function CompanyHome({ params }: { params: Promise<{ code: 
   const recorded = (await events("and b.entity_id = $2 and b.status <> 'void'", [c.id])).filter((e) => !eventType(e.type).offLedger);
   const waiting = recorded.filter((e) => e.status === "needs_judgement");
   const posted = await entries("and j.entity_id = $2 and j.status = 'posted'", [c.id]);
+  const on = await modulesOf(c.id), first = on.some((k) => !MODULES[k].path) ? "events" : (on.map((k) => MODULES[k].path)[0] ?? "events");
   const steps: [href: string, step: string, value: string, note: string, warn?: boolean][] = [
-    ["events", "1. 모듈 거래", `${recorded.length}건`, "켜 둔 모듈에서 입력한 거래"],
+    [first, "1. 모듈 거래", `${recorded.length}건`, "켜 둔 모듈에서 입력한 거래"],
     ["inbox", "2. 판단 필요", `${counts.judgement}건`, "정보가 모자라 회계가 답할 거래", counts.judgement > 0],
     ["journals", "3. 전표", `${posted.length}건`, counts.approval ? `승인 대기 ${counts.approval}건` : "자동 전표와 직접 입력한 전표"],
     ["trial-balance", "4. 시산표", `${new Set(lines.map((l) => l.account)).size}개 계정`, "계정별 합계"],
@@ -22,7 +24,7 @@ export default async function CompanyHome({ params }: { params: Promise<{ code: 
       <Head title={c.name}>이 회사의 거래를 전표와 별도재무제표로 만듭니다.{!(await alone()) && <> 확정된 전표는 <Link href="/group">그룹의 연결과 필라2</Link>에서 그대로 씁니다.</>}</Head>
       <ol className="flow five">
         {steps.map(([href, step, value, note, warn]) => (
-          <li key={href} className={warn ? "warn" : undefined}><Link href={`${base}/${href}`}><span className="step">{step}</span><b>{value}</b><span className="soft small">{note}</span></Link></li>
+          <li key={step} className={warn ? "warn" : undefined}><Link href={`${base}/${href}`}><span className="step">{step}</span><b>{value}</b><span className="soft small">{note}</span></Link></li>
         ))}
       </ol>
       <h2>회계의 판단을 기다리는 거래</h2>

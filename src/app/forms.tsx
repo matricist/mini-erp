@@ -6,6 +6,8 @@ import type { FormState } from "./change.ts";
 type Action = (state: FormState, data: FormData) => Promise<FormState>;
 export interface Option { id: number; name: string; currency: string }
 export interface SecurityOption { id: number; name: string }
+/** Names to choose from, by kind of field. */
+export type Lists = Partial<Record<Field["kind"], SecurityOption[]>>;
 
 export function Message({ state }: { state: FormState }) {
   if (state.error) return <p className="message bad" role="alert">{state.error}</p>;
@@ -28,7 +30,7 @@ export function ActionForm({ action, children, submit, plain, className = "field
   );
 }
 
-function Input({ field: f, value, set, companies, securities, answering }: { field: Field; value: string; set: (v: string) => void; companies: Option[]; securities: SecurityOption[]; answering?: boolean }) {
+function Input({ field: f, value, set, companies, securities, lists = {}, answering }: { field: Field; value: string; set: (v: string) => void; companies: Option[]; securities: SecurityOption[]; lists?: Lists; answering?: boolean }) {
   const common = { name: `v.${f.key}`, value, onChange: (e: { target: { value: string } }) => set(e.target.value) };
   const missing = !answering && (f.need === "posting" || f.need === "pillar2");
   return (
@@ -38,6 +40,8 @@ function Input({ field: f, value, set, companies, securities, answering }: { fie
         ? <select {...common} required={f.need === "entry"}><option value="">{missing ? "모름 (회계에서 판단)" : "선택"}</option>{f.options!.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         : f.kind === "security"
           ? <select {...common} required={f.need === "entry"}><option value="">{missing ? "없음 또는 모름" : "선택"}</option>{securities.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+        : f.kind === "counterparty" || f.kind === "payee"
+          ? <select {...common} required={f.need === "entry"}><option value="">{f.need === "entry" ? "선택" : "적지 않음"}</option>{lists[f.kind]?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
         : f.kind === "company"
           ? <select {...common} required={f.need === "entry"}><option value="">{f.need === "entry" ? "선택" : "외부"}</option>{companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
           : <input {...common} inputMode="decimal" required={f.need === "entry"} placeholder={missing ? "모르면 비워 두세요" : undefined} />}
@@ -47,7 +51,7 @@ function Input({ field: f, value, set, companies, securities, answering }: { fie
 
 export interface TypeView { key: string; name: string; fields: Omit<Field, "when">[] }
 
-export function EventForm({ action, type, companies, securities = [], year, entityId, submit = "거래 저장" }: { action: Action; type: TypeView; companies: Option[]; securities?: SecurityOption[]; year: number; /** Set inside a company. */ entityId?: number; submit?: string }) {
+export function EventForm({ action, type, companies, securities = [], lists, year, entityId, submit = "거래 저장" }: { lists?: Lists; action: Action; type: TypeView; companies: Option[]; securities?: SecurityOption[]; year: number; /** Set inside a company. */ entityId?: number; submit?: string }) {
   const [values, setValues] = useState<Record<string, string>>({});
   const [entity, setEntity] = useState(entityId ? String(entityId) : "");
   const currency = companies.find((c) => String(c.id) === entity)?.currency;
@@ -58,7 +62,7 @@ export function EventForm({ action, type, companies, securities = [], year, enti
       <label className="field">거래일<input type="date" name="date" required min={`${year}-01-01`} max={`${year}-12-31`} defaultValue={`${year}-12-31`} /></label>
       <label className="field">적요<input name="description" placeholder={type.name} /></label>
       {type.fields.filter((f) => f.need !== "derived").map((f) => (
-        <Input key={f.key} securities={securities} companies={companies.filter((c) => String(c.id) !== entity)} value={values[f.key] ?? ""} set={(v) => setValues({ ...values, [f.key]: v })}
+        <Input key={f.key} lists={lists} securities={securities} companies={companies.filter((c) => String(c.id) !== entity)} value={values[f.key] ?? ""} set={(v) => setValues({ ...values, [f.key]: v })}
           field={f.kind === "money" && currency ? { ...f, label: `${f.label}, ${currency}` } : f} />
       ))}
     </ActionForm>

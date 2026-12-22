@@ -106,3 +106,5 @@ dl.pairs dt { color: var(--soft); } dl.pairs dd { margin: 0; }
 }
 .choice { display: flex; gap: 6px 10px; align-items: center; flex-wrap: wrap; }
 .card.two h3 { font-size: 15px; }
+.inputs { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px 18px; padding-top: 6px; }
+.inputs .field > .small { display: block; margin-top: 4px; }
