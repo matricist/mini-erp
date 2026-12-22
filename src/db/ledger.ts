@@ -1,0 +1,203 @@
+/** Writing to the books: business events, manual entries, approval, reversal. */
+import { evaluate, eventType } from "../lib/events/rules.ts";
+import type { Context, Values } from "../lib/events/types.ts";
+import type { Database, Queryable } from "./client.ts";
+
+export type EventStatus = "needs_judgement" | "awaiting_approval" | "posted" | "no_entry" | "void";
+export interface EntryLine {
+  account: string;
+  amount: number;
+  partnerId?: number | null;
+  p2Tag?: string | null;
+  p2Amount?: number | null;
+}
+export interface NewEntry {
+  entityId: number;
+  year: number;
+  date: string;
+  description: string;
+  source: "manual" | "event" | "opening" | "pillar2" | "reversal";
+  eventId?: number | null;
+  reversesId?: number | null;
+  lines: EntryLine[];
+}
+
+const cents = (x: number) => Math.round(x * 100) / 100;
+
+export async function insertEntry(tx: Queryable, e: NewEntry, post: boolean): Promise<number> {
+  const [{ id }] = await tx.query<{ id: number }>(
+    `insert into journal_entries (entity_id, fiscal_year, entry_date, description, source, event_id, reverses_id)
+     values ($1, $2, $3::text::date, $4, $5, $6, $7) returning id`,
+    [e.entityId, e.year, e.date, e.description, e.source, e.eventId ?? null, e.reversesId ?? null],
+  );
+  let no = 0;
+  for (const l of e.lines) {
+    await tx.query(
+      `insert into journal_lines (entry_id, line_no, account_code, amount, partner_id, p2_tag, p2_amount) values ($1, $2, $3, $4, $5, $6, $7)`,
+      [id, ++no, l.account, cents(l.amount), l.partnerId ?? null, l.p2Tag ?? null, l.p2Amount == null ? null : cents(l.p2Amount)],
+    );
+  }
+  if (post) await tx.query("update journal_entries set status = 'posted' where id = $1", [id]);
+  return id;
+}
+
+async function context(tx: Queryable): Promise<Context> {
+  const ids = new Set((await tx.query<{ id: number }>("select id from entities")).map((r) => r.id));
+  return { isGroupCompany: (id) => ids.has(id) };
+}
+
+const roles = async (tx: Queryable) =>
+  new Map((await tx.query<{ role: string; code: string }>("select role, code from accounts where role is not null")).map((r) => [r.role, r.code]));
+
+interface EventRow {
+  id: number;
+  type: string;
+  entity_id: number;
+  fiscal_year: number;
+  event_date: string;
+  description: string;
+  payload: Values;
+  status: EventStatus;
+}
+const EVENT = `select id, type, entity_id, fiscal_year, event_date::text, description, payload, status from business_events where id = $1`;
+
+async function getEvent(tx: Queryable, id: number): Promise<EventRow> {
+  const [event] = await tx.query<EventRow>(`${EVENT} for update`, [id]);
+  if (!event) throw new Error("거래를 찾을 수 없습니다.");
+  return event;
+}
+
+/** Applies the rule of an event that has no entry yet: posts, drafts, or leaves it waiting for a judgement. */
+async function applyRule(tx: Queryable, event: EventRow): Promise<EventStatus> {
+  const type = eventType(event.type);
+  if (event.payload.partner && Number(event.payload.partner) === event.entity_id) throw new Error("거래처가 자기 회사입니다.");
+  const result = evaluate(type, event.payload, await context(tx));
+  let status: EventStatus = "needs_judgement";
+  if (!result.posting.length) {
+    if (!result.lines.length) status = "no_entry";
+    else {
+      const [rule] = await tx.query<{ auto_post: boolean }>("select auto_post from posting_rules where event_type = $1", [event.type]);
+      const auto = rule?.auto_post ?? true;
+      const code = await roles(tx);
+      // Rounding may leave a cent; the last line takes it.
+      const lines = result.lines.map((l) => ({ account: code.get(l.role)!, amount: cents(l.amount), partnerId: l.partnerId, p2Tag: l.p2Tag, p2Amount: l.p2Amount }));
+      lines[lines.length - 1].amount = cents(-lines.slice(0, -1).reduce((s, l) => s + l.amount, 0));
+      await insertEntry(tx, {
+        entityId: event.entity_id, year: event.fiscal_year, date: event.event_date,
+        description: event.description || type.name, source: "event", eventId: event.id, lines,
+      }, auto);
+      status = auto ? "posted" : "awaiting_approval";
+    }
+  }
+  const open = result.pillar2.length > 0 && status !== "no_entry";
+  await tx.query("update business_events set status = $2, pillar2_open = $3 where id = $1", [event.id, status, open]);
+  return status;
+}
+
+export interface NewEvent {
+  type: string;
+  entityId: number;
+  date: string;
+  description: string;
+  values: Values;
+}
+
+export function recordEvent(db: Database, e: NewEvent): Promise<{ id: number; status: EventStatus }> {
+  return db.transaction(async (tx) => {
+    const type = eventType(e.type);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(e.date)) throw new Error("거래일을 입력해 주세요.");
+    const values = Object.fromEntries(type.fields.map((f) => [f.key, e.values[f.key] ?? null]).filter(([, v]) => v !== null && v !== ""));
+    const [{ id }] = await tx.query<{ id: number }>(
+      `insert into business_events (type, entity_id, fiscal_year, event_date, description, payload, status)
+       values ($1, $2, $3, $4::text::date, $5, $6::text::jsonb, 'needs_judgement') returning id`,
+      [e.type, e.entityId, Number(e.date.slice(0, 4)), e.date, e.description, JSON.stringify(values)],
+    );
+    return { id, status: await applyRule(tx, await getEvent(tx, id)) };
+  });
+}
+
+/** Adds the answers accounting gave. Before posting they complete the rule; afterwards only Pillar Two answers count. */
+export function answerEvent(db: Database, id: number, answers: Values): Promise<EventStatus> {
+  return db.transaction(async (tx) => {
+    const event = await getEvent(tx, id);
+    const type = eventType(event.type);
+    const before = event.status === "needs_judgement";
+    if (event.status === "void" || event.status === "no_entry") throw new Error("이미 끝난 거래입니다.");
+    const accepted = type.fields.filter((f) => (f.need === "pillar2" || (before && f.need === "posting")) && answers[f.key] != null && answers[f.key] !== "");
+    event.payload = { ...event.payload, ...Object.fromEntries(accepted.map((f) => [f.key, answers[f.key]])) };
+    await tx.query("update business_events set payload = $2::text::jsonb where id = $1", [id, JSON.stringify(event.payload)]);
+    if (before) return applyRule(tx, event);
+
+    const result = evaluate(type, event.payload, await context(tx));
+    const code = await roles(tx);
+    for (const l of result.lines) {
+      await tx.query(
+        `update journal_lines set p2_tag = $3, p2_amount = $4
+         where account_code = $2 and entry_id in (select id from journal_entries where event_id = $1 and source = 'event')`,
+        [id, code.get(l.role)!, l.p2Tag ?? null, l.p2Amount == null ? null : cents(l.p2Amount)],
+      );
+    }
+    await tx.query("update business_events set pillar2_open = $2 where id = $1", [id, result.pillar2.length > 0]);
+    return event.status;
+  });
+}
+
+export function voidEvent(db: Database, id: number): Promise<void> {
+  return db.transaction(async (tx) => {
+    const event = await getEvent(tx, id);
+    if (event.status === "posted") throw new Error("전표가 확정된 거래입니다. 전표를 역분개해 주세요.");
+    await tx.query("delete from journal_entries where event_id = $1 and status = 'draft'", [id]);
+    await tx.query("update business_events set status = 'void', pillar2_open = false where id = $1", [id]);
+  });
+}
+
+/** An entry typed in by accounting, on its own or to settle an event the rules could not. */
+export function recordManual(db: Database, e: Omit<NewEntry, "source"> & { opening?: boolean }, post: boolean): Promise<number> {
+  return db.transaction(async (tx) => {
+    if (e.eventId) {
+      const event = await getEvent(tx, e.eventId);
+      if (event.status !== "needs_judgement") throw new Error("이미 전표가 있는 거래입니다.");
+      if (event.entity_id !== e.entityId) throw new Error("거래와 전표의 회사가 다릅니다.");
+      await tx.query("update business_events set status = $2, pillar2_open = false where id = $1", [e.eventId, post ? "posted" : "awaiting_approval"]);
+    }
+    return insertEntry(tx, { ...e, source: e.opening ? "opening" : "manual" }, post);
+  });
+}
+
+export function approveEntry(db: Database, id: number): Promise<void> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx.query<{ event_id: number | null }>(
+      "update journal_entries set status = 'posted' where id = $1 and status = 'draft' returning event_id", [id]);
+    if (!row) throw new Error("승인할 전표가 없습니다.");
+    if (row.event_id) await tx.query("update business_events set status = 'posted' where id = $1", [row.event_id]);
+  });
+}
+
+export function deleteDraft(db: Database, id: number): Promise<void> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx.query<{ event_id: number | null }>(
+      "delete from journal_entries where id = $1 and status = 'draft' returning event_id", [id]);
+    if (!row) throw new Error("임시 전표만 지울 수 있습니다.");
+    if (row.event_id) await tx.query("update business_events set status = 'void', pillar2_open = false where id = $1", [row.event_id]);
+  });
+}
+
+export function reverseEntry(db: Database, id: number): Promise<number> {
+  return db.transaction(async (tx) => {
+    const [e] = await tx.query<{ entity_id: number; fiscal_year: number; entry_date: string; description: string; event_id: number | null; source: string }>(
+      "select entity_id, fiscal_year, entry_date::text, description, event_id, source from journal_entries where id = $1 and status = 'posted'", [id]);
+    if (!e) throw new Error("확정된 전표만 역분개할 수 있습니다.");
+    if (e.source === "reversal") throw new Error("역분개 전표는 다시 역분개할 수 없습니다.");
+    if ((await tx.query("select 1 from journal_entries where reverses_id = $1", [id])).length) throw new Error("이미 역분개한 전표입니다.");
+    const lines = await tx.query<{ account: string; amount: number; partner: number | null; tag: string | null; p2: number | null }>(
+      `select account_code as account, amount::float8 as amount, partner_id as partner, p2_tag as tag, p2_amount::float8 as p2
+       from journal_lines where entry_id = $1 order by line_no`, [id]);
+    const reversal = await insertEntry(tx, {
+      entityId: e.entity_id, year: e.fiscal_year, date: e.entry_date, description: `역분개: ${e.description}`, source: "reversal",
+      eventId: e.event_id, reversesId: id,
+      lines: lines.map((l) => ({ account: l.account, amount: -l.amount, partnerId: l.partner, p2Tag: l.tag, p2Amount: l.p2 === null ? null : -l.p2 })),
+    }, true);
+    if (e.event_id) await tx.query("update business_events set status = 'void', pillar2_open = false where id = $1", [e.event_id]);
+    return reversal;
+  });
+}
