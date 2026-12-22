@@ -1,7 +1,7 @@
 /** Taxes of a sole proprietor: what the records hold, the returns made from them, and the entry that closes a period. */
 import type { Values } from "../lib/events/types.ts";
 import { type Adjustment, entertainmentLimit, type IncomeAnswers, incomeReturn } from "../lib/tax/income.ts";
-import { floor10, INDUSTRIES, type Profile, REGIMES } from "../lib/tax/profile.ts";
+import { deadline, floor10, INDUSTRIES, type Profile, REGIMES } from "../lib/tax/profile.ts";
 import { type Document, type Extras, inPeriod, lastDay, NO_EXTRAS, type Period, periodsOf, type VatReturn, vatOf, vatReturn } from "../lib/tax/vat.ts";
 import { dailyTax, employmentPremium, healthPremium, localTax, occasionalTax, type Payment, pensionPremium, salaryTax, serviceRate, stabilityPremium, withholdingReturn } from "../lib/tax/withholding.ts";
 import type { Database, Queryable } from "./client.ts";
@@ -204,7 +204,7 @@ export async function withholdingYear(db: Queryable, entityId: number, year: num
   const half = profile?.halfYearly ?? false;
   const periods = (half ? [[1, 6], [7, 12]] : Array.from({ length: 12 }, (_, i) => [i + 1, i + 1])).map(([from, to]) => {
     const own = payments.filter((p) => p.month >= from && p.month <= to);
-    return { from, to, due: to === 12 ? `${year + 1}년 1월 10일` : `${year}년 ${to + 1}월 10일`, count: own.length, ...withholdingReturn(own) };
+    return { from, to, due: to === 12 ? deadline(year + 1, 1, 10) : deadline(year, to + 1, 10), count: own.length, ...withholdingReturn(own) };
   }).filter((p) => p.count);
   const people = payees.map((p) => {
     const own = payments.filter((x) => x.payee === p.id), sum = (k: "paid" | "tax" | "local") => own.reduce((s, x) => s + x[k], 0);

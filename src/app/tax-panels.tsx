@@ -34,7 +34,7 @@ export async function EntryPanel({ types, current, href, entityId, year, lists, 
   );
 }
 
-export const recorded = (entityId: number, types: string[]) => events(`and b.entity_id = $2 and b.type in (${types.map((_, i) => `$${i + 3}`).join(", ")})`, [entityId, ...types]);
+export const recorded = async (entityId: number, types: string[]) => (await events(`and b.entity_id = $2 and b.type in (${types.map((_, i) => `$${i + 3}`).join(", ")})`, [entityId, ...types])).sort((a, b) => b.date.localeCompare(a.date));
 
 /** The label of the chosen option. */
 export const chosen = (type: string, key: string, v: Values) => eventType(type).fields.find((f) => f.key === key)?.options?.find(([k]) => k === v[key])?.[1];

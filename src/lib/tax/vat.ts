@@ -3,15 +3,15 @@
  * 2026년에 끝나는 과세기간을 기준으로 확인했고, 해마다 바뀌는 값은 아래 함수에 연도별로 적는다.
  */
 import type { Values } from "../events/types.ts";
-import { INDUSTRIES, type Industry, type Profile, won } from "./profile.ts";
+import { deadline, INDUSTRIES, type Industry, type Profile, won } from "./profile.ts";
 
 export type Period = 0 | 1 | 2;
 export const PERIODS: Record<Period, string> = { 0: "1월~12월", 1: "1기 (1월~6월)", 2: "2기 (7월~12월)" };
 export const periodsOf = (p: Profile): Period[] => (p.regime === "general" ? [1, 2] : p.regime === "simplified" ? [0] : []);
 export const inPeriod = (period: Period, date: string) => period === 0 || (Number(date.slice(5, 7)) <= 6) === (period === 1);
 export const lastDay = (year: number, period: Period) => (period === 1 ? `${year}-06-30` : `${year}-12-31`);
-/** 과세기간이 끝난 뒤 25일 이내. 휴일이면 다음 영업일로 늦춰진다. */
-export const dueDay = (year: number, period: Period) => (period === 1 ? `${year}년 7월 25일` : `${year + 1}년 1월 25일`);
+/** 과세기간이 끝난 뒤 25일 이내. */
+export const dueDay = (year: number, period: Period) => (period === 1 ? deadline(year, 7, 25) : deadline(year + 1, 1, 25));
 
 const TAXED_SALE = new Set(["tax_invoice", "card", "cash_receipt", "other"]);
 /** Receipts that carry input tax. */
@@ -134,7 +134,7 @@ function general(x: Input): VatReturn {
       line("9", "매출세액 합계", taxable, output - lost, true),
       line("10", "세금계산서 수취분 일반 매입", goods.base, goods.tax), line("11", "세금계산서 수취분 고정자산 매입", assets.base, assets.tax),
       line("14", "그 밖의 공제매입세액", cardGoods.base + cardAssets.base + agri.base, extraIn),
-      line("41", "신용카드 등 수령분 일반 매입", cardGoods.base, cardGoods.tax), line("42", "신용카드 등 수령분 고정자산 매입", cardAssets.base, cardAssets.tax), line("43", `의제매입세액 (${rule.over}/${rule.under})`, agri.base, deemed),
+      line("41", "그중 신용카드 등 수령분 일반 매입", cardGoods.base, cardGoods.tax), line("42", "그중 신용카드 등 수령분 고정자산 매입", cardAssets.base, cardAssets.tax), line("43", `그중 의제매입세액 (${rule.over}/${rule.under})`, agri.base, deemed),
       line("16", "공제받지 못할 매입세액", denied.base, out), line("17", "매입세액 차감계", null, listed - out, true),
       line("", net >= 0 ? "납부세액" : "환급세액", null, net, true),
       line("18", "그 밖의 경감·공제세액 (전자신고 포함)", null, efile + x.extras.otherCredit), line("19", "신용카드매출전표 등 발행공제", card.base + card.tax, slips),

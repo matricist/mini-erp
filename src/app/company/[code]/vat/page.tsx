@@ -36,7 +36,7 @@ export default async function Vat({ params, searchParams }: { params: Promise<{ 
               return (
                 <tr key={e.id}><td><Link href={`${base}/events/${e.id}`}>{e.description || "적요 없음"}</Link></td><td className="name">{payment ? "납부·환급" : kind === "sale" ? "매출" : "매입"}</td><td className="name">{e.date}</td>
                   <td>{names.get(Number(v.counterparty))}</td><td>{chosen(e.type, payment ? "kind" : "evidence", v)}</td><td className="n">{money(Number(v.amount))}</td><td className="n">{money(tax)}</td>
-                  <td>{v.deduct ? DENIED_LABEL.get(String(v.deduct))?.split(":")[0] : ""}</td><td><Status value={e.status} /></td></tr>
+                  <td>{v.deduct ? DENIED_LABEL.get(String(v.deduct))?.split(":")[0] : tax && v.item === "entertainment" ? "불공제" : ""}</td><td><Status value={e.status} /></td></tr>
               );
             })}</tbody>
           </table></div>

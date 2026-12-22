@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { incomeYear } from "../../../../db/tax.ts";
 import { INCOME_INPUTS, type InputField, type Step } from "../../../../lib/tax/income.ts";
-import { INDUSTRIES } from "../../../../lib/tax/profile.ts";
+import { deadline, INDUSTRIES } from "../../../../lib/tax/profile.ts";
 import { ActionForm } from "../../../forms.tsx";
 import { addAdjustment, removeAdjustment, saveIncomeInputs } from "../../../tax-actions.ts";
 import { chosen, EntryPanel, ProfileFirst, recorded, taxCompany } from "../../../tax-panels.tsx";
@@ -20,7 +20,7 @@ export default async function IncomeTax({ params, searchParams }: { params: Prom
   const tab = ["adjust", "inputs", "owner"].find((t) => t === q.tab) ?? "result";
   const head = (
     <>
-      <Head title="종합소득세">장부의 이익에서 출발해 세무조정, 소득공제, 세액공제를 거쳐 신고 금액까지 계산합니다. 신고 기한은 {year + 1}년 5월 31일이고, 성실신고확인 대상이면 6월 30일입니다.</Head>
+      <Head title="종합소득세">장부의 이익에서 출발해 세무조정, 소득공제, 세액공제를 거쳐 신고 금액까지 계산합니다. 신고 기한은 {deadline(year + 1, 5, 31)}이고, 성실신고확인 대상이면 {deadline(year + 1, 6, 30)}입니다.</Head>
       <Tabs current={href + tab} items={[[`${href}result`, "신고 금액"], [`${href}adjust`, "세무조정"], [`${href}inputs`, "공제와 다른 소득"], [`${href}owner`, "기말재고·인출"]]} />
     </>
   );
@@ -108,7 +108,7 @@ export default async function IncomeTax({ params, searchParams }: { params: Prom
       {r.loss > 0 && <p className="note">올해 결손금 {show(r.loss)}원은 다음 해부터 15년 동안 사업소득에서 뺄 수 있습니다.</p>}
       {r.installment > 0 && <p>납부할 세액이 1,000만원을 넘어 {show(r.installment)}원까지 두 달 안에 나누어 낼 수 있습니다.</p>}
       <p>{r.duty ? "복식부기의무자입니다. 기장세액공제는 받을 수 없습니다." : `간편장부대상자입니다. 이 ERP처럼 복식부기로 장부를 써서 신고하면 기장세액공제를 받습니다.`} <span className="soft">{INDUSTRIES[y.profile.industry].name}, 작년 매출 기준{y.profile.licensed ? ", 전문직" : ""}</span></p>
-      {r.verified && <p className="note">올해 수입금액이 성실신고확인 기준을 넘었습니다. 세무사 등의 확인서를 붙여 6월 30일까지 신고합니다.</p>}
+      {r.verified && <p className="note">올해 수입금액이 성실신고확인 기준을 넘었습니다. 세무사 등의 확인서를 붙여 {deadline(year + 1, 6, 30)}까지 신고합니다.</p>}
       <p className="soft small">종합소득세는 사업의 비용이 아니라 사업주 개인의 세금입니다. 사업 계좌에서 내면 <Link href={`${href}owner&type=owner_transfer`}>사업주 인출</Link>로 입력합니다.</p>
     </>
   );

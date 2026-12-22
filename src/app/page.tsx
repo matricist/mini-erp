@@ -70,7 +70,7 @@ function Start() {
             <label className="field">연도<input name="year" required inputMode="numeric" defaultValue={new Date().getFullYear()} /></label>
             <RegimeField /><IndustryField />
             <label className="field">작년 매출 (올해 개업했으면 비움)<input name="priorSales" inputMode="decimal" /></label>
-            <label className="full checks"><input type="checkbox" name="consumer" />주로 소비자에게 판매 (카드매출 세액공제)</label>
+            <div className="full checks"><label><input type="checkbox" name="consumer" />주로 소비자에게 판매 (카드매출 세액공제)</label></div>
             <div className="full"><div className="soft small">쓸 모듈 (나중에 바꿀 수 있습니다)</div><div className="checks" style={{ marginTop: 6 }}>{modulesFor("individual").map((k) => (
               <label key={k}><input type="checkbox" name="module" value={k} defaultChecked={INDIVIDUAL_STARTER.has(k)} />{MODULES[k].name}</label>
             ))}</div></div>

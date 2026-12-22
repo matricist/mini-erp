@@ -7,7 +7,7 @@ import { setLegalForm, startCompany } from "../src/db/start.ts";
 import { addPayee, closingLines, incomeYear, listPayees, saveProfile, validBusinessNo, vatYear, withholdingYear } from "../src/db/tax.ts";
 import { childCredit, entertainmentLimit, incomeReturn, incomeTax, umbrellaLimit } from "../src/lib/tax/income.ts";
 import type { Profile } from "../src/lib/tax/profile.ts";
-import { type Document, NO_EXTRAS, vatReturn } from "../src/lib/tax/vat.ts";
+import { type Document, dueDay, NO_EXTRAS, vatReturn } from "../src/lib/tax/vat.ts";
 import { dailyTax, healthPremium, localTax, occasionalTax, pensionPremium, salaryTax, serviceRate, withholdingReturn } from "../src/lib/tax/withholding.ts";
 import { WAGE_TABLE } from "../src/lib/tax/wage-table.ts";
 
@@ -71,6 +71,10 @@ describe("value added tax", () => {
     expect(small.due).toBe(0);
     expect(balanced(small, "simplified")).toBeCloseTo(0);
   });
+});
+
+it("moves a deadline off the weekend", () => {
+  expect([dueDay(2026, 1), dueDay(2026, 2)]).toEqual(["2026년 7월 27일", "2027년 1월 25일"]);
 });
 
 describe("withholding", () => {

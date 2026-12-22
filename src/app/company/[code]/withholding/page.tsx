@@ -71,7 +71,7 @@ export default async function Withholding({ params, searchParams }: { params: Pr
                 {kind === "employee" && <><label><input type="checkbox" name="pension" defaultChecked />국민연금</label><label><input type="checkbox" name="health" defaultChecked />건강보험</label></>}
                 <label><input type="checkbox" name="employment" defaultChecked />고용보험</label>
               </div>}
-              {kind === "service" && <label className="full checks"><input type="checkbox" name="keepsRate" />의료·보건, 보험·방문판매, 음료품 배달 (2027년에도 3%)</label>}
+              {kind === "service" && <div className="full checks"><label><input type="checkbox" name="keepsRate" />의료·보건, 보험·방문판매, 음료품 배달 (2027년에도 3%)</label></div>}
             </ActionForm>
           </details>
         ))}

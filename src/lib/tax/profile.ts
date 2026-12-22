@@ -44,3 +44,9 @@ export const doubleEntryDuty = (p: Profile) => p.licensed || p.priorSales >= IND
 export const won = (x: number) => Math.round(x);
 /** 10원 미만 버림. The small addition keeps 30.000000000000004-like products on the right side. */
 export const floor10 = (x: number) => Math.floor((x + 1e-6) / 10) * 10;
+/** 신고 기한. 토요일과 일요일이면 월요일로 늦춘다. 공휴일은 따로 확인해야 한다. */
+export function deadline(year: number, month: number, day: number): string {
+  const d = new Date(Date.UTC(year, month - 1, day)), late = { 6: 2, 0: 1 }[d.getUTCDay()] ?? 0;
+  d.setUTCDate(d.getUTCDate() + late);
+  return `${d.getUTCFullYear()}년 ${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일`;
+}
