@@ -2,8 +2,9 @@ import Link from "next/link";
 import { eventType } from "../lib/events/rules.ts";
 import { MODULE_KEYS, MODULES } from "../lib/events/types.ts";
 import { startCompany, startSample } from "./actions.ts";
-import { alone, companyPath, currentYear, entries, events, modulesOf, pending, started, yearData } from "./data.ts";
+import { alone, companyPath, currentYear, entries, events, modulesOf, pending, started, yearData, years } from "./data.ts";
 import { ActionForm } from "./forms.tsx";
+import { YearSwitcher } from "./shell-nav.tsx";
 
 /** The first screen: straight into the modules of a company, its closing, or the group. */
 export default async function Home({ searchParams }: { searchParams: Promise<{ company?: string }> }) {
@@ -24,6 +25,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
     <main className="choose">
       <h1>{d.settings.name}</h1>
       <p className="soft">{year}년{solo ? ` · ${c.currency}` : " · 회사를 고르고 모듈로 들어갑니다. 연결과 필라2는 그룹에서 합니다."}</p>
+      {(await years()).length > 1 && <div style={{ maxWidth: 160, marginBottom: 12 }}><YearSwitcher years={(await years()).map((y) => y.year)} current={year} /></div>}
       {!solo && <nav className="tabs companies" aria-label="회사">{d.entities.map((e) => {
         const k = counts.get(e.id)!.judgement + counts.get(e.id)!.approval;
         return <Link key={e.id} href={`/?company=${encodeURIComponent(e.code)}`} aria-current={e.id === c.id ? "page" : undefined}>{e.name}{k > 0 && <span className="count" title="판단과 승인을 기다리는 거래">{k}</span>}</Link>;
@@ -40,7 +42,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
           </Link>
         );
       })}</div>
-      <h2>회계와 결산</h2>
+      <h2>회계와 결산 <Link className="small" href={solo ? `${base}/settings` : "/group/settings?tab=years"}>연도 마감</Link></h2>
       <div className="picks">{books.map(([href, name, note, warn]) => (
         <Link className="pick" key={href} href={`${base}/${href}`}><b>{name}</b><span>{note}</span>{warn && <span className="tag warn">{warn}</span>}</Link>
       ))}</div>

@@ -26,7 +26,7 @@ export async function saveYearInputs(_: FormState, f: FormData) {
     const eurRate = amount(f, "eur", "유로 환율"), rate = amount(f, "rate", "법인세율");
     if (eurRate !== null && eurRate <= 0) throw new Error("유로 환율은 0보다 커야 합니다.");
     if (rate !== null && (rate < 0 || rate > 100)) throw new Error("세율은 0에서 100 사이여야 합니다.");
-    await decisions.saveYearInputs(await database(), await currentYear(), { eurRate, upeTaxRate: rate === null ? null : rate / 100 });
+    await decisions.saveYearInputs(await database(), await currentYear(), { eurRate, upeTaxRate: rate === null ? null : rate / 100, inScope: f.get("outOfScope") !== "on" });
   });
 }
 export async function saveJurisdictionInputs(_: FormState, f: FormData) {

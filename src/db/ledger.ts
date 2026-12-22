@@ -278,9 +278,10 @@ export function deleteDraft(db: Database, id: number): Promise<void> {
 
 export function reverseEntry(db: Database, id: number): Promise<number> {
   return db.transaction(async (tx) => {
-    const [e] = await tx.query<{ entity_id: number; fiscal_year: number; entry_date: string; description: string; event_id: number | null; source: string }>(
-      "select entity_id, fiscal_year, entry_date::text, description, event_id, source from journal_entries where id = $1 and status = 'posted'", [id]);
+    const [e] = await tx.query<{ entity_id: number; fiscal_year: number; entry_date: string; description: string; event_id: number | null; source: string; carried: boolean }>(
+      "select entity_id, fiscal_year, entry_date::text, description, event_id, source, carried from journal_entries where id = $1 and status = 'posted'", [id]);
     if (!e) throw new Error("확정된 전표만 역분개할 수 있습니다.");
+    if (e.carried) throw new Error("이월된 기초잔액은 이전 연도의 마감을 취소하고 고쳐 주세요.");
     if (e.source === "reversal") throw new Error("역분개 전표는 다시 역분개할 수 없습니다.");
     if ((await tx.query("select 1 from journal_entries where reverses_id = $1", [id])).length) throw new Error("이미 역분개한 전표입니다.");
     if (e.event_id) await refuseIfFollowed(tx, e.event_id);

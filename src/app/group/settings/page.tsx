@@ -3,9 +3,10 @@ import { consolidated, minimumTax, missingRates, yearData } from "../../data.ts"
 import { ActionForm } from "../../forms.tsx";
 import { AccountingPolicy, AddCompany } from "../../settings-forms.tsx";
 import { StructureChart } from "../../structure-chart.tsx";
+import { FiscalYears } from "../../years.tsx";
 import { Head, mm, money, percent, Tabs } from "../../ui.tsx";
 
-const TABS: [string, string][] = [["structure", "법인·지분"], ["rates", "환율·연결자료"], ["rules", "국가별 제도"], ["posting", "회계 기준"]];
+const TABS: [string, string][] = [["structure", "법인·지분"], ["rates", "환율·연결자료"], ["rules", "국가별 제도"], ["years", "연도 마감"], ["posting", "회계 기준"]];
 const RULES = [["iir", "소득산입규칙"], ["qiir", "적격 소득산입규칙"], ["domesticIir", "자국 법인에도 적용"], ["selfIir", "모기업 자신에도 적용"], ["qutpr", "소득산입보완규칙"], ["qdmtt", "적격소재국추가세"]] as const;
 
 export default async function Group({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
@@ -44,7 +45,7 @@ export default async function Group({ searchParams }: { searchParams: Promise<{ 
       )}
       {tab === "rules" && (
         <>
-          <p className="note">샘플의 제도는 2025년에 시작하는 회계연도 기준입니다. OECD 중앙기록부와 Pillar Two Portal로 확인했고, 두 곳에 없는 필리핀은 제도가 없는 것으로 두었습니다. 다른 연도나 나라는 직접 확인해 주세요.</p>
+          <p className="note">제도는 연도마다 따로 저장하고, 새 연도는 앞 연도를 복사해 시작합니다. 샘플은 2025년에 시작하는 회계연도 기준입니다. 한국의 적격소재국추가세는 2026년부터이므로 2026년을 열면 고쳐 주세요. OECD 중앙기록부와 Pillar Two Portal로 확인했고, 두 곳에 없는 필리핀은 제도가 없는 것으로 두었습니다. 다른 연도나 나라는 직접 확인해 주세요.</p>
           <div className="scroll"><table><thead><tr><th>국가</th>{RULES.map(([k, l]) => <th key={k}>{l}</th>)}</tr></thead><tbody>{d.rules.map((r) => <tr key={r.jurisdiction}><td className="name">{r.name} ({r.jurisdiction})</td>{RULES.map(([k]) => <td key={k}>{r[k] ? <span className="tag ok">적용</span> : <span className="soft">–</span>}</td>)}</tr>)}</tbody></table></div>
           <h2>국가별 제도 입력</h2>
           <ActionForm action={saveRule} submit="제도 저장">
@@ -53,6 +54,7 @@ export default async function Group({ searchParams }: { searchParams: Promise<{ 
           </ActionForm>
         </>
       )}
+      {tab === "years" && <FiscalYears />}
       {tab === "posting" && <AccountingPolicy />}
     </>
   );

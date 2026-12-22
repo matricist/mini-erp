@@ -6,7 +6,7 @@ import type { GlobeResult } from "../../../lib/pillar2/globe.ts";
 import { ADJUSTMENTS, type ItemCode, type ItemGroup, type ItemSource } from "../../../lib/pillar2/items.ts";
 import { eventType } from "../../../lib/events/rules.ts";
 import { draftPillar2 } from "../../actions.ts";
-import { companyPath, eventPath, events, minimumTax, taggedEvents, yearData, eventNames } from "../../data.ts";
+import { companyPath, eventPath, events, carriedData, minimumTax, taggedEvents, eventNames } from "../../data.ts";
 import { ActionForm } from "../../forms.tsx";
 import { Head, mm, money, percent, Tabs } from "../../ui.tsx";
 
@@ -17,7 +17,7 @@ const SOURCE_NAME: Record<ItemSource, string> = { ledger: "전표에서 계산",
 export default async function Pillar2({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const q = await searchParams;
   const tab = TABS.some(([k]) => k === q.tab) ? q.tab! : "jurisdictions";
-  const [d, p] = [await yearData(), await minimumTax()];
+  const [d, p] = [await carriedData(), await minimumTax()];
   const s = p.structure;
   const country = (code: string) => d.rules.find((r) => r.jurisdiction === code)?.name ?? code;
   const groupName = (key: string) => {
@@ -68,6 +68,8 @@ export default async function Pillar2({ searchParams }: { searchParams: Promise<
           {p.groupHarbours.sbs.applied && <p className="note ok">병행체계 세이프하버를 적용해 다른 나라로 넘어가는 추가세액은 걷지 않습니다.</p>}
         </>
       )}
+
+      {tab === "jurisdictions" && <Carried />}
 
       {tab === "income" && (
         <>
@@ -150,7 +152,23 @@ export default async function Pillar2({ searchParams }: { searchParams: Promise<
           {p.utpr.total > 0.5 && <><h2>소득산입보완규칙 배분</h2><div className="scroll"><table><thead><tr><th>국가</th><th className="n">배분액</th></tr></thead><tbody>{Object.entries(p.utpr.byJurisdiction).map(([j, x]) => <tr key={j}><td>{country(j)}</td><td className="n">{mm(x)}</td></tr>)}</tbody></table></div><p className="soft small">종업원 수와 유형자산으로 반씩 나눕니다. 나라 안에서 어느 회사가 낼지는 각국 법에 따르므로 전표는 직접 입력해 주세요.</p></>}
         </>
       )}
-      <p className="soft small" style={{ marginTop: 24 }}>신고용이 아닙니다. 전기 이월, 병합·분할, 국가별 세부 규정은 계산하지 않습니다.</p>
+      <p className="soft small" style={{ marginTop: 24 }}>신고용이 아닙니다. 병합·분할, 국가별 세부 규정은 계산하지 않습니다.</p>
     </>
   );
+
+  /** What came from the year before and what goes on to the next. */
+  function Carried() {
+    const rows = [
+      ...p.groups.map((g) => ({ key: `n${g.key}`, name: groupName(g.key), what: "초과 음의 조세비용", opening: d.carry?.ente[g.key] ?? 0, closing: g.enteNext })),
+      ...Object.entries(p.loss).map(([k, x]) => ({ key: `l${k}`, name: groupName(k), what: "결손 이연법인세자산 (4.5)", opening: x.opening, closing: x.closing })),
+    ].filter((r) => r.opening || r.closing);
+    if (!rows.length) return null;
+    return (
+      <>
+        <h2>이월</h2>
+        <div className="scroll"><table><thead><tr><th>국가 그룹</th><th>항목</th><th className="n">전기 이월</th><th className="n">당기 증감</th><th className="n">차기 이월</th></tr></thead>
+          <tbody>{rows.map((r) => <tr key={r.key}><td className="name">{r.name}</td><td>{r.what}</td><td className="n">{mm(r.opening)}</td><td className="n">{mm(r.closing - r.opening)}</td><td className="n">{mm(r.closing)}</td></tr>)}</tbody></table></div>
+      </>
+    );
+  }
 }
