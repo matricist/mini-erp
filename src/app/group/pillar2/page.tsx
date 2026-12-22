@@ -1,14 +1,14 @@
 import Link from "next/link";
 import { Fragment } from "react";
 import type { GlobeResult } from "../../../lib/pillar2/globe.ts";
-import { ADJUSTMENTS, ELECTIONS, type ItemGroup, type ItemSource } from "../../../lib/pillar2/items.ts";
+import { ADJUSTMENTS, ELECTIONS, type ItemCode, type ItemGroup, type ItemSource } from "../../../lib/pillar2/items.ts";
 import { eventType } from "../../../lib/events/rules.ts";
 import { draftPillar2, saveElections } from "../../actions.ts";
-import { companyPath, eventPath, events, minimumTax, taggedEvents, yearData } from "../../data.ts";
+import { companyPath, eventPath, events, minimumTax, taggedEvents, yearData, eventNames } from "../../data.ts";
 import { ActionForm } from "../../forms.tsx";
-import { Head, mm, percent, Tabs } from "../../ui.tsx";
+import { Head, mm, money, percent, Tabs } from "../../ui.tsx";
 
-const TABS: [string, string][] = [["jurisdictions", "국가별 추가세액"], ["income", "소득과 대상조세"], ["items", "조정 항목"], ["elections", "선택"], ["allocation", "누가 내는가"]];
+const TABS: [string, string][] = [["jurisdictions", "국가별 추가세액"], ["income", "소득과 대상조세"], ["items", "조정 항목"], ["holdings", "주식 보유 판정"], ["elections", "선택"], ["allocation", "누가 내는가"]];
 const GROUPS: [ItemGroup, string][] = [["income", "분모: 소득 조정"], ["tax", "분자: 당기세금 조정"], ["deferred", "분자: 이연법인세 조정"]];
 const SOURCE_NAME: Record<ItemSource, string> = { ledger: "전표에서 계산", event: "거래에서 자동", manual: "직접 입력" };
 
@@ -29,7 +29,12 @@ export default async function Pillar2({ searchParams }: { searchParams: Promise<
   const names = new Map(tab === "items" ? (await events()).map((e) => [e.id, { name: e.description || eventType(e.type).name, href: eventPath(e) }]) : []);
   const elected = (entityId: number, article: string) => d.elections.some((x) => x.article === article && x.jurisdiction === d.entities.find((e) => e.id === entityId)!.jurisdiction);
   const tagged = tab === "items" ? await taggedEvents() : [];
-  const sources = [...d.adjustments, ...tagged.map((x) => ({ ...x, election: null, entityId: 0 }))].filter((x, i, all) => all.findIndex((y) => y.eventId === x.eventId && y.item === x.item) === i)
+  const titles = await eventNames();
+  const judged = p.holdings.flatMap((h) => {
+    const of = (item: ItemCode, on: boolean) => (on ? [{ item, eventId: h.eventId, election: null, entityId: h.entityId }] : []);
+    return [...of("GIR2002", h.dividend !== 0 && h.judgement.excluded > 0), ...of("GIR2405", h.tax !== 0 && h.judgement.excluded > 0), ...of("GIR2003", h.gain !== 0 && h.judgement.major)];
+  });
+  const sources = [...d.adjustments, ...tagged.map((x) => ({ ...x, election: null, entityId: 0 })), ...judged].filter((x, i, all) => all.findIndex((y) => y.eventId === x.eventId && y.item === x.item) === i)
     .map((x) => ({ item: x.item, eventId: x.eventId, ...names.get(x.eventId)!, off: x.election !== null && !elected(x.entityId, x.election) }));
   const Section = ({ title }: { title: string }) => <tr className="section"><td>{title}</td><td colSpan={d.entities.length} /></tr>;
   const Row = ({ label, of, role, total }: { label: string; of: (g: GlobeResult) => number; role?: string; total?: boolean }) => (
@@ -102,6 +107,29 @@ export default async function Pillar2({ searchParams }: { searchParams: Promise<
         </>
       )}
 
+      {tab === "holdings" && (
+        <>
+          <p>그룹 밖 주식의 배당과 손익을 필라2 소득에 넣을지 정한 결과입니다. 투자 모듈의 취득·처분 기록만으로 계산합니다.</p>
+          {p.holdings.length === 0 ? <p className="card">판정할 거래가 없습니다.</p> : <div className="scroll"><table>
+            <thead><tr><th>거래</th><th>회사</th><th>날짜</th><th className="n">그룹 지분율</th><th>그날 보유한 주식 (필라2 순서)</th><th className="n">배당·손익</th><th className="n">소득에서 뺌</th><th>근거</th></tr></thead>
+            <tbody>{p.holdings.map((h) => {
+              const e = d.entities.find((x) => x.id === h.entityId)!, j = h.judgement, amount = h.dividend || h.gain, out = h.dividend ? h.dividend * j.excluded : j.major ? h.gain : 0;
+              return (
+                <tr key={h.eventId}><td><Link href={`${companyPath(e)}/events/${h.eventId}`}>{titles.get(h.eventId)}</Link></td><td className="name">{e.name}</td><td className="name">{h.date}</td><td className="n">{percent(j.groupShare)}</td>
+                  <td>{j.lots.map((l) => <div key={l.date} style={{ whiteSpace: "nowrap" }}>{l.date} 취득 {l.shares.toLocaleString("ko-KR")}주 {h.dividend !== 0 && !j.major && <span className="soft">{l.long ? "1년 이상" : "1년 미만"}</span>}</div>)}</td>
+                  <td className="n">{money(amount)} {e.currency}</td><td className="n">{out ? `${money(Math.round(out * 100) / 100)} ${e.currency}` : "–"}</td>
+                  <td>{j.major ? "10% 이상 보유" : h.gain ? "10% 미만이라 소득에 포함" : d.portfolioElections.has(h.entityId) ? "포트폴리오 배당 포함 선택" : "10% 미만, 1년 이상 보유한 주식만 제외"}</td></tr>
+              );
+            })}</tbody>
+          </table></div>}
+          <ul className="small">
+            <li>지분율은 그룹 회사가 가진 같은 종류의 주식을 모두 더해 10%와 비교합니다 (주석서 3.2.1(b) 문단 39·40).</li>
+            <li>일부를 처분하면 가장 최근에 취득한 주식부터 처분한 것으로 봅니다 (문단 43). 회계의 {d.settings.costMethod === "fifo" ? "선입선출법" : "이동평균법"}과는 따로 계산합니다.</li>
+            <li>1년은 배당을 받은 회사가 배당일까지 끊김 없이 보유한 기간입니다 (문단 44). 그룹 회사끼리 주식을 넘기면 다시 셉니다.</li>
+          </ul>
+        </>
+      )}
+
       {tab === "elections" && (
         <ActionForm action={saveElections} submit="선택 저장" className="stack">
           <p>나라마다 신고기업이 고르는 규정입니다. 고르면 관련 거래의 조정이 바로 계산에 들어갑니다. 세 가지 모두 한 번 고르면 5년 동안 유지해야 합니다.</p>
@@ -111,6 +139,9 @@ export default async function Pillar2({ searchParams }: { searchParams: Promise<
               <tr key={article}><td>{article}</td><td>{text}</td>{countries.map((j) => <td key={j}><input type="checkbox" name="election" value={`${j}|${article}`} aria-label={`${country(j)} ${article}`} defaultChecked={d.elections.some((x) => x.jurisdiction === j && x.article === article)} /></td>)}</tr>
             ))}</tbody>
           </table></div>
+          <h2>포트폴리오 배당 포함 (3.2.1(b))</h2>
+          <p>고른 회사는 10% 미만 주식의 배당을 보유기간과 상관없이 모두 소득에 넣습니다. 보유기간을 따로 관리하지 않아도 되는 대신 소득이 늘어납니다. 회사마다 고르고 5년 동안 유지합니다.</p>
+          <div className="checks">{d.entities.map((e) => <label key={e.id}><input type="checkbox" name="portfolio" value={e.id} defaultChecked={d.portfolioElections.has(e.id)} />{e.name}</label>)}</div>
         </ActionForm>
       )}
 

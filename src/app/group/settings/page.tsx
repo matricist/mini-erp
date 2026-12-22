@@ -1,13 +1,13 @@
 import { database } from "../../../db/client.ts";
 import { EVENT_TYPES } from "../../../lib/events/rules.ts";
 import { MODULES } from "../../../lib/events/types.ts";
-import { addEntity, saveHistorical, saveHolding, saveInventoryProfit, saveRate, saveRule, setPosting } from "../../actions.ts";
+import { addEntity, saveHistorical, saveHolding, saveInventoryProfit, saveRate, saveRule, setCostMethod, setPosting } from "../../actions.ts";
 import { consolidated, minimumTax, yearData } from "../../data.ts";
 import { ActionForm } from "../../forms.tsx";
 import { StructureChart } from "../../structure-chart.tsx";
 import { Head, mm, money, percent, Tabs } from "../../ui.tsx";
 
-const TABS: [string, string][] = [["structure", "법인·지분"], ["rates", "환율·연결자료"], ["rules", "국가별 제도"], ["posting", "자동 전표"]];
+const TABS: [string, string][] = [["structure", "법인·지분"], ["rates", "환율·연결자료"], ["rules", "국가별 제도"], ["posting", "회계 기준"]];
 const RULES = [["iir", "소득산입규칙"], ["qiir", "적격 소득산입규칙"], ["domesticIir", "자국 법인에도 적용"], ["selfIir", "모기업 자신에도 적용"], ["qutpr", "소득산입보완규칙"], ["qdmtt", "적격소재국추가세"], ["cbcrSafeHarbour", "전환기 안전항 적용"]] as const;
 
 export default async function Group({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
@@ -91,6 +91,10 @@ export default async function Group({ searchParams }: { searchParams: Promise<{ 
     const rules = new Map((await (await database()).query<{ event_type: string; auto_post: boolean }>("select event_type, auto_post from posting_rules")).map((r) => [r.event_type, r.auto_post]));
     return (
       <>
+        <h2 style={{ marginTop: 0 }}>주식의 원가흐름 가정</h2>
+        <p>주식을 일부만 처분할 때 장부금액을 얼마나 뺄지 정합니다. 그룹의 모든 회사에 같은 방법을 씁니다. 필라2의 보유기간은 이 선택과 상관없이 가장 최근에 취득한 주식부터 처분한 것으로 봅니다.</p>
+        <ActionForm action={setCostMethod} submit="방법 저장"><label className="field">방법<select name="method" defaultValue={d.settings.costMethod}><option value="average">이동평균법</option><option value="fifo">선입선출법</option></select></label></ActionForm>
+        <h2>자동 전표</h2>
         <p>정보가 충분할 때 전표를 바로 확정할지, 회계 승인을 기다릴지 거래 유형마다 정합니다. 정보가 모자라면 이 설정과 상관없이 판단 필요 목록으로 갑니다.</p>
         <ActionForm action={setPosting} submit="설정 저장" className="stack">
           <div className="scroll"><table><thead><tr><th>모듈</th><th>거래</th><th>바로 확정</th></tr></thead><tbody>{EVENT_TYPES.map((t) => <tr key={t.key}><td>{MODULES[t.module].name}</td><td>{t.name}</td><td><input type="checkbox" name={t.key} aria-label={`${t.name} 바로 확정`} defaultChecked={rules.get(t.key) ?? true} /></td></tr>)}</tbody></table></div>

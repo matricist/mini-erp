@@ -79,7 +79,7 @@ export function globe(entityIds: number[], accounts: Account[], lines: LedgerLin
         break;
       case "dividend_income":
         if (l.p2Tag === "excluded_dividend" || (!l.p2Tag && l.partnerId !== null)) t.GIR2002 += l.amount;
-        else if (!l.p2Tag) g.open.push({ name: a.name, amount: -l.amount, assumed: "보유 형태를 몰라 소득에 포함" });
+        else if (!l.p2Tag) g.open.push({ name: a.name, amount: -l.amount, assumed: "종목과 보유 내역이 없어 소득에 포함" });
         break;
       case "equity_income":
         t.GIR2003 += l.amount;

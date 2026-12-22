@@ -61,6 +61,8 @@ export async function taggedEvents() {
      where b.fiscal_year = $1 and b.status = 'posted' and l.p2_tag in ('excluded_dividend', 'disallowed', 'not_covered_tax') order by 1`, [await currentYear()]);
 }
 
+export const eventNames = cache(async () => new Map((await events()).map((e) => [e.id, e.description || eventType(e.type).name])));
+
 export interface EntryView {
   id: number; entityId: number; entity: string; code: string; currency: string; date: string; description: string; status: string; source: string;
   eventId: number | null; reversesId: number | null; reversedBy: number | null; total: number;

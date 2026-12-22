@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { evaluate, eventType } from "../lib/events/rules.ts";
 import { MODULES } from "../lib/events/types.ts";
 import { ADJUSTMENTS, itemName } from "../lib/pillar2/items.ts";
+import { judgeHoldings } from "../db/queries.ts";
 import { answerEvent, voidEvent } from "./actions.ts";
 import { companyPath, consolidated, entries, events, yearData } from "./data.ts";
 import { EntryTable } from "./entry-table.tsx";
@@ -40,10 +41,14 @@ export async function EventDetail({ id: raw, entityId }: { id: string; entityId?
       ))}</tbody>
     </table></div>
   );
+  // How the group judged a holding of shares; the event itself carries only facts.
+  const holding = judgeHoldings(d).find((h) => h.eventId === id);
   const show = (key: string) => {
     const f = type.fields.find((x) => x.key === key)!, v = event.payload[key];
     if (v == null) return <span className="soft">입력하지 않음</span>;
     if (f.kind === "select") return f.options!.find(([o]) => o === v)?.[1];
+    if (f.kind === "security") return d.securities.find((x) => x.id === Number(v))?.name;
+    if (f.kind === "number") return money(Number(v));
     if (f.kind === "company") return d.entities.find((e) => e.id === Number(v))?.name;
     return f.kind === "percent" ? `${v}%` : `${money(Number(v))} ${event.currency}`;
   };
@@ -55,15 +60,16 @@ export async function EventDetail({ id: raw, entityId }: { id: string; entityId?
       <ol className="path">
         <li data-n="1">
           <h3>모듈에서 입력한 내용</h3>
-          <div className="card"><dl className="pairs">{type.fields.map((f) => [<dt key={f.key}>{f.label}</dt>, <dd key={`${f.key}-v`}>{show(f.key)}</dd>])}</dl></div>
+          <div className="card"><dl className="pairs">{type.fields.map((f) => [<dt key={f.key}>{f.label}{f.need === "derived" && " (자동 계산)"}</dt>, <dd key={`${f.key}-v`}>{show(f.key)}</dd>])}</dl></div>
         </li>
         <li data-n="2" className={questions.length > 0 ? "wait" : undefined}>
           <h3>{questions.length > 0 ? "회계의 판단이 필요합니다" : "판단"}</h3>
           <div className="card stack">
-            {questions.length > 0 && <AnswerForm key={questions.map((q) => q.key).join()} action={answerEvent} id={id} type={event.type} questions={questions} submit={waiting ? "답하고 전표 만들기" : "답하기"} />}
+            {questions.length > 0 && <AnswerForm key={questions.map((q) => q.key).join()} action={answerEvent} id={id} type={event.type} questions={questions} securities={d.securities} submit={waiting ? "답하고 전표 만들기" : "답하기"} />}
             {waiting && <p className="small">규칙으로 처리하기 어려우면 <Link href={`${base}/journals/new?event=${id}`}>전표를 직접 입력</Link>할 수 있습니다.</p>}
             {!waiting && (byRule || event.status === "no_entry" ? result.reasons.map((r) => <p key={r}>{r}</p>) : list.length > 0 && <p>회계에서 전표를 직접 입력했습니다.</p>)}
             {later && <p className="small">필라2 처리는 아직 정하지 않았습니다. <Link href="/group/judgements">그룹의 필라2 판단</Link>에서 답합니다.</p>}
+            {holding && <p>필라2 판정: 그룹 지분율 {percent(holding.judgement.groupShare)}{holding.dividend ? `, 배당 중 ${percent(holding.judgement.excluded)}가 제외배당입니다.` : holding.judgement.major ? "이므로 손익을 필라2 소득에서 뺍니다." : "이므로 손익을 필라2 소득에 그대로 둡니다."} <Link href="/group/pillar2?tab=holdings">근거 보기</Link></p>}
             {event.status === "void" && <p className="soft">취소한 거래입니다.</p>}
           </div>
         </li>

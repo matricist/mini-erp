@@ -8,7 +8,7 @@ import { Head, money } from "../../../ui.tsx";
 export default async function Inbox({ params }: { params: Promise<{ code: string }> }) {
   const c = await company(params), base = companyPath(c);
   const list = await events("and b.entity_id = $2 and b.status = 'needs_judgement'", [c.id]);
-  const ids = new Set((await yearData()).entities.map((e) => e.id));
+  const d = await yearData(), ids = new Set(d.entities.map((e) => e.id));
   return (
     <>
       <Head title="판단 필요">모듈에서 넘어왔지만 정보가 모자란 거래입니다. 답을 고르면 전표가 만들어집니다.</Head>
@@ -25,7 +25,7 @@ export default async function Inbox({ params }: { params: Promise<{ code: string
               <p><b>{money(Number(e.payload.amount))} {e.currency}</b></p>
               <p className="small"><Link href={`${base}/journals/new?event=${e.id}`}>전표 직접 입력</Link></p>
             </div>
-            <AnswerForm action={answerEvent} id={e.id} type={e.type} questions={questions} submit="답하고 전표 만들기" />
+            <AnswerForm action={answerEvent} id={e.id} type={e.type} questions={questions} securities={d.securities} submit="답하고 전표 만들기" />
           </article>
         );
       })}</div>

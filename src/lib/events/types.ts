@@ -10,7 +10,7 @@ import type { Election, ItemCode } from "../pillar2/items.ts";
 
 export type P2Tag =
   | "excluded_dividend" | "included_dividend" | "covered_tax" | "not_covered_tax" | "tax_to_payer"
-  | "eligible_payroll" | "not_eligible_payroll" | "not_eligible_tangible" | "disallowed";
+  | "eligible_payroll" | "not_eligible_payroll" | "not_eligible_tangible" | "disallowed" | "by_holding";
 
 export const P2_TAGS: Record<P2Tag, string> = {
   excluded_dividend: "제외배당 (글로벌최저한세소득에서 차감)",
@@ -21,6 +21,7 @@ export const P2_TAGS: Record<P2Tag, string> = {
   eligible_payroll: "실질기반제외 인건비",
   not_eligible_payroll: "실질기반제외 대상 아닌 인건비",
   not_eligible_tangible: "실질기반제외에 넣지 않는 재평가 금액",
+  by_holding: "지분율과 보유기간으로 그룹에서 판정",
   disallowed: "소득에 다시 더하는 비용",
 };
 
@@ -29,9 +30,9 @@ export type Values = Record<string, string | number | null | undefined>;
 export interface Field {
   key: string;
   label: string;
-  kind: "money" | "percent" | "select" | "company";
-  /** entry: needed to record the event at all. optional: never asked for. */
-  need: "entry" | "optional" | "posting" | "pillar2";
+  kind: "money" | "number" | "percent" | "select" | "company" | "security";
+  /** derived: worked out from the records, never typed. entry: needed to record the event at all. optional: never asked for. */
+  need: "derived" | "entry" | "optional" | "posting" | "pillar2";
   /** The amount may be negative. */
   signed?: boolean;
   options?: [value: string, label: string][];
@@ -74,6 +75,8 @@ export interface EventType {
   fields: Field[];
   /** Changes only the Pillar Two calculation and never makes an entry. */
   offLedger?: boolean;
+  /** Moves a holding of shares outside the group, and what it does to it. */
+  shares?: (v: Values) => "acquire" | "dispose" | "value" | "return" | null;
   build: (v: Values, ctx: Context) => { lines: Line[]; reasons: string[]; adjustments?: Adjustment[] };
 }
 

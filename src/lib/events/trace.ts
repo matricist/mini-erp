@@ -27,7 +27,7 @@ export function pillar2Effect({ account: a, p2Tag }: TraceInput): string {
   switch (a.role) {
     case "current_tax": return "대상조세";
     case "deferred_tax": return "판단 필요: 적용세율";
-    case "dividend_income": return "판단 필요: 보유 형태";
+    case "dividend_income": return "소득에 포함, 보유 내역 없음";
     case "payroll": return "판단 필요: 근무지";
     case "p2_tax": return "소득에 다시 더하고 대상조세에서 제외";
     case "equity_income": return "지분법이익 차감";

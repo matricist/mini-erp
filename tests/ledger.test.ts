@@ -25,6 +25,7 @@ const lines = (event: number) => db.query<{ account: string; amount: number; tag
 const dividend = (values: object) => ledger.recordEvent(db, {
   type: "dividend_received", entityId: id.get("HQ")!, date: "2025-06-30", description: "시험 배당", values: { amount: 1000, ...values },
 });
+const security = async () => (await db.query<{ id: number }>("select id from securities order by id limit 1"))[0].id;
 const results = async () => {
   const d = await loadYear(db, YEAR);
   return { c: consolidation(d), p: pillar2(d) };
@@ -57,15 +58,14 @@ describe("events", () => {
     expect(await lines(e.id)).toMatchObject([{ account: "1010", amount: 1000 }, { account: "4020", amount: -1000, tag: "excluded_dividend" }]);
   });
   it("waits for a judgement when the source is missing, then posts", async () => {
-    const e = await dividend({ withholding: 100 });
+    const e = await dividend({ withholding: 100, security: await security() });
     expect(e.status).toBe("needs_judgement");
     expect(await lines(e.id)).toEqual([]);
     expect(await ledger.answerEvent(db, e.id, { source: "earnings" })).toBe("posted");
     const [row] = await db.query("select pillar2_open from business_events where id = $1", [e.id]);
-    expect(row.pillar2_open).toBe(true); // the holding period is still open
-    await ledger.answerEvent(db, e.id, { holding: "short", source: "premium" }); // the source is settled and does not change
+    expect(row.pillar2_open).toBe(false); // the holding period is worked out from the purchases
     expect(await lines(e.id)).toMatchObject([
-      { account: "1010", amount: 900 }, { account: "5910", amount: 100, tag: "covered_tax" }, { account: "4020", amount: -1000, tag: "included_dividend" }]);
+      { account: "1010", amount: 900 }, { account: "5910", amount: 100, tag: "by_holding" }, { account: "4020", amount: -1000, tag: "by_holding" }]);
   });
   it("treats a dividend out of capital reserves as a return of the investment", async () => {
     const e = await dividend({ partner: id.get("JV")!, source: "premium" });
@@ -100,6 +100,70 @@ describe("events", () => {
   });
 });
 
+describe("shares outside the group", () => {
+  const record = async (type: string, company: string, date: string, values: object) =>
+    ledger.recordEvent(db, { type, entityId: id.get(company)!, date, description: "주식 시험", values: { security: await security(), ...values } });
+  const judged = async (event: number) => (await results()).p.holdings.find((h) => h.eventId === event)!;
+  const entryOf = async (event: number) => (await db.query<{ id: number }>("select id from journal_entries where event_id = $1 and source = 'event'", [event]))[0].id;
+
+  it("the sample: the books use the average, Pillar Two sells the latest shares first", async () => {
+    const sale = await sampleEvent("대한부품 일부 처분"), spring = await sampleEvent("대한부품 결산배당");
+    expect(await lines(sale)).toMatchObject([
+      { account: "1010", amount: 1_300e6 }, { account: "1300", amount: -1_066_666_666.67 }, { account: "4050" }]);
+    expect((await judged(spring)).judgement).toMatchObject({ groupShare: 0.09, major: false });
+    expect((await judged(spring)).judgement.excluded).toBeCloseTo(2 / 3);
+    const autumn = await sampleEvent("대한부품 중간배당");
+    await ledger.answerEvent(db, autumn, { security: await security(), source: "earnings" });
+    expect((await judged(autumn)).judgement.lots).toEqual([{ date: "2023-05-10", shares: 60_000, long: true }, { date: "2025-03-03", shares: 20_000, long: false }]);
+    expect((await judged(autumn)).judgement.excluded).toBeCloseTo(0.75);
+  });
+  it("becomes an excluded dividend and gain once the group together holds 10%", async () => {
+    const e = await record("share_purchase", "ELEC", "2025-11-20", { amount: 2_600e6, shares: 20_000 });
+    const before = (await results()).p.base.get(id.get("ELEC")!)!;
+    const dividend = await record("dividend_received", "ELEC", "2025-12-01", { amount: 100e6, withholding: 10e6, source: "earnings" });
+    let after = (await results()).p.base.get(id.get("ELEC")!)!;
+    expect((await judged(dividend.id)).judgement).toMatchObject({ groupShare: 0.1, major: true, excluded: 1 });
+    expect(after.income - before.income).toBeCloseTo(0, 0);
+    expect(after.covered - before.covered).toBeCloseTo(0, 0);
+    // The sale that ends the 10% holding is itself judged on what was held before it.
+    const sale = await record("share_disposal", "ELEC", "2025-12-05", { amount: 1_400e6, shares: 10_000, measure: "pl" });
+    after = (await results()).p.base.get(id.get("ELEC")!)!;
+    expect(after.items.GIR2003 - before.items.GIR2003).toBeCloseTo(-100e6, 0);
+    expect((await judged(sale.id)).judgement.major).toBe(true);
+    await expect(ledger.reverseEntry(db, await entryOf(e.id))).rejects.toThrow("이후 거래");
+    await ledger.reverseEntry(db, await entryOf(sale.id));
+    await ledger.reverseEntry(db, await entryOf(dividend.id));
+    await ledger.reverseEntry(db, await entryOf(e.id));
+    expect((await results()).p.base.get(id.get("ELEC")!)!.items.GIR2003).toBeCloseTo(before.items.GIR2003, 0);
+  });
+  it("asks once how a holding is measured, and keeps the facts while it waits", async () => {
+    await record("share_purchase", "USA", "2025-02-01", { amount: 100, shares: 10 });
+    const v = await record("share_valuation", "USA", "2025-06-30", { amount: 130 });
+    expect(v.status).toBe("needs_judgement");
+    await ledger.answerEvent(db, v.id, { measure: "oci" });
+    expect(await lines(v.id)).toMatchObject([{ account: "1300", amount: 30 }, { account: "3050", amount: -30 }]);
+    const sale = await record("share_disposal", "USA", "2025-07-31", { amount: 70, shares: 5 });
+    expect(sale.status).toBe("posted");
+    expect(await lines(sale.id)).toMatchObject([{ account: "1010", amount: 70 }, { account: "1300", amount: -65 }, { account: "3050", amount: -5 }]);
+  });
+  it("refuses what cannot have happened, and leaves nothing behind", async () => {
+    const count = async () => (await db.query<{ n: number }>("select count(*)::int as n from share_movements"))[0].n;
+    const before = await count();
+    await expect(record("share_disposal", "USA", "2025-08-31", { amount: 70, shares: 6 })).rejects.toThrow("많이 처분");
+    await expect(record("share_purchase", "USA", "2025-07-01", { amount: 70, shares: 6 })).rejects.toThrow("날짜 순서");
+    await expect(record("dividend_received", "VINA", "2025-07-01", { amount: 70, source: "earnings" })).rejects.toThrow("보유한 기록이 없습니다");
+    await expect(ledger.addOpeningLot(db, { entityId: id.get("USA")!, securityId: await security(), date: "2024-01-01", shares: 1, cost: 1 })).rejects.toThrow("이미 거래");
+    await expect(ledger.addOpeningLot(db, { entityId: id.get("VINA")!, securityId: await security(), date: "2025-01-01", shares: 1, cost: 1 })).rejects.toThrow("취득 거래로");
+    await expect(ledger.setCostMethod(db, "fifo")).rejects.toThrow("바꿀 수 없습니다");
+    expect(await count()).toBe(before);
+  });
+  it("takes capital returned by a dividend off the carrying amount", async () => {
+    await record("dividend_received", "USA", "2025-09-30", { amount: 25, source: "premium" });
+    const sale = await record("share_disposal", "USA", "2025-10-31", { amount: 40, shares: 5 });
+    expect(await lines(sale.id)).toMatchObject([{ amount: 40 }, { account: "1300", amount: -40 }]);
+  });
+});
+
 describe("Pillar Two adjustments", () => {
   /** What one event changes in the calculation of its company. */
   const effect = async (type: string, values: object, company = "ELEC") => {
@@ -114,9 +178,6 @@ describe("Pillar Two adjustments", () => {
 
   // type, values, income, covered taxes
   it.each([
-    ["equity_gain", { measure: "pl", share: "major" }, 0, 0],
-    ["equity_gain", { measure: "pl", share: "portfolio" }, 100, 0],
-    ["equity_gain", { measure: "oci" }, 0, 0],
     ["interest", { direction: "paid" }, -100, 0],
     ["hybrid_distribution", { capital: "yes" }, -100, 0],
     ["revaluation", {}, 100, 0],
@@ -180,13 +241,13 @@ describe("Pillar Two adjustments", () => {
     await expect(ledger.answerEvent(db, e.id, { mirror: "yes" })).rejects.toThrow("이미 끝난");
   });
   it("counts an adjustment only while its entry stands", async () => {
-    const e = await effect("equity_gain", { measure: "pl", share: "major" });
-    expect(e.items).toEqual({ GIR2003: -100 });
-    const read = async () => (await results()).p.base.get(id.get("ELEC")!)!.items.GIR2003;
+    const e = await effect("pension", { contribution: 0, fund: "fund", location: "local" });
+    expect(e.items).toEqual({ GIR2010: 100 });
+    const read = async () => (await results()).p.base.get(id.get("ELEC")!)!.items.GIR2010;
     const before = await read();
     const [entry] = await db.query<{ id: number }>("select id from journal_entries where event_id = $1", [e.id]);
     await ledger.reverseEntry(db, entry.id);
-    expect(await read()).toBeCloseTo(before + 100e6, 0);
+    expect(await read()).toBeCloseTo(before - 100e6, 0);
   });
   it("applies elections of the jurisdiction to what is already recorded", async () => {
     const e = (await results()).p.base.get(id.get("ELEC")!)!;

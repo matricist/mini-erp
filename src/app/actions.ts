@@ -128,11 +128,30 @@ export async function draftPillar2(_: FormState, _f: FormData): Promise<FormStat
   });
 }
 
+export async function addSecurity(_: FormState, f: FormData) {
+  return change(async () => {
+    const name = text(f, "name"), issued = number(f, "issued", "발행주식 수");
+    if (!name) throw new Error("종목 이름을 입력해 주세요.");
+    if (issued <= 0) throw new Error("발행주식 수는 0보다 커야 합니다.");
+    await (await database()).query("insert into securities (name, issued_shares) values ($1, $2)", [name, issued]);
+    return `${name}을(를) 등록했습니다.`;
+  });
+}
+export async function addOpeningLot(_: FormState, f: FormData) {
+  return change(async () => ledger.addOpeningLot(await database(), {
+    entityId: number(f, "entity", "회사"), securityId: number(f, "security", "종목"), date: text(f, "date"), shares: number(f, "shares", "주식 수"), cost: number(f, "cost", "취득원가"),
+  }));
+}
+export async function setCostMethod(_: FormState, f: FormData) {
+  return change(async () => ledger.setCostMethod(await database(), text(f, "method") === "fifo" ? "fifo" : "average"));
+}
 export async function saveElections(_: FormState, f: FormData) {
   return change(async () => {
     const year = await currentYear();
     await (await database()).transaction(async (tx) => {
       await tx.query("delete from p2_elections where fiscal_year = $1", [year]);
+      await tx.query("delete from p2_portfolio_elections where fiscal_year = $1", [year]);
+      for (const x of f.getAll("portfolio")) await tx.query("insert into p2_portfolio_elections (fiscal_year, entity_id) values ($1, $2)", [year, Number(x)]);
       for (const x of f.getAll("election")) {
         const [jurisdiction, article] = String(x).split("|");
         await tx.query("insert into p2_elections (fiscal_year, jurisdiction, article) values ($1, $2, $3)", [year, jurisdiction, article]);

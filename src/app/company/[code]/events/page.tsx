@@ -22,9 +22,10 @@ export default async function Events({ params, searchParams }: { params: Promise
       <section className="card">
         <div className="row" style={{ marginBottom: 16 }}>
           {types.map((t) => <Link key={t.key} className={`button ${t.key === type.key ? "" : "plain"}`} href={`${base}/events?module=${module}&type=${t.key}`}>{t.name}</Link>)}
+          {module === "investment" && <Link className="small" href={`${base}/shares`}>보유 주식과 종목 등록</Link>}
           <span className="soft small">SAP에서는 {MODULES[module].sap} 모듈의 일입니다.</span>
         </div>
-        <EventForm key={type.key} action={createEvent} type={plain} entityId={c.id} companies={d.entities.map(({ id, name, currency }) => ({ id, name, currency }))} year={year} />
+        <EventForm key={type.key} action={createEvent} type={plain} entityId={c.id} companies={d.entities.map(({ id, name, currency }) => ({ id, name, currency }))} year={year} securities={d.securities} />
       </section>
       <h2>입력한 거래</h2>
       {list.length === 0 ? <p className="card">아직 거래가 없습니다.</p> : (

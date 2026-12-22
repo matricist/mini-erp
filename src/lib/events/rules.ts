@@ -27,6 +27,20 @@ const counter: Field = {
   options: [["receivable", "매출채권및기타채권"], ["payable", "매입채무및기타채무"], ["borrowings", "차입금"], ["inventory", "재고자산"], ["tangible", "유형자산"]],
 };
 const counterRole = (v: Values) => v.counter as Role;
+const security: Field = { key: "security", label: "종목", kind: "security", need: "entry" };
+const shares: Field = { key: "shares", label: "주식 수", kind: "number", need: "entry" };
+const carrying: Field = { key: "carrying", label: "장부금액", kind: "money", need: "derived" };
+const measure: Field = {
+  key: "measure", label: "손익 인식", kind: "select", need: "posting",
+  options: [["pl", "당기손익"], ["oci", "기타포괄손익"]],
+  question: "당기손익-공정가치 주식인가요, 기타포괄손익-공정가치 주식인가요?",
+  why: "평가·처분손익이 순이익에 들어가는지 기타포괄손익에 들어가는지가 달라집니다 (K-IFRS 1109). 한 번 답하면 이 회사의 같은 종목에 계속 씁니다.",
+};
+const shareGain = (v: Values, gain: number): Line =>
+  v.measure === "oci" ? { role: "oci", amount: -gain } : { role: "investment_gain", amount: -gain, p2Tag: "by_holding" };
+const shareGainReason = (v: Values) => [v.measure === "oci"
+  ? "기타포괄손익은 회계상 순이익에 없으므로 필라2에서도 조정하지 않습니다."
+  : "그룹 전체 지분율이 10% 이상이면 필라2 소득에서 뺍니다 (3.2.1(c)). 지분율은 그룹의 필라2에서 판정합니다."];
 /** Deferred tax that the Total Deferred Tax Adjustment Amount leaves out, by its origin. */
 const DEFERRED_ITEM: Record<string, ItemCode> = {
   excluded: "GIR2501", disallowed: "GIR2502", unclaimed: "GIR2503", valuation: "GIR2504", rate_change: "GIR2505", credit: "GIR2506",
@@ -35,8 +49,15 @@ const DEFERRED_ITEM: Record<string, ItemCode> = {
 export const EVENT_TYPES: EventType[] = [
   {
     key: "dividend_received", module: "investment", name: "배당금 수취",
+    shares: (v) => (v.security && v.source === "premium" ? "return" : null),
     fields: [
       partner("배당한 회사 (그룹사면 선택)"),
+      {
+        key: "security", label: "종목 (외부 주식이면 선택)", kind: "security", need: "posting",
+        question: "어느 종목의 배당인가요?",
+        why: "종목을 알면 취득 기록으로 지분율과 보유기간을 계산해 필라2의 제외배당 여부를 정합니다 (모델규정 3.2.1(b)).",
+        when: (v, ctx) => !inGroup(v, ctx),
+      },
       { ...amount, label: "배당금 총액 (원천징수 전)" },
       { key: "withholding", label: "원천징수세액", kind: "money", need: "optional" },
       {
@@ -45,27 +66,18 @@ export const EVENT_TYPES: EventType[] = [
         question: "배당 재원이 이익잉여금인가요, 자본준비금인가요?",
         why: "이익잉여금 배당은 배당금수익이고, 자본준비금을 돌려받은 것이면 투자주식 장부금액에서 뺍니다.",
       },
-      {
-        key: "holding", label: "보유 형태", kind: "select", need: "pillar2",
-        options: [["long", "지분 10% 이상이거나 1년 이상 보유"], ["short", "지분 10% 미만이고 1년 미만 보유"]],
-        question: "지분 10% 미만이면서 1년 미만 보유한 주식인가요?",
-        why: "단기 포트폴리오 배당만 글로벌최저한세소득에 남고, 나머지는 제외배당으로 차감합니다 (모델규정 3.2.1(b)).",
-        when: (v, ctx) => v.source !== "premium" && !inGroup(v, ctx),
-      },
     ],
     build(v, ctx) {
       const gross = num(v, "amount"), tax = num(v, "withholding"), p = id(v, "partner"), group = inGroup(v, ctx);
       const lines: Line[] = [{ role: "cash", amount: gross - tax }];
       const reasons: string[] = [];
-      const short = !group && v.holding === "short";
-      const open = !group && !v.holding && v.source !== "premium";
       if (tax) {
         lines.push({
           role: "current_tax", amount: tax, partnerId: group ? p : null,
-          p2Tag: group ? "tax_to_payer" : short ? "covered_tax" : open ? undefined : "not_covered_tax",
+          p2Tag: group ? "tax_to_payer" : v.source === "premium" ? "not_covered_tax" : "by_holding",
         });
         if (group) reasons.push("그룹사 배당의 원천세는 배당을 지급한 회사의 대상조세로 배분합니다 (4.3.2(e)).");
-        else if (!short && !open) reasons.push("제외배당에 붙은 세금은 대상조세에서 뺍니다 (4.1.3(a)).");
+        else reasons.push("필라2 소득에서 빠지는 배당에 붙은 세금은 대상조세에서도 뺍니다 (4.1.3(a)).");
       }
       if (v.source === "premium") {
         lines.push({ role: "investment", amount: -gross, partnerId: p });
@@ -73,11 +85,10 @@ export const EVENT_TYPES: EventType[] = [
       } else {
         lines.push({
           role: "dividend_income", amount: -gross, partnerId: p,
-          p2Tag: open ? undefined : short ? "included_dividend" : "excluded_dividend",
+          p2Tag: group ? "excluded_dividend" : "by_holding",
         });
         reasons.push("재원이 이익잉여금이므로 배당금수익으로 인식했습니다.");
-        if (short) reasons.push("단기 포트폴리오 배당이므로 필라2 소득에 그대로 둡니다 (3.2.1(b)).");
-        else if (!group && !open) reasons.push("10% 이상이거나 1년 이상 보유한 주식의 배당이므로 필라2에서는 제외배당입니다 (3.2.1(b)).");
+        if (!group) reasons.push("필라2의 제외배당 여부는 배당일의 그룹 지분율과 주식별 보유기간으로 그룹에서 판정합니다 (3.2.1(b)).");
         if (group) reasons.push("그룹사 배당이므로 연결에서 제거되고, 필라2에서는 제외배당입니다.");
       }
       return { lines, reasons };
@@ -92,32 +103,30 @@ export const EVENT_TYPES: EventType[] = [
     }),
   },
   {
-    key: "equity_gain", module: "investment", name: "주식 평가·처분손익",
-    fields: [
-      { ...amount, label: "이익 (손실이면 음수)", signed: true },
-      { key: "proceeds", label: "처분대금 (처분했다면)", kind: "money", need: "optional" },
-      {
-        key: "measure", label: "손익 인식", kind: "select", need: "posting",
-        options: [["pl", "당기손익"], ["oci", "기타포괄손익"]],
-        question: "당기손익-공정가치 주식인가요, 기타포괄손익-공정가치 주식인가요?",
-        why: "평가손익이 순이익에 들어가는지 기타포괄손익에 들어가는지가 달라집니다 (K-IFRS 1109).",
-      },
-      {
-        key: "share", label: "지분율", kind: "select", need: "pillar2",
-        options: [["major", "10% 이상"], ["portfolio", "10% 미만"]],
-        question: "그룹 전체의 지분율이 10% 이상인가요?",
-        why: "10% 이상 보유한 주식의 평가·처분손익은 제외지분손익이라 필라2 소득에서 뺍니다 (모델규정 3.2.1(c)).",
-        when: (v) => v.measure !== "oci",
-      },
-    ],
+    key: "share_purchase", module: "investment", name: "주식 취득", shares: () => "acquire",
+    fields: [security, { ...amount, label: "취득원가" }, shares],
+    build: (v) => ({
+      lines: [{ role: "investment", amount: num(v, "amount") }, { role: "cash", amount: -num(v, "amount") }],
+      reasons: ["취득한 날짜와 수량은 보유 주식에 기록했습니다. 처분원가와 필라2 보유기간은 이 기록으로 계산합니다."],
+    }),
+  },
+  {
+    key: "share_disposal", module: "investment", name: "주식 처분", shares: () => "dispose",
+    fields: [security, { ...amount, label: "처분대금" }, { ...shares, label: "처분한 주식 수" }, { ...carrying, label: "처분한 주식의 장부금액" }, measure],
     build(v) {
-      const a = num(v, "amount"), proceeds = num(v, "proceeds"), oci = v.measure === "oci", known = Boolean(v.share);
+      const gain = num(v, "amount") - num(v, "carrying");
       return {
-        lines: [{ role: "cash", amount: proceeds }, { role: "investment", amount: a - proceeds }, { role: oci ? "oci" : "investment_gain", amount: -a }],
-        adjustments: oci || v.share === "portfolio" ? [] : [{ item: "GIR2003", amount: known ? -a : 0, assumed: known ? undefined : "지분율을 몰라 소득에 포함" }],
-        reasons: [oci ? "기타포괄손익은 회계상 순이익에 없으므로 필라2에서도 조정하지 않습니다." : "평가·처분손익을 당기손익으로 인식했습니다.",
-          ...(!oci && v.share === "major" ? ["10% 이상 보유한 주식의 손익이므로 필라2 소득에서 뺍니다 (3.2.1(c))."] : [])],
+        lines: [{ role: "cash", amount: num(v, "amount") }, { role: "investment", amount: -num(v, "carrying") }, shareGain(v, gain)],
+        reasons: ["처분한 주식의 장부금액은 회계의 원가흐름 가정으로 계산했습니다.", ...shareGainReason(v)],
       };
+    },
+  },
+  {
+    key: "share_valuation", module: "investment", name: "주식 공정가치 평가", shares: () => "value",
+    fields: [security, { ...amount, label: "보유한 주식 전체의 공정가치" }, { ...carrying, label: "평가 전 장부금액" }, measure],
+    build(v) {
+      const gain = num(v, "amount") - num(v, "carrying");
+      return { lines: [{ role: "investment", amount: gain }, shareGain(v, gain)], reasons: ["공정가치와 장부금액의 차이가 평가손익입니다.", ...shareGainReason(v)] };
     },
   },
   {
@@ -667,7 +676,7 @@ export function evaluate(type: EventType, v: Values, ctx: Context): Evaluation {
   const entry = missing("entry");
   if (entry.length) throw new Error(`${entry.map((f) => f.label).join(", ")}을(를) 입력해 주세요.`);
   for (const f of type.fields) {
-    if ((f.kind === "money" || f.kind === "percent") && !blank(v[f.key]) && !Number.isFinite(Number(v[f.key]))) {
+    if ((f.kind === "money" || f.kind === "percent" || f.kind === "number") && !blank(v[f.key]) && !Number.isFinite(Number(v[f.key]))) {
       throw new Error(`${f.label}에 숫자를 입력해 주세요.`);
     }
     if (f.kind === "select" && !blank(v[f.key]) && !f.options!.some(([o]) => o === v[f.key])) {
@@ -676,6 +685,7 @@ export function evaluate(type: EventType, v: Values, ctx: Context): Evaluation {
   }
   for (const f of type.fields) {
     if (f.kind === "money" && !f.signed && num(v, f.key) < 0) throw new Error(`${f.label}은(는) 0 이상이어야 합니다.`);
+    if (f.kind === "number" && !blank(v[f.key]) && num(v, f.key) <= 0) throw new Error(`${f.label}은(는) 0보다 커야 합니다.`);
     if (f.key === "amount" && num(v, "amount") === 0) throw new Error(f.signed ? "금액은 0이 아니어야 합니다." : "금액은 0보다 커야 합니다.");
   }
   if (num(v, "withholding") > Math.abs(num(v, "amount"))) {
