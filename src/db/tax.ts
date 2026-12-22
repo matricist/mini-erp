@@ -1,7 +1,7 @@
 /** Taxes of a sole proprietor: what the records hold, the returns made from them, and the entry that closes a period. */
 import type { Values } from "../lib/events/types.ts";
 import { type Adjustment, entertainmentLimit, type IncomeAnswers, incomeReturn } from "../lib/tax/income.ts";
-import { floor10, INDUSTRIES, type Profile } from "../lib/tax/profile.ts";
+import { floor10, INDUSTRIES, type Profile, REGIMES } from "../lib/tax/profile.ts";
 import { type Document, type Extras, inPeriod, lastDay, NO_EXTRAS, type Period, periodsOf, type VatReturn, vatOf, vatReturn } from "../lib/tax/vat.ts";
 import { dailyTax, employmentPremium, healthPremium, localTax, occasionalTax, type Payment, pensionPremium, salaryTax, serviceRate, stabilityPremium, withholdingReturn } from "../lib/tax/withholding.ts";
 import type { Database, Queryable } from "./client.ts";
@@ -22,20 +22,24 @@ async function profileOf(db: Queryable, entityId: number, year: number) {
   return p;
 }
 export async function saveProfile(db: Database, entityId: number, year: number, p: Profile): Promise<void> {
-  if (!(p.industry in INDUSTRIES)) throw new Error("업종을 골라 주세요.");
-  if (p.regime === "simplified" && INDUSTRIES[p.industry].valueAdded === null) throw new Error(`${INDUSTRIES[p.industry].name}은 간이과세자가 될 수 없습니다.`);
   await db.transaction(async (tx) => {
     const before = await findProfile(tx, entityId, year);
     if (before && before.regime !== p.regime && (await tx.query("select 1 from business_events where entity_id = $1 and fiscal_year = $2 and type in ('vat_sale', 'vat_purchase') and status <> 'void' limit 1", [entityId, year])).length) {
       throw new Error("이미 매출이나 매입이 있어 과세 유형을 바꿀 수 없습니다. 유형에 따라 전표가 달라집니다.");
     }
     if (before && (await filedPeriods(tx, entityId, year)).length) throw new Error("신고를 확정한 기간이 있습니다. 확정을 취소한 뒤 바꿔 주세요.");
-    await tx.query(
-      `insert into tax_profiles (entity_id, fiscal_year, regime, industry, consumer, prior_sales, efile, licensed, half_yearly_withholding) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-       on conflict (entity_id, fiscal_year) do update set regime = excluded.regime, industry = excluded.industry, consumer = excluded.consumer, prior_sales = excluded.prior_sales,
-         efile = excluded.efile, licensed = excluded.licensed, half_yearly_withholding = excluded.half_yearly_withholding`,
-      [entityId, year, p.regime, p.industry, p.consumer, p.priorSales, p.efile, p.licensed, p.halfYearly]);
+    await writeProfile(tx, entityId, year, p);
   });
+}
+export async function writeProfile(tx: Queryable, entityId: number, year: number, p: Profile): Promise<void> {
+  if (!(p.industry in INDUSTRIES)) throw new Error("업종을 골라 주세요.");
+  if (!(p.regime in REGIMES)) throw new Error("과세 유형을 골라 주세요.");
+  if (p.regime === "simplified" && INDUSTRIES[p.industry].valueAdded === null) throw new Error(`${INDUSTRIES[p.industry].name}은 간이과세자가 될 수 없습니다.`);
+  await tx.query(
+    `insert into tax_profiles (entity_id, fiscal_year, regime, industry, consumer, prior_sales, efile, licensed, half_yearly_withholding) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+     on conflict (entity_id, fiscal_year) do update set regime = excluded.regime, industry = excluded.industry, consumer = excluded.consumer, prior_sales = excluded.prior_sales,
+       efile = excluded.efile, licensed = excluded.licensed, half_yearly_withholding = excluded.half_yearly_withholding`,
+    [entityId, year, p.regime, p.industry, p.consumer, p.priorSales, p.efile, p.licensed, p.halfYearly]);
 }
 
 export interface Counterparty { id: number; name: string; businessNo: string | null }

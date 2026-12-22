@@ -180,11 +180,11 @@ export function recordEvent(db: Database, e: NewEvent): Promise<{ id: number; st
   return db.transaction(async (tx) => {
     const type = eventType(e.type);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(e.date)) throw new Error("거래일을 입력해 주세요.");
+    const only = MODULES[type.module].only, [entity] = await tx.query<{ form: LegalForm }>("select legal_form as form from entities where id = $1", [e.entityId]);
+    if (only && entity && only !== entity.form) throw new Error(only === "individual" ? "개인사업자만 쓰는 모듈입니다." : "법인만 쓰는 모듈입니다.");
     if (!type.offLedger && (await tx.query("select 1 from entity_modules where entity_id = $1 and module = $2 and not enabled", [e.entityId, type.module])).length) {
       throw new Error("이 회사에서 꺼 둔 모듈입니다. 모듈 관리에서 켜 주세요.");
     }
-    const only = MODULES[type.module].only, [entity] = await tx.query<{ form: LegalForm }>("select legal_form as form from entities where id = $1", [e.entityId]);
-    if (only && entity && only !== entity.form) throw new Error(only === "individual" ? "개인사업자만 쓰는 모듈입니다." : "법인만 쓰는 모듈입니다.");
     const values = Object.fromEntries(type.fields.filter((f) => f.need !== "derived").map((f) => [f.key, e.values[f.key] ?? null]).filter(([, v]) => v !== null && v !== ""));
     const [{ id }] = await tx.query<{ id: number }>(
       `insert into business_events (type, entity_id, fiscal_year, event_date, description, payload, status)

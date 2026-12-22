@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { eventType } from "../lib/events/rules.ts";
-import { MODULE_KEYS, MODULES } from "../lib/events/types.ts";
+import { INDIVIDUAL_STARTER, MODULES, modulesFor } from "../lib/events/types.ts";
 import { startCompany, startSample } from "./actions.ts";
 import { alone, companyPath, currentYear, entries, events, modulesOf, pending, started, yearData } from "./data.ts";
 import { ActionForm } from "./forms.tsx";
+import { startSole, startSoleSample } from "./tax-actions.ts";
+import { IndustryField, RegimeField } from "./tax-fields.tsx";
 
 /** The first screen: straight into the modules of a company, its closing, or the group. */
 export default async function Home({ searchParams }: { searchParams: Promise<{ company?: string }> }) {
@@ -61,14 +63,28 @@ function Start() {
       <h1>어떻게 시작할까요?</h1>
       <div className="two" style={{ marginTop: 20 }}>
         <section className="card">
-          <h2 style={{ marginTop: 0 }}>회사 하나로 시작</h2>
+          <h2 style={{ marginTop: 0 }}>개인사업자로 시작</h2>
+          <p className="soft">매출과 매입, 급여를 입력하면 전표와 재무제표, 부가가치세·원천세·종합소득세 신고 금액까지 나옵니다.</p>
+          <ActionForm action={startSole} submit="시작하기">
+            <label className="field full">상호<input name="name" required /></label>
+            <label className="field">연도<input name="year" required inputMode="numeric" defaultValue={new Date().getFullYear()} /></label>
+            <RegimeField /><IndustryField />
+            <label className="field">작년 매출 (올해 개업했으면 비움)<input name="priorSales" inputMode="decimal" /></label>
+            <label className="full checks"><input type="checkbox" name="consumer" />주로 소비자에게 판매 (카드매출 세액공제)</label>
+            <div className="full"><div className="soft small">쓸 모듈 (나중에 바꿀 수 있습니다)</div><div className="checks" style={{ marginTop: 6 }}>{modulesFor("individual").map((k) => (
+              <label key={k}><input type="checkbox" name="module" value={k} defaultChecked={INDIVIDUAL_STARTER.has(k)} />{MODULES[k].name}</label>
+            ))}</div></div>
+          </ActionForm>
+        </section>
+        <section className="card">
+          <h2 style={{ marginTop: 0 }}>법인 하나로 시작</h2>
           <p className="soft">거래를 입력해 전표, 시산표, 별도재무제표까지 만듭니다. 회사가 늘면 그때 그룹으로 넓힐 수 있습니다.</p>
           <ActionForm action={startCompany} submit="시작하기">
             <label className="field full">회사명<input name="name" required /></label>
             <label className="field">회계연도 (1월~12월)<input name="year" required inputMode="numeric" defaultValue={new Date().getFullYear()} /></label>
             <label className="field">통화<input name="currency" required maxLength={3} defaultValue="KRW" /></label>
             <label className="field">소재지국<input name="jurisdiction" required maxLength={2} defaultValue="KR" /></label>
-            <div className="full"><div className="soft small">쓸 모듈 (나중에 바꿀 수 있습니다)</div><div className="checks" style={{ marginTop: 6 }}>{MODULE_KEYS.map((k) => (
+            <div className="full"><div className="soft small">쓸 모듈 (나중에 바꿀 수 있습니다)</div><div className="checks" style={{ marginTop: 6 }}>{modulesFor("corporation").map((k) => (
               <label key={k}><input type="checkbox" name="module" value={k} defaultChecked={MODULES[k].starter} />{MODULES[k].name}</label>
             ))}</div></div>
           </ActionForm>
@@ -76,7 +92,12 @@ function Start() {
         <section className="card">
           <h2 style={{ marginTop: 0 }}>샘플 그룹 둘러보기</h2>
           <p className="soft">일곱 회사의 한 해 거래로 연결재무제표와 필라2(글로벌최저한세) 계산까지 봅니다. 회사와 금액은 모두 가정한 값입니다.</p>
-          <ActionForm action={startSample} submit="샘플 불러오기" plain className="" />
+          <ActionForm action={startSample} submit="샘플 그룹 불러오기" plain className="" />
+        </section>
+        <section className="card">
+          <h2 style={{ marginTop: 0 }}>샘플 분식집 둘러보기</h2>
+          <p className="soft">개인사업자 한 곳의 한 해 거래로 부가가치세, 원천세, 종합소득세 신고 금액까지 봅니다. 상호와 금액은 모두 가정한 값입니다.</p>
+          <ActionForm action={startSoleSample} submit="샘플 분식집 불러오기" plain className="" />
         </section>
       </div>
     </main>
