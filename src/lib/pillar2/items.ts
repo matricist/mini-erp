@@ -84,11 +84,3 @@ export const ADJUSTMENTS: AdjustmentItem[] = (Object.keys(rows) as ItemCode[]).m
 }));
 export const isItem = (code: string): code is ItemCode => Object.hasOwn(rows, code);
 export const itemName = (code: ItemCode) => rows[code][1];
-
-/** Elections of the filing entity, made for a jurisdiction, that switch adjustments on. */
-export const ELECTIONS = {
-  "3.2.2": "주식기준보상을 비용 대신 세무상 손금으로 계산",
-  "3.2.5": "공정가치·손상 손익을 실현될 때 인식",
-  "3.2.8": "같은 나라 연결납세그룹의 그룹내 거래 제거",
-} as const;
-export type Election = keyof typeof ELECTIONS;

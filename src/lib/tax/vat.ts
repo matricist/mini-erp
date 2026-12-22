@@ -8,7 +8,6 @@ import { INDUSTRIES, type Industry, type Profile, won } from "./profile.ts";
 export type Period = 0 | 1 | 2;
 export const PERIODS: Record<Period, string> = { 0: "1월~12월", 1: "1기 (1월~6월)", 2: "2기 (7월~12월)" };
 export const periodsOf = (p: Profile): Period[] => (p.regime === "general" ? [1, 2] : p.regime === "simplified" ? [0] : []);
-export const periodOf = (p: Profile, date: string): Period => (p.regime === "simplified" ? 0 : Number(date.slice(5, 7)) <= 6 ? 1 : 2);
 export const inPeriod = (period: Period, date: string) => period === 0 || (Number(date.slice(5, 7)) <= 6) === (period === 1);
 export const lastDay = (year: number, period: Period) => (period === 1 ? `${year}-06-30` : `${year}-12-31`);
 /** 과세기간이 끝난 뒤 25일 이내. 휴일이면 다음 영업일로 늦춰진다. */
@@ -120,7 +119,8 @@ function general(x: Input): VatReturn {
   const lost = Math.min(x.extras.badDebt, output);
   const extraIn = cardGoods.tax + cardAssets.tax + deemed, listed = goods.tax + assets.tax + extraIn, out = denied.tax + commonDenied;
   const net = output - lost - (listed - out);
-  const efile = x.profile.efile ? vatEfileCredit(x.year) : 0;
+  // 매출과 매입이 없으면 전자신고세액공제도 없다.
+  const efile = x.profile.efile && x.documents.length ? vatEfileCredit(x.year) : 0;
   const slips = cardCredit(x, card.base + card.tax, Math.max(0, net - efile - x.extras.otherCredit));
   const credits = efile + x.extras.otherCredit + slips;
   if (x.profile.consumer && x.profile.priorSales > 1e9) notes.push("직전 연도 공급가액이 10억원을 넘어 신용카드 발행공제를 받을 수 없습니다.");

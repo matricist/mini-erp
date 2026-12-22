@@ -139,7 +139,7 @@ async function applyRule(tx: Queryable, event: EventRow): Promise<EventStatus> {
   if (event.payload.partner && Number(event.payload.partner) === event.entity_id) throw new Error("거래처가 자기 회사입니다.");
   evaluate(type, event.payload, await context(tx)); // refuses bad input before anything is worked out from it
   await applyShares(tx, event);
-  if (["vat", "withholding", "income"].includes(type.module)) {
+  if (MODULES[type.module].only === "individual") {
     await refuseIfFiled(tx, event);
     await deriveTax(tx, event);
     await tx.query("update business_events set payload = $2::text::jsonb where id = $1", [event.id, JSON.stringify(event.payload)]);

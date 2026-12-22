@@ -1,9 +1,8 @@
 /** Taxes of a sole proprietor: what the records hold, the returns made from them, and the entry that closes a period. */
-import { eventType } from "../lib/events/rules.ts";
 import type { Values } from "../lib/events/types.ts";
 import { type Adjustment, entertainmentLimit, type IncomeAnswers, incomeReturn } from "../lib/tax/income.ts";
 import { floor10, INDUSTRIES, type Profile } from "../lib/tax/profile.ts";
-import { type Document, type Extras, inPeriod, lastDay, NO_EXTRAS, type Period, periodOf, periodsOf, type VatReturn, vatOf, vatReturn } from "../lib/tax/vat.ts";
+import { type Document, type Extras, inPeriod, lastDay, NO_EXTRAS, type Period, periodsOf, type VatReturn, vatOf, vatReturn } from "../lib/tax/vat.ts";
 import { dailyTax, employmentPremium, healthPremium, localTax, occasionalTax, type Payment, pensionPremium, salaryTax, serviceRate, stabilityPremium, withholdingReturn } from "../lib/tax/withholding.ts";
 import type { Database, Queryable } from "./client.ts";
 
@@ -258,6 +257,3 @@ export async function incomeYear(db: Queryable, entityId: number, year: number) 
     todo: { open: open.n, vat: (vat?.periods ?? []).filter((p) => !p.filed).map((p) => p.period), inventory: !counted && book[0].amount > 0 },
   };
 }
-
-export const isTaxEvent = (type: string) => ["vat", "withholding", "income"].includes(eventType(type).module);
-export { periodOf };

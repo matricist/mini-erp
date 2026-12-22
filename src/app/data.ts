@@ -2,7 +2,7 @@ import "server-only";
 import { notFound, redirect } from "next/navigation";
 import { cache } from "react";
 import { eventType } from "../lib/events/rules.ts";
-import { MODULE_KEYS, type ModuleKey } from "../lib/events/types.ts";
+import { modulesFor, type ModuleKey } from "../lib/events/types.ts";
 import type { ItemCode } from "../lib/pillar2/items.ts";
 import { database } from "../db/client.ts";
 import { consolidation, loadYear, pillar2 } from "../db/queries.ts";
@@ -41,7 +41,7 @@ export async function company(params: Promise<{ code: string }>) {
 /** The modules a company has turned on. */
 export const modulesOf = cache(async (entityId: number): Promise<ModuleKey[]> => {
   const off = new Set((await (await database()).query<{ module: string }>("select module from entity_modules where entity_id = $1 and not enabled", [entityId])).map((r) => r.module));
-  return MODULE_KEYS.filter((k) => !off.has(k));
+  return modulesFor((await yearData()).entities.find((e) => e.id === entityId)!.legalForm).filter((k) => !off.has(k));
 });
 export const companyPath = (e: { code: string }) => `/company/${encodeURIComponent(e.code)}`;
 /** An event belongs to its company, unless it changes only the Pillar Two calculation of the group. */
