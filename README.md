@@ -21,7 +21,7 @@ npm run dev
 
 http://localhost:3000 을 열면 샘플 그룹이 들어 있습니다. 자료는 `.data` 폴더에 저장되고, 이 폴더를 지우면 처음 상태로 돌아갑니다.
 
-샘플의 회사, 금액, 환율, 국가별 제도는 모두 가정한 값입니다.
+샘플의 회사, 금액, 환율은 모두 가정한 값입니다. 국가별 제도는 2025년에 시작하는 회계연도 기준으로 [OECD 중앙기록부](https://www.oecd.org/en/topics/sub-issues/global-minimum-tax/central-record-of-legislation-with-transitional-qualified-status.html)와 [Pillar Two Portal](https://www.pillartwoportal.com/wiki/jurisdictions)에서 확인했습니다. 필리핀은 두 곳에 없어 제도가 없는 것으로 두었습니다.
 
 ### 서버 데이터베이스를 쓸 때
 

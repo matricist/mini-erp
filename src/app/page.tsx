@@ -64,7 +64,7 @@ export default async function Home() {
           ))}</tbody></table></div>
         </section>
       </div>
-      <p className="soft small" style={{ marginTop: 24 }}>샘플 그룹의 회사, 금액, 환율, 국가별 제도는 모두 가정한 값입니다. 신고에 쓰지 마세요.</p>
+      <p className="soft small" style={{ marginTop: 24 }}>샘플 그룹의 회사, 금액, 환율은 모두 가정한 값입니다. 신고에 쓰지 마세요.</p>
     </>
   );
 }

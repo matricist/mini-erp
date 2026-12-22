@@ -45,7 +45,7 @@ export default async function Group({ searchParams }: { searchParams: Promise<{ 
       )}
       {tab === "rules" && (
         <>
-          <p className="note">샘플의 제도 도입 여부는 가정입니다. 실제 계산 전에 각국 시행 현황을 확인해 주세요.</p>
+          <p className="note">샘플의 제도는 2025년에 시작하는 회계연도 기준입니다. OECD 중앙기록부와 Pillar Two Portal로 확인했고, 두 곳에 없는 필리핀은 제도가 없는 것으로 두었습니다. 다른 연도나 나라는 직접 확인해 주세요.</p>
           <div className="scroll"><table><thead><tr><th>국가</th>{RULES.map(([k, l]) => <th key={k}>{l}</th>)}</tr></thead><tbody>{d.rules.map((r) => <tr key={r.jurisdiction}><td className="name">{r.name} ({r.jurisdiction})</td>{RULES.map(([k]) => <td key={k}>{r[k] ? <span className="tag ok">적용</span> : <span className="soft">–</span>}</td>)}</tr>)}</tbody></table></div>
           <h2>국가별 제도 입력</h2>
           <ActionForm action={saveRule} submit="제도 저장">

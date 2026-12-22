@@ -1,4 +1,4 @@
-/** The sample group: seven companies, one year. Every name, amount, exchange rate and tax status is made up. */
+/** The sample group: seven companies, one year. Every name, amount and exchange rate is made up. */
 import type { Values } from "../lib/events/types.ts";
 import { ACCOUNTS } from "./accounts.ts";
 import type { Database } from "./client.ts";
@@ -29,11 +29,13 @@ const HOLDINGS: [string, string, number, number, number, number][] = [
 const RATES: [string, number, number][] = [["USD", 1420, 1440], ["VND", 0.055, 0.0548], ["SGD", 1085, 1115], ["PHP", 24.8, 24.5]];
 // Capital and opening retained earnings in the group currency, at the rates of their own dates
 const HISTORICAL: [string, number, number][] = [["VINA", 100_000, 21_000], ["ASIA", 95_000, 10_500], ["PHIL", 33_000, 7_000], ["USA", 24_000, 6_500]];
-// jurisdiction, name, status
+// jurisdiction, name, rules in force for fiscal years beginning on 2025-01-01. Checked in December 2026 against
+// the OECD Central Record of Legislation (IIR and QDMTT of KR, SG, VN) and the jurisdiction pages of
+// www.pillartwoportal.com (KR, SG, VN, US). The Korean QDMTT starts in 2026. PH is in neither source.
 const RULES: [string, string, string[]][] = [
   ["KR", "대한민국", ["iir", "qiir", "qutpr"]],
-  ["SG", "싱가포르", ["iir", "qiir"]],
-  ["VN", "베트남", ["qdmtt"]],
+  ["SG", "싱가포르", ["iir", "qiir", "qdmtt"]],
+  ["VN", "베트남", ["iir", "qiir", "qdmtt"]],
   ["PH", "필리핀", []],
   ["US", "미국", []],
 ];
