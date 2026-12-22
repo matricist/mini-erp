@@ -1,6 +1,8 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useTransition } from "react";
+import { selectYear } from "./year-actions.ts";
 
 export type NavItem = [href: string, label: string, count?: number];
 
@@ -16,6 +18,21 @@ export function Switcher({ companies, current }: { companies: { code: string; na
       <option value="group">그룹 전체 (연결·필라2)</option>
       <optgroup label="회사">{companies.map((c) => <option key={c.code} value={`:${c.code}`}>{c.name}</option>)}</optgroup>
     </select>
+  );
+}
+
+/** Moves the whole app to another year. A single event or entry belongs to its year, so its page gives way to the list. */
+export function YearSwitcher({ years, current }: { years: number[]; current: number }) {
+  const path = usePathname(), router = useRouter(), [pending, start] = useTransition();
+  return (
+    <select aria-label="연도 선택" value={current} disabled={pending} onChange={(e) => {
+      const year = Number(e.target.value);
+      start(async () => {
+        await selectYear(year);
+        if (/\/\d+$/.test(path)) router.push(path.replace(/\/\d+$/, ""));
+        else router.refresh();
+      });
+    }}>{years.map((y) => <option key={y} value={y}>{y}년</option>)}</select>
   );
 }
 

@@ -172,9 +172,9 @@ export async function addEntity(_: FormState, f: FormData) {
     // With its second company a single company becomes a group, and the first screen needs a name for it.
     await db.query("update settings set group_name = group_name || ' 그룹' where (select count(*) from entities) = 1 and right(group_name, 2) <> '그룹'");
     await db.query(
-      `insert into entities (code, name, jurisdiction, currency, controller_id, employees, equity_method, is_investment, is_excluded)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [code, name, jurisdiction, currency, controller, optional(f, "employees") ?? 0, kind === "equity", kind === "investment", kind === "excluded"]);
+      `insert into entities (code, name, jurisdiction, currency, controller_id, employees, equity_method, is_investment, is_excluded, first_year)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [code, name, jurisdiction, currency, controller, optional(f, "employees") ?? 0, kind === "equity", kind === "investment", kind === "excluded", await currentYear()]);
     return `${name}을(를) 추가했습니다. 지분도 등록해 주세요.`;
   });
 }
@@ -183,15 +183,15 @@ export async function saveHolding(_: FormState, f: FormData) {
     const ratio = number(f, "ratio", "지분율") / 100;
     if (ratio <= 0 || ratio > 1) throw new Error("지분율은 0보다 크고 100 이하여야 합니다.");
     const db = await database();
-    const investee = number(f, "investee", "피투자회사"), holder = number(f, "holder", "투자회사");
+    const investee = number(f, "investee", "피투자회사"), holder = number(f, "holder", "투자회사"), year = await currentYear();
     const [{ others }] = await db.query<{ others: number }>(
-      "select coalesce(sum(ratio), 0)::float8 as others from holdings where investee_id = $1 and holder_id <> $2", [investee, holder]);
+      "select coalesce(sum(ratio), 0)::float8 as others from holdings where investee_id = $1 and holder_id <> $2 and fiscal_year = $3", [investee, holder, year]);
     if (others + ratio > 1 + 1e-9) throw new Error(`다른 회사가 이미 ${(others * 100).toFixed(2)}%를 보유하고 있어 합계가 100%를 넘습니다.`);
     await db.query(
-      `insert into holdings (holder_id, investee_id, ratio, net_assets_acquired, investee_rate, holder_rate) values ($1, $2, $3, $4, $5, $6)
-       on conflict (holder_id, investee_id) do update set ratio = excluded.ratio, net_assets_acquired = excluded.net_assets_acquired,
+      `insert into holdings (holder_id, investee_id, ratio, net_assets_acquired, investee_rate, holder_rate, fiscal_year) values ($1, $2, $3, $4, $5, $6, $7)
+       on conflict (fiscal_year, holder_id, investee_id) do update set ratio = excluded.ratio, net_assets_acquired = excluded.net_assets_acquired,
          investee_rate = excluded.investee_rate, holder_rate = excluded.holder_rate`,
-      [holder, investee, ratio, number(f, "assets", "취득일 순자산"), optional(f, "investeeRate") ?? 1, optional(f, "holderRate") ?? 1]);
+      [holder, investee, ratio, number(f, "assets", "취득일 순자산"), optional(f, "investeeRate") ?? 1, optional(f, "holderRate") ?? 1, year]);
   });
 }
 export async function saveRate(_: FormState, f: FormData) {

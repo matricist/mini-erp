@@ -55,10 +55,10 @@ export function erase(db: Database, id: number, year: number): Promise<void> {
   });
 }
 
-export async function saveYearInputs(db: Queryable, year: number, v: { eurRate: number | null; upeTaxRate: number | null }) {
+export async function saveYearInputs(db: Queryable, year: number, v: { eurRate: number | null; upeTaxRate: number | null; inScope?: boolean }) {
   await db.query(
-    `insert into p2_year_inputs (fiscal_year, eur_rate, upe_tax_rate) values ($1, $2, $3)
-     on conflict (fiscal_year) do update set eur_rate = excluded.eur_rate, upe_tax_rate = excluded.upe_tax_rate`, [year, v.eurRate, v.upeTaxRate]);
+    `insert into p2_year_inputs (fiscal_year, eur_rate, upe_tax_rate, in_scope) values ($1, $2, $3, $4)
+     on conflict (fiscal_year) do update set eur_rate = excluded.eur_rate, upe_tax_rate = excluded.upe_tax_rate, in_scope = excluded.in_scope`, [year, v.eurRate, v.upeTaxRate, v.inScope ?? true]);
 }
 export async function saveJurisdictionInputs(db: Queryable, year: number, v: JurisdictionInputs) {
   if ((v.revenue1 === null) !== (v.income1 === null) || (v.revenue2 === null) !== (v.income2 === null)) throw new Error("이전 연도는 매출과 소득을 함께 입력해 주세요.");
