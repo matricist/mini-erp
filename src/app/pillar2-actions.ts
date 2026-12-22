@@ -34,5 +34,6 @@ export async function saveJurisdictionInputs(_: FormState, f: FormData) {
     jurisdiction: text(f, "jurisdiction"), onceOut: f.get("onceOut") === "on",
     cbcrRevenue: amount(f, "cbcrRevenue", "매출"), cbcrProfit: amount(f, "cbcrProfit", "세전이익"), cbcrTax: amount(f, "cbcrTax", "법인세비용"),
     revenue1: amount(f, "revenue1", "매출"), income1: amount(f, "income1", "소득"), revenue2: amount(f, "revenue2", "매출"), income2: amount(f, "income2", "소득"),
+    fanil1: amount(f, "fanil1", "회계상 순이익"), fanil2: amount(f, "fanil2", "회계상 순이익"),
   }));
 }

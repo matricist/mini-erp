@@ -63,9 +63,10 @@ export async function saveYearInputs(db: Queryable, year: number, v: { eurRate: 
 export async function saveJurisdictionInputs(db: Queryable, year: number, v: JurisdictionInputs) {
   if ((v.revenue1 === null) !== (v.income1 === null) || (v.revenue2 === null) !== (v.income2 === null)) throw new Error("이전 연도는 매출과 소득을 함께 입력해 주세요.");
   await db.query(
-    `insert into p2_jurisdiction_inputs (fiscal_year, jurisdiction, once_out, cbcr_revenue, cbcr_profit, cbcr_tax, revenue_1, income_1, revenue_2, income_2)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    `insert into p2_jurisdiction_inputs (fiscal_year, jurisdiction, once_out, cbcr_revenue, cbcr_profit, cbcr_tax, revenue_1, income_1, revenue_2, income_2, fanil_1, fanil_2)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
      on conflict (fiscal_year, jurisdiction) do update set once_out = excluded.once_out, cbcr_revenue = excluded.cbcr_revenue, cbcr_profit = excluded.cbcr_profit,
-       cbcr_tax = excluded.cbcr_tax, revenue_1 = excluded.revenue_1, income_1 = excluded.income_1, revenue_2 = excluded.revenue_2, income_2 = excluded.income_2`,
-    [year, v.jurisdiction, v.onceOut, v.cbcrRevenue, v.cbcrProfit, v.cbcrTax, v.revenue1, v.income1, v.revenue2, v.income2]);
+       cbcr_tax = excluded.cbcr_tax, revenue_1 = excluded.revenue_1, income_1 = excluded.income_1, revenue_2 = excluded.revenue_2, income_2 = excluded.income_2,
+       fanil_1 = excluded.fanil_1, fanil_2 = excluded.fanil_2`,
+    [year, v.jurisdiction, v.onceOut, v.cbcrRevenue, v.cbcrProfit, v.cbcrTax, v.revenue1, v.income1, v.revenue2, v.income2, v.fanil1 ?? null, v.fanil2 ?? null]);
 }

@@ -125,8 +125,8 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
               <ActionForm action={saveJurisdictionInputs} submit={`${country(j)} 저장`}>
                 <input type="hidden" name="jurisdiction" value={j} />
                 {field("cbcrRevenue", "국가별보고서 매출", x?.cbcrRevenue)}{field("cbcrProfit", "국가별보고서 세전이익", x?.cbcrProfit)}{field("cbcrTax", "간이 대상조세", x?.cbcrTax)}
-                {field("revenue1", `${year - 1}년 글로벌최저한세 매출`, x?.revenue1)}{field("income1", `${year - 1}년 글로벌최저한세소득`, x?.income1)}
-                {field("revenue2", `${year - 2}년 글로벌최저한세 매출`, x?.revenue2)}{field("income2", `${year - 2}년 글로벌최저한세소득`, x?.income2)}
+                {field("revenue1", `${year - 1}년 글로벌최저한세 매출`, x?.revenue1)}{field("income1", `${year - 1}년 글로벌최저한세소득`, x?.income1)}{field("fanil1", `${year - 1}년 회계상 순이익 (신고서용)`, x?.fanil1)}
+                {field("revenue2", `${year - 2}년 글로벌최저한세 매출`, x?.revenue2)}{field("income2", `${year - 2}년 글로벌최저한세소득`, x?.income2)}{field("fanil2", `${year - 2}년 회계상 순이익 (신고서용)`, x?.fanil2)}
                 <div className="full checks"><label><input type="checkbox" name="onceOut" defaultChecked={x?.onceOut} />전환기 세이프하버를 적용하지 않은 해가 이미 있음</label></div>
               </ActionForm>
             </details>

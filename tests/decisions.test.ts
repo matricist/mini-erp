@@ -36,7 +36,7 @@ describe("safe harbour tests", () => {
   const inputs: JurisdictionInputs = { jurisdiction: "KR", onceOut: false, cbcrRevenue: null, cbcrProfit: null, cbcrTax: null, revenue1: null, income1: null, revenue2: null, income2: null };
   const run = (f: Partial<Figures>, o: { year?: number; eurRate?: number | null; inputs?: Partial<JurisdictionInputs>; elected?: string[] } = {}) => safeHarbours(structure, {
     year: o.year ?? YEAR, eurRate: o.eurRate === undefined ? 1 : o.eurRate, inputs: o.inputs ? [{ ...inputs, ...o.inputs }] : [],
-    figures: [{ revenue: 100e6, profit: 10e6, tax: 0, sbie: 0, globeRevenue: 100e6, globeIncome: 10e6, ...f }], elected: (k) => (o.elected ?? ["tcsh"]).includes(k),
+    figures: [{ revenue: 100e6, profit: 10e6, tax: 0, sbie: 0, globeRevenue: 100e6, globeIncome: 10e6, fanil: 10e6, ...f }], elected: (k) => (o.elected ?? ["tcsh"]).includes(k),
   })[0];
 
   it.each([

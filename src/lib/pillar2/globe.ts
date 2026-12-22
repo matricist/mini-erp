@@ -35,21 +35,38 @@ export interface GlobeResult {
   allocated: number;
   covered: number;
   deferredExpense: number;
+  /** The effect of recasting at the Minimum Rate, and its parts: deferred tax recorded above that rate, and losses recorded below it. */
   recast: number;
+  recastHigher: number;
+  recastLower: number;
   deferred: number;
   payroll: number;
   tangible: number;
   sbie: number;
   /** The net amount of each adjustment. */
   items: Record<ItemCode, number>;
+  /** Its additions and its reductions, which the return shows apart. */
+  additions: Partial<Record<ItemCode, number>>;
+  reductions: Partial<Record<ItemCode, number>>;
+  /** What `allocated` consists of, by the company at the other end. */
+  allocations: Map<number, number>;
   /** Amounts whose Pillar Two treatment has not been decided, and the treatment used meanwhile. */
   open: { name: string; amount: number; assumed: string }[];
 }
 
 const blank = (): GlobeResult => ({
-  fanil: 0, income: 0, currentTax: 0, allocated: 0, covered: 0, deferredExpense: 0, recast: 0, deferred: 0, payroll: 0, tangible: 0, sbie: 0,
-  items: Object.fromEntries(ADJUSTMENTS.map((a) => [a.code, 0])) as Record<ItemCode, number>, open: [],
+  fanil: 0, income: 0, currentTax: 0, allocated: 0, covered: 0, deferredExpense: 0, recast: 0, recastHigher: 0, recastLower: 0, deferred: 0, payroll: 0, tangible: 0, sbie: 0,
+  items: Object.fromEntries(ADJUSTMENTS.map((a) => [a.code, 0])) as Record<ItemCode, number>, additions: {}, reductions: {}, allocations: new Map(), open: [],
 });
+function add(g: GlobeResult, item: ItemCode, amount: number) {
+  g.items[item] += amount;
+  const side = amount > 0 ? g.additions : g.reductions;
+  side[item] = (side[item] ?? 0) + amount;
+}
+function allocate(g: GlobeResult, other: number, amount: number) {
+  g.allocated += amount;
+  g.allocations.set(other, (g.allocations.get(other) ?? 0) + amount);
+}
 
 export function globe(entityIds: number[], accounts: Account[], lines: LedgerLine[], adjustments: AdjustmentLine[], year: number): Map<number, GlobeResult> {
   const role = new Map(accounts.map((a) => [a.code, a]));
@@ -57,32 +74,31 @@ export function globe(entityIds: number[], accounts: Account[], lines: LedgerLin
   for (const l of lines) {
     const g = out.get(l.entityId), a = role.get(l.account);
     if (!g || !a) continue;
-    const t = g.items;
     if (a.category === "revenue" || a.category === "expense") g.fanil -= l.amount;
     switch (a.role) {
       case "current_tax":
-        t.GIR2001 += l.amount;
+        add(g, "GIR2001", l.amount);
         g.currentTax += l.amount;
         if (l.p2Tag === "tax_to_payer" && l.partnerId !== null && out.has(l.partnerId)) {
-          g.allocated -= l.amount;
-          out.get(l.partnerId)!.allocated += l.amount;
-        } else if (l.p2Tag === "not_covered_tax") t.GIR2405 -= l.amount;
+          allocate(g, l.partnerId, -l.amount);
+          allocate(out.get(l.partnerId)!, l.entityId, l.amount);
+        } else if (l.p2Tag === "not_covered_tax") add(g, "GIR2405", -l.amount);
         break;
       case "deferred_tax":
-        t.GIR2001 += l.amount;
+        add(g, "GIR2001", l.amount);
         g.deferredExpense += l.amount;
-        g.recast += (l.p2Amount ?? l.amount) - l.amount;
+        if (l.p2Amount !== null) g[Math.abs(l.p2Amount) > Math.abs(l.amount) ? "recastLower" : "recastHigher"] += l.p2Amount - l.amount;
         if (!l.p2Tag) g.open.push({ name: a.name, amount: l.amount, assumed: "적용세율을 몰라 전액을 대상조세로 계산" });
         break;
       case "p2_tax":
-        t.GIR2001 += l.amount;
+        add(g, "GIR2001", l.amount);
         break;
       case "dividend_income":
-        if (l.p2Tag === "excluded_dividend" || (!l.p2Tag && l.partnerId !== null)) t.GIR2002 += l.amount;
+        if (l.p2Tag === "excluded_dividend" || (!l.p2Tag && l.partnerId !== null)) add(g, "GIR2002", l.amount);
         else if (!l.p2Tag) g.open.push({ name: a.name, amount: -l.amount, assumed: "종목과 보유 내역이 없어 소득에 포함" });
         break;
       case "equity_income":
-        t.GIR2003 += l.amount;
+        add(g, "GIR2003", l.amount);
         break;
       case "payroll":
         if (l.p2Tag === "eligible_payroll") g.payroll += l.amount;
@@ -93,17 +109,18 @@ export function globe(entityIds: number[], accounts: Account[], lines: LedgerLin
         if (l.p2Tag !== "not_eligible_tangible") g.tangible += l.opening ? l.amount : l.amount / 2;
         break;
     }
-    if (l.p2Tag === "disallowed") t.GIR2007 += l.amount;
+    if (l.p2Tag === "disallowed") add(g, "GIR2007", l.amount);
   }
   for (const x of adjustments) {
     const g = out.get(x.entityId);
     if (!g) continue;
-    g.items[x.item] += x.amount;
+    add(g, x.item, x.amount);
     if (x.assumed) g.open.push({ name: itemName(x.item), amount: x.amount, assumed: x.assumed });
   }
   const [payrollRate, tangibleRate] = sbieRates(year);
   for (const g of out.values()) {
     const sum = (group: string) => ADJUSTMENTS.reduce((s, a) => (a.group === group ? s + g.items[a.code] : s), 0);
+    g.recast = g.recastHigher + g.recastLower;
     g.deferred = g.deferredExpense + sum("deferred") + g.recast;
     g.items.GIR2416 = g.deferred;
     g.income = g.fanil + sum("income");
