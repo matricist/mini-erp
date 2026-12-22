@@ -23,12 +23,16 @@ export interface JurisdictionInputs {
   cbcrRevenue: number | null; cbcrProfit: number | null; cbcrTax: number | null;
   revenue1: number | null; income1: number | null; revenue2: number | null; income2: number | null;
 }
+/** What earlier years leave to the tests of a unit, by its key. */
+export interface UnitCarry { onceOut: boolean; /** GloBE Revenue and Income of the year before, and of the one before that. */ prior: (Amounts | null)[] }
+export interface Amounts { revenue: number; income: number }
 export interface TestInput {
   year: number;
   figures: Figures[];
   inputs: JurisdictionInputs[];
   /** Group currency for one euro; without it the euro thresholds cannot be tested. */
   eurRate: number | null;
+  carry?: Record<string, UnitCarry>;
   elected: (key: "tcsh" | "5.5.1" | "7.3.1", jurisdiction: string) => boolean;
 }
 
@@ -38,6 +42,10 @@ export interface UnitTest {
   members: number[];
   /** A JV Group is tested apart from the jurisdiction it is in. */
   jv: number | null;
+  /** An earlier year went by without the Transitional CbCR Safe Harbour. */
+  onceOut: boolean;
+  now: Amounts;
+  prior: (Amounts | null)[];
   tcsh: {
     revenue: number; profit: number; tax: number; sbie: number; etr: number | null; rate: number | null;
     /** null: cannot be tested yet. */
@@ -68,22 +76,27 @@ export function safeHarbours(s: Structure, t: TestInput): UnitTest[] {
   return [...units.values()].map(({ figures: f, ...u }) => {
     // What is typed in for a jurisdiction is about the main group, not about a JV Group.
     const input = u.jv === null ? t.inputs.find((x) => x.jurisdiction === u.jurisdiction) : undefined;
+    const carry = t.carry?.[u.key], onceOut = Boolean(input?.onceOut || carry?.onceOut);
     const revenue = input?.cbcrRevenue ?? f.revenue, profit = input?.cbcrProfit ?? f.profit, tax = input?.cbcrTax ?? f.tax;
     const deMinimis = both(below(revenue, DE_MINIMIS_REVENUE), below(profit, DE_MINIMIS_PROFIT));
     const simplifiedEtr = rate !== null && profit > 0 && tax >= rate * profit, routine = profit <= f.sbie;
     const passes = deMinimis === true || simplifiedEtr || routine;
-    const blocked = rate === null ? "2027년까지 시작하는 회계연도에만 쓸 수 있습니다." : input?.onceOut ? "전에 적용하지 않은 해가 있어 다시 쓸 수 없습니다." : t.elected("7.3.1", u.jurisdiction) ? "간주배당세를 선택한 나라에는 쓸 수 없습니다." : null;
+    const blocked = rate === null ? "2027년까지 시작하는 회계연도에만 쓸 수 있습니다." : onceOut ? "전에 적용하지 않은 해가 있어 다시 쓸 수 없습니다." : t.elected("7.3.1", u.jurisdiction) ? "간주배당세를 선택한 나라에는 쓸 수 없습니다." : null;
     const elected = t.elected("tcsh", u.jurisdiction);
     const applied = elected && passes && !blocked;
 
-    const prior = [[input?.revenue1, input?.income1], [input?.revenue2, input?.income2]].filter((x): x is [number, number] => x[0] != null && x[1] != null);
-    const average = (now: number, k: 0 | 1) => (now + prior.reduce((sum, x) => sum + x[k], 0)) / (prior.length + 1);
-    const averageRevenue = average(f.globeRevenue, 0), income = average(f.globeIncome, 1);
+    // What is typed in comes before what the ledger knows of an earlier year.
+    const typed = (revenue?: number | null, income?: number | null): Amounts | null => (revenue != null && income != null ? { revenue, income } : null);
+    const now: Amounts = { revenue: f.globeRevenue, income: f.globeIncome };
+    const prior = [typed(input?.revenue1, input?.income1) ?? carry?.prior[0] ?? null, typed(input?.revenue2, input?.income2) ?? carry?.prior[1] ?? null];
+    const counted = [now, ...prior.filter((x) => x !== null)];
+    const average = (k: keyof Amounts) => counted.reduce((sum, x) => sum + x[k], 0) / counted.length;
+    const averageRevenue = average("revenue"), income = average("income");
     const small = both(below(averageRevenue, DE_MINIMIS_REVENUE), below(income, DE_MINIMIS_PROFIT)), chosen = t.elected("5.5.1", u.jurisdiction);
     return {
-      ...u,
+      ...u, onceOut, now, prior,
       tcsh: { revenue, profit, tax, sbie: f.sbie, etr: profit > 0 ? tax / profit : null, rate, deMinimis, simplifiedEtr, routine, blocked, passes, elected, applied },
-      deMinimis: { revenue: averageRevenue, income, years: prior.length + 1, passes: small, elected: chosen, applied: chosen && small === true && !applied },
+      deMinimis: { revenue: averageRevenue, income, years: counted.length, passes: small, elected: chosen, applied: chosen && small === true && !applied },
     };
   });
 }

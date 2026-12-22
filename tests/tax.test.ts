@@ -1,3 +1,4 @@
+import { closeYear, openNextYear } from "../src/db/years.ts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Database, migrate, openPglite } from "../src/db/client.ts";
 import * as ledger from "../src/db/ledger.ts";
@@ -110,6 +111,7 @@ describe("withholding", () => {
   it("works out the premiums of the month", () => {
     expect([pensionPremium(3 * M, "2026-05-25"), pensionPremium(9 * M, "2026-06-25"), pensionPremium(9 * M, "2026-07-25")]).toEqual([142_500, 302_570, 313_020]);
     expect(healthPremium(3 * M, "2026-05-25")).toBe(107_850 + 14_170);
+    expect(healthPremium(3 * M, "2027-01-25")).toBe(107_850 + 14_990);
   });
   it("adds up the return and counts each person once", () => {
     const p = { month: 5, local: 0, occasional: false };
@@ -233,6 +235,28 @@ describe("a sole proprietor's books", () => {
     expect((await sale()).status).toBe("posted");
     const d = await loadYear(other, 2026);
     expect(d.lines.map((l) => l.amount).sort()).toEqual([-1000, 1000]); // gross receipts, no output tax
+    await other.close();
+  });
+  it("hands the balances, the tax profile and the year's sales to the next year", async () => {
+    const other = await openPglite();
+    await migrate(other);
+    await seedSole(other);
+    for (const e of await other.query<{ id: number }>("select id from business_events where status = 'needs_judgement'")) await ledger.voidEvent(other, e.id);
+    await openNextYear(other);
+    await expect(closeYear(other, 2026)).rejects.toThrow("2기 부가가치세");
+    const [{ id: own }] = await other.query<{ id: number }>("select id from entities");
+    await ledger.fileVatReturn(other, own, 2026, 2, NO_EXTRAS);
+    const due = (await vatYear(other, own, 2026))!.periods[1].result.due, before = (await incomeYear(other, own, 2026))!.result;
+    await closeYear(other, 2026);
+    const next = (await vatYear(other, own, 2027))!, d = await loadYear(other, 2027), of = (role: string) => { const code = d.accounts.find((a) => a.role === role)!.code; return d.lines.filter((l) => l.account === code).reduce((s, l) => s + l.amount, 0); };
+    expect(next.profile.priorSales).toBeCloseTo((await other.query<{ s: number }>("select -sum(l.amount)::float8 as s from journal_lines l join journal_entries j on j.id = l.entry_id join accounts a on a.code = l.account_code where a.role = 'sales' and j.status = 'posted'"))[0].s);
+    expect(next.periods.every((p) => !p.filed && !p.result.due)).toBe(true);
+    expect(of("vat_payable")).toBeLessThanOrEqual(-due);
+    // Paying in January last year's tax; the old return stays as it was.
+    const paid = await ledger.recordEvent(other, { type: "vat_payment", entityId: own, date: "2027-01-25", description: "", values: { kind: "final", amount: due } });
+    expect(paid.status).toBe("posted");
+    expect((await incomeYear(other, own, 2027))!.revenue).toBe(0);
+    expect((await incomeYear(other, own, 2026))!.result).toEqual(before);
     await other.close();
   });
   it("checks business registration numbers", () => {

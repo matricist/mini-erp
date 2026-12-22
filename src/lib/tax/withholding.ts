@@ -47,7 +47,7 @@ const PENSION: [string, [number, number, number]][] = [
   ["2025-01", [390_000, 6_170_000, 0.045]], ["2025-07", [400_000, 6_370_000, 0.045]], ["2026-01", [400_000, 6_370_000, 0.0475]], ["2026-07", [410_000, 6_590_000, 0.0475]], ["2027-01", [410_000, 6_590_000, 0.05]],
 ];
 /** [건강보험 근로자 부담률, 장기요양보험료율 ÷ 건강보험료율]. */
-const HEALTH: [string, [number, number]][] = [["2025-01", [0.03545, 0.9182 / 7.09]], ["2026-01", [0.03595, 0.9448 / 7.19]]];
+const HEALTH: [string, [number, number]][] = [["2025-01", [0.03545, 0.9182 / 7.09]], ["2026-01", [0.03595, 0.9448 / 7.19]], ["2027-01", [0.03595, 0.9994 / 7.19]]];
 export const pensionPremium = (pay: number, date: string) => {
   const [low, high, rate] = dated(PENSION, date);
   return floor10(Math.min(high, Math.max(low, Math.floor(pay / 1000) * 1000)) * rate);

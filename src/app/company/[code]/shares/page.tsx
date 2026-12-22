@@ -29,7 +29,7 @@ export default async function Shares({ params }: { params: Promise<{ code: strin
         <thead><tr><th>날짜</th><th>종목</th><th>내용</th><th className="n">주식 수</th><th className="n">취득원가·공정가치·받은 금액</th><th>거래</th></tr></thead>
         <tbody>{own.map((m) => (
           <tr key={m.id}><td className="name">{m.date}</td><td>{d.securities.find((s) => s.id === m.securityId)!.name}</td><td>{KIND[m.kind]}</td><td className="n">{m.shares ? money(m.kind === "dispose" ? -m.shares : m.shares) : "–"}</td><td className="n">{m.kind === "dispose" ? "–" : money(m.amount)}</td>
-            <td>{m.eventId ? <Link href={`${base}/events/${m.eventId}`}>{names.get(m.eventId)}</Link> : <span className="soft">기초 보유분</span>}</td></tr>
+            <td>{m.eventId && !names.has(m.eventId) ? <span className="soft">{m.date.slice(0, 4)}년 거래</span> : m.eventId ? <Link href={`${base}/events/${m.eventId}`}>{names.get(m.eventId)}</Link> : <span className="soft">기초 보유분</span>}</td></tr>
         ))}</tbody>
       </table></div>}
       <p className="soft small">{year}년의 취득과 처분은 <Link href={`${base}/events?module=investment&type=share_purchase`}>모듈 거래</Link>로 입력합니다.</p>

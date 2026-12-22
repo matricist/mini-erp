@@ -56,7 +56,7 @@ describe("one company without a group", () => {
   });
   it("becomes a group with the entries it has, and the open Pillar Two questions come up then", async () => {
     await db.query("insert into entities (code, name, jurisdiction, currency, controller_id) values ('SUB', '자회사', 'KR', 'KRW', $1)", [company]);
-    await db.query("insert into holdings (holder_id, investee_id, ratio) select $1, id, 1 from entities where code = 'SUB'", [company]);
+    await db.query("insert into holdings (fiscal_year, holder_id, investee_id, ratio) select 2026, $1, id, 1 from entities where code = 'SUB'", [company]);
     const d = await loadYear(db, 2026);
     expect(consolidation(d).totals.profit).toBeCloseTo(400);
     expect(pillar2(d).base.get(company)!.income).toBeCloseTo(400);

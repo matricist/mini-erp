@@ -2,7 +2,7 @@ import Link from "next/link";
 import { effect, type Entity, taxDue } from "../../../db/queries.ts";
 import { definition, ELECTION_KEYS, type ElectionKey, type ElectionRecord, inForce, refusal, revocableFrom, sameTarget, type Target } from "../../../lib/pillar2/elections.ts";
 import type { UnitTest } from "../../../lib/pillar2/safe-harbours.ts";
-import { minimumTax, yearData } from "../../data.ts";
+import { carriedData, minimumTax } from "../../data.ts";
 import { ActionForm } from "../../forms.tsx";
 import { eraseElection, makeElection, revokeElection, saveJurisdictionInputs, saveYearInputs } from "../../pillar2-actions.ts";
 import { Head, mm, percent, Tabs } from "../../ui.tsx";
@@ -18,7 +18,7 @@ const Test = ({ ok }: { ok: boolean | null }) => (ok === null ? <span className=
 export default async function Decisions({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const q = await searchParams;
   const tab = TABS.some(([k]) => k === q.tab) ? q.tab! : "harbours";
-  const [d, p] = [await yearData(), await minimumTax()];
+  const [d, p] = [await carriedData(), await minimumTax()];
   const year = d.fiscalYear.year;
   const country = (code: string) => d.rules.find((r) => r.jurisdiction === code)?.name ?? code;
   const countries = [...new Set(d.entities.map((e) => e.jurisdiction))];
@@ -27,6 +27,8 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
     <>
       <Head title="필라2 의사결정">장부로 정할 수 없고 신고기업이 골라야 하는 것만 모았습니다. 고르면 추가세액이 바로 다시 계산됩니다. 금액 단위는 백만원입니다.</Head>
       <p>{year}년에 그룹이 내는 추가세액은 지금 선택으로 <b>{mm(taxDue(p))}</b>입니다. <Link href="/group/pillar2">계산 보기</Link></p>
+      {!d.yearInputs.inScope && <p className="note">{year}년은 필라2 적용 대상이 아닌 해로 표시해 추가세액을 걷지 않습니다.</p>}
+      {d.unknownYear !== null && <p className="note">{d.unknownYear}년 환율이 없어 그해까지의 필라2 이월을 계산하지 못했습니다.</p>}
       <Tabs current={`/group/decisions?tab=${tab}`} items={TABS.map(([k, l]) => [`/group/decisions?tab=${k}`, l])} />
       {tab === "harbours" ? <Harbours /> : <Elections />}
     </>
@@ -63,7 +65,7 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
       <>
         {d.yearInputs.eurRate === null && <p className="note">유로 환율이 없어 1천만 유로 같은 기준 금액을 비교하지 못합니다. 아래 기준 자료에 넣어 주세요.</p>}
         <h2 style={{ marginTop: 0 }}>전환기 국가별보고서 세이프하버</h2>
-        <p>세 시험 중 하나만 통과하면 그 나라의 추가세액이 0이 되고 정식 계산을 하지 않아도 됩니다. 한 해라도 적용하지 않으면 다음 해부터 그 나라에는 다시 쓸 수 없습니다.</p>
+        <p>세 시험 중 하나만 통과하면 그 나라의 추가세액이 0이 되고 정식 계산을 하지 않아도 됩니다. 한 해라도 적용하지 않으면 다음 해부터 그 나라에는 다시 쓸 수 없습니다. 이전 연도에 적용했다면 왼쪽에서 그 연도로 바꿔 먼저 골라 주세요.</p>
         <div className="scroll"><table>
           <thead><tr><th>국가</th><th className="n">매출</th><th className="n">세전이익</th><th className="n">법인세비용</th><th className="n">실질기반제외소득</th><th>소액 시험</th><th>간이 실효세율 시험</th><th>통상이익 시험</th><th>결정</th></tr></thead>
           <tbody>{rows.map((u) => (
@@ -111,9 +113,10 @@ export default async function Decisions({ searchParams }: { searchParams: Promis
         <ActionForm action={saveYearInputs} submit="기준 자료 저장">
           <label className="field">1유로당 {d.settings.currency} ({year - 1}년 12월 평균환율)<input name="eur" inputMode="decimal" defaultValue={typed(d.yearInputs.eurRate)} /></label>
           <label className="field">{upe ? country(upe.jurisdiction) : "최종모기업 나라"}의 명목 법인세율 (%)<input name="rate" inputMode="decimal" defaultValue={d.yearInputs.upeTaxRate === null ? undefined : String(Math.round(d.yearInputs.upeTaxRate * 1e6) / 1e4)} /></label>
+          <div className="full checks"><label><input type="checkbox" name="outOfScope" defaultChecked={!d.yearInputs.inScope} />{year}년은 필라2 적용 대상이 아님 (직전 4년 중 2년 이상 연결매출 7억 5천만 유로 미달)</label></div>
         </ActionForm>
         <h2>나라별 자료</h2>
-        <p className="soft">비워 두면 장부 금액을 씁니다. 금액은 {d.settings.currency}로 입력하고, 그 나라에 회사가 없던 해는 비워 둡니다. 공동기업에는 쓰지 않습니다.</p>
+        <p className="soft">비워 두면 장부 금액을 씁니다. 금액은 {d.settings.currency}로 입력하고, 이전 연도는 이 프로그램에서 계산한 해라면 비워 두어도 자동으로 가져옵니다. 공동기업에는 쓰지 않습니다.</p>
         <div className="stack">{countries.map((j) => {
           const x = input(j);
           const field = (name: string, label: string, value: number | null | undefined) => <label className="field">{label}<input name={name} inputMode="decimal" defaultValue={typed(value)} /></label>;

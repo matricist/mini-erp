@@ -42,6 +42,28 @@ export async function writeProfile(tx: Queryable, entityId: number, year: number
     [entityId, year, p.regime, p.industry, p.consumer, p.priorSales, p.efile, p.licensed, p.halfYearly]);
 }
 
+/** Sales on the books, as the prior year of the next one. */
+const salesOf = async (db: Queryable, entityId: number, year: number) => (await db.query<{ amount: number }>(
+  `select coalesce(-sum(l.amount), 0)::float8 as amount from journal_lines l join journal_entries j on j.id = l.entry_id join accounts a on a.code = l.account_code
+   where j.entity_id = $1 and j.fiscal_year = $2 and j.status = 'posted' and a.role = 'sales'`, [entityId, year]))[0].amount;
+
+/** Starts the next year from the profile of this one. Closing the year brings the final sales, unless a return already rests on the figure. */
+export async function carryProfiles(tx: Queryable, year: number, next: number): Promise<void> {
+  for (const { id } of await tx.query<{ id: number }>("select entity_id as id from tax_profiles where fiscal_year = $1", [year])) {
+    if ((await filedPeriods(tx, id, next)).length) continue;
+    const p = await findProfile(tx, id, next) ?? await profileOf(tx, id, year);
+    await writeProfile(tx, id, next, { ...p, priorSales: Math.max(0, await salesOf(tx, id, year)) });
+  }
+}
+
+/** A closed year takes no more entries, so its value added tax has to be settled first. */
+export async function refuseUnfiled(tx: Queryable, year: number): Promise<void> {
+  for (const { id, name } of await tx.query<{ id: number; name: string }>("select e.id, e.name from tax_profiles p join entities e on e.id = p.entity_id where p.fiscal_year = $1 order by e.id", [year])) {
+    const y = (await vatYear(tx, id, year))!, open = y.periods.find((p) => !p.filed && y.documents.some((d) => inPeriod(p.period, d.date)));
+    if (open && y.profile.regime !== "exempt") throw new Error(`${name}의 ${year}년 ${open.period === 0 ? "" : `${open.period}기 `}부가가치세 신고 금액을 먼저 확정해 주세요.`);
+  }
+}
+
 export interface Counterparty { id: number; name: string; businessNo: string | null }
 export const listCounterparties = (db: Queryable, entityId: number) => db.query<Counterparty>(
   `select id, name, business_no as "businessNo" from counterparties where entity_id = $1 order by name`, [entityId]);
@@ -248,7 +270,7 @@ export async function incomeYear(db: Queryable, entityId: number, year: number) 
   const automatic = await automaticAdjustments(db, entityId, year, sales?.amount ?? 0);
   const manual = await db.query<Adjustment & { id: number }>("select id, label, amount::float8 as amount from income_tax_adjustments where entity_id = $1 and fiscal_year = $2 order by id", [entityId, year]);
   const [saved] = await db.query<{ answers: IncomeAnswers }>("select answers from income_tax_inputs where entity_id = $1 and fiscal_year = $2", [entityId, year]);
-  const answers = saved?.answers ?? {}, revenue = -(totals.get("revenue") ?? 0), expenses = totals.get("expense") ?? 0;
+  const answers = saved?.answers ?? {}, revenue = 0 - (totals.get("revenue") ?? 0), expenses = totals.get("expense") ?? 0;
   const vat = await vatYear(db, entityId, year), book = await db.query<{ amount: number }>(
     `select coalesce(sum(l.amount), 0)::float8 as amount from journal_lines l join journal_entries j on j.id = l.entry_id join accounts a on a.code = l.account_code
      where j.entity_id = $1 and j.fiscal_year = $2 and j.status = 'posted' and a.role = 'inventory'`, [entityId, year]);

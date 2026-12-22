@@ -55,6 +55,8 @@ export interface Balance {
   account: string;
   partnerId: number | null;
   amount: number;
+  /** Carried from earlier years: equity then keeps its historical amount. */
+  opening?: boolean;
 }
 export interface InventoryProfit {
   sellerId: number;
@@ -159,7 +161,7 @@ export function consolidate(input: ConsolidationInput) {
     const i = at.get(b.entityId), a = account.get(b.account);
     if (i === undefined || !a) continue;
     const partner = b.partnerId === null ? null : (at.get(b.partnerId) ?? null);
-    if (a.translation === "historical" && companies[i].currency !== input.groupCurrency) {
+    if ((a.translation === "historical" || (b.opening && a.category === "equity")) && companies[i].currency !== input.groupCurrency) {
       const key = `${b.entityId}|${b.account}`;
       historicalLocal.set(key, (historicalLocal.get(key) ?? 0) + b.amount);
       continue;
@@ -172,10 +174,10 @@ export function consolidate(input: ConsolidationInput) {
     const [id, code] = key.split("|");
     const i = at.get(Number(id))!;
     const amount = input.historical[key];
-    if (amount === undefined) {
+    if (amount === undefined && account.get(code)!.translation === "historical") {
       error(`${companies[i].name}의 ${account.get(code)!.name}: 역사적 환율 환산액이 없습니다.`);
     }
-    lines.push({ i, a: account.get(code)!, partner: null, amount: amount ?? local * rate(i, "closing") });
+    lines.push({ i, a: account.get(code)!, partner: null, amount: amount ?? local * rate(i, account.get(code)!.translation === "average" ? "average" : "closing") });
   }
   const ctaCode = codeOf("cta");
   const ctaOwn = N.map((i) => lines.reduce((s, l) => (l.i === i ? s + l.amount : s), 0)); // credit positive

@@ -3,6 +3,7 @@ import { alone, company } from "../../../data.ts";
 import { ActionForm } from "../../../forms.tsx";
 import { AccountingPolicy, AddCompany } from "../../../settings-forms.tsx";
 import { setLegalForm } from "../../../tax-actions.ts";
+import { FiscalYears } from "../../../years.tsx";
 import { Head } from "../../../ui.tsx";
 
 /** Settings of a company on its own. In a group they are kept once, at the group. */
@@ -12,6 +13,7 @@ export default async function Settings({ params }: { params: Promise<{ code: str
   return (
     <>
       <Head title="회계 기준">{c.name}의 회계처리 방법입니다.</Head>
+      <FiscalYears />
       <AccountingPolicy />
       <h2>사업 형태</h2>
       <p>개인사업자를 고르면 부가가치세, 원천세, 종합소득세 모듈이 나오고 법인세 모듈은 빠집니다.</p>

@@ -13,7 +13,7 @@ export async function AccountingPolicy() {
   const shown = EVENT_TYPES.filter((t) => (!solo || !t.offLedger) && d.entities.some((e) => (MODULES[t.module].only ?? e.legalForm) === e.legalForm)), hidden = EVENT_TYPES.filter((t) => !shown.includes(t) && (rules.get(t.key) ?? true));
   return (
     <>
-      <h2 style={{ marginTop: 0 }}>주식의 원가흐름 가정</h2>
+      <h2>주식의 원가흐름 가정</h2>
       <p>주식을 일부만 처분할 때 장부금액을 얼마나 뺄지 정합니다.{!solo && " 그룹의 모든 회사에 같은 방법을 씁니다. 필라2의 보유기간은 이 선택과 상관없이 가장 최근에 취득한 주식부터 처분한 것으로 봅니다."}</p>
       <ActionForm action={setCostMethod} submit="방법 저장"><label className="field">방법<select name="method" defaultValue={d.settings.costMethod}><option value="average">이동평균법</option><option value="fifo">선입선출법</option></select></label></ActionForm>
       <h2>자동 전표</h2>

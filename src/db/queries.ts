@@ -6,9 +6,9 @@ import type { LegalForm, P2Tag } from "../lib/events/types.ts";
 import { type AdjustmentLine, globe, type GlobeResult, type LedgerLine } from "../lib/pillar2/globe.ts";
 import { definition, type ElectionKey, type ElectionRecord, isElected, sameTarget, type Target } from "../lib/pillar2/elections.ts";
 import type { ItemCode } from "../lib/pillar2/items.ts";
-import { type Figures, groupSafeHarbour, type JurisdictionInputs, safeHarbours } from "../lib/pillar2/safe-harbours.ts";
+import { type Figures, groupSafeHarbour, type JurisdictionInputs, safeHarbours, type UnitCarry } from "../lib/pillar2/safe-harbours.ts";
 import { analyse, type EntityFlags, type JurisdictionLaw } from "../lib/pillar2/structure.ts";
-import { topUp, utpr } from "../lib/pillar2/topup.ts";
+import { MINIMUM_RATE, topUp, utpr } from "../lib/pillar2/topup.ts";
 import type { Database, Queryable } from "./client.ts";
 import { insertEntry } from "./ledger.ts";
 
@@ -26,14 +26,15 @@ export interface Rule extends JurisdictionLaw {
   name: string;
 }
 
-export const listEntities = (db: Queryable) => db.query<Entity>(
+/** The companies of a year, or all of them. */
+export const listEntities = (db: Queryable, year: number | null = null) => db.query<Entity>(
   `select id, code, name, currency, jurisdiction, controller_id as "controllerId", is_upe as "isUpe", equity_method as "equityMethod",
           is_excluded as excluded, is_investment as investment, is_flow_through as "flowThrough", is_pe as pe, employees::float8 as employees, legal_form as "legalForm"
-   from entities order by id`);
+   from entities where $1::int is null or coalesce(first_year, 0) <= $1 order by id`, [year]);
 export const listAccounts = (db: Queryable) => db.query<Account>("select code, name, category, translation, role from accounts order by code");
-export const listHoldings = (db: Queryable) => db.query<Holding & { id: number }>(
+export const listHoldings = (db: Queryable, year: number) => db.query<Holding & { id: number }>(
   `select id, holder_id as "holderId", investee_id as "investeeId", ratio::float8 as ratio, net_assets_acquired::float8 as "netAssetsAcquired",
-          investee_rate::float8 as "investeeRate", holder_rate::float8 as "holderRate" from holdings order by id`);
+          investee_rate::float8 as "investeeRate", holder_rate::float8 as "holderRate" from holdings where fiscal_year = $1 order by id`, [year]);
 export const listRules = (db: Queryable, year: number) => db.query<Rule>(
   `select jurisdiction, name, iir, qiir, domestic_iir as "domesticIir", self_iir as "selfIir", qutpr, qdmtt
    from jurisdiction_rules where fiscal_year = $1 order by jurisdiction`, [year]);
@@ -59,7 +60,7 @@ export async function loadYear(db: Queryable, year: number) {
   const [fiscalYear] = await db.query<{ year: number; closed: boolean; initialPhase: boolean }>(
     `select year, closed, initial_phase as "initialPhase" from fiscal_years where year = $1`, [year]);
   if (!settings || !fiscalYear) throw new Error(`${year}년 자료가 없습니다.`);
-  const entities = await listEntities(db), accounts = await listAccounts(db), holdings = await listHoldings(db);
+  const entities = await listEntities(db, year), accounts = await listAccounts(db), holdings = await listHoldings(db, year);
   const rules = await listRules(db, year), rates = await listRates(db, year);
   const lines = await db.query<Posted>(
     `select e.entity_id as "entityId", l.account_code as account, l.partner_id as "partnerId", sum(l.amount)::float8 as amount,
@@ -79,8 +80,8 @@ export async function loadYear(db: Queryable, year: number) {
      from p2_adjustments a join business_events b on b.id = a.event_id
      where b.fiscal_year = $1 and b.status in ('posted', 'no_entry') order by a.id`, [year]);
   const elections = await listElections(db);
-  const [yearInputs = { eurRate: null, upeTaxRate: null }] = await db.query<{ eurRate: number | null; upeTaxRate: number | null }>(
-    `select eur_rate::float8 as "eurRate", upe_tax_rate::float8 as "upeTaxRate" from p2_year_inputs where fiscal_year = $1`, [year]);
+  const [yearInputs = { eurRate: null, upeTaxRate: null, inScope: true }] = await db.query<{ eurRate: number | null; upeTaxRate: number | null; inScope: boolean }>(
+    `select in_scope as "inScope", eur_rate::float8 as "eurRate", upe_tax_rate::float8 as "upeTaxRate" from p2_year_inputs where fiscal_year = $1`, [year]);
   const jurisdictionInputs = await db.query<JurisdictionInputs>(
     `select jurisdiction, once_out as "onceOut", cbcr_revenue::float8 as "cbcrRevenue", cbcr_profit::float8 as "cbcrProfit", cbcr_tax::float8 as "cbcrTax",
             revenue_1::float8 as revenue1, income_1::float8 as income1, revenue_2::float8 as revenue2, income_2::float8 as income2
@@ -97,9 +98,34 @@ export async function loadYear(db: Queryable, year: number) {
             l.amount::float8 as amount
      from journal_lines l join journal_entries e on e.id = l.entry_id join business_events b on b.id = e.event_id join accounts a on a.code = l.account_code
      where b.fiscal_year = $1 and b.status = 'posted' and e.source = 'event' and l.p2_tag = 'by_holding' and b.payload ? 'security' order by b.event_date, b.id, l.line_no`, [year]);
-  return { settings, fiscalYear, securities, movements, byHolding, adjustments, elections, yearInputs, jurisdictionInputs, entities, accounts, holdings, rules, rates, lines, historical, inventory };
+  return { settings, fiscalYear, securities, movements, byHolding, adjustments, elections, yearInputs, jurisdictionInputs, entities, accounts, holdings, rules, rates, lines, historical, inventory, carry: null as Carry | null, unknownYear: null as number | null };
 }
 export type YearData = Awaited<ReturnType<typeof loadYear>>;
+
+/** What the Pillar Two calculation of a year hands to the next, by calculation group or tested unit. */
+export interface Carry {
+  /** Excess Negative Tax Expense Carry-forward (Articles 4.1.5 and 5.2.1). */
+  ente: Record<string, number>;
+  /** GloBE Loss Deferred Tax Asset (Article 4.5). */
+  loss: Record<string, number>;
+  units: Record<string, UnitCarry>;
+}
+/** Currencies of the companies that still need a rate before the group can be calculated. */
+export function missingRates(d: YearData): string[] {
+  const known = new Set([d.settings.currency, ...d.rates.map((r) => r.currency)]);
+  return [...new Set(d.entities.map((e) => e.currency))].filter((c) => !known.has(c));
+}
+/** A year with what the earlier years of the ledger leave to its Pillar Two calculation, worked out anew each time. */
+export async function loadWithCarry(db: Queryable, year: number): Promise<YearData> {
+  const earlier = await db.query<{ year: number }>("select year from fiscal_years where year < $1 order by year", [year]);
+  let carry: Carry | null = null, unknownYear: number | null = null;
+  for (const y of earlier) {
+    const d: YearData = { ...await loadYear(db, y.year), carry };
+    if (d.entities.length < 2) continue; // no group yet
+    if (missingRates(d).length) { carry = null; unknownYear = y.year; } else carry = pillar2(d).carry;
+  }
+  return { ...await loadYear(db, year), carry, unknownYear };
+}
 
 export function consolidation(d: YearData) {
   return consolidate({
@@ -107,7 +133,7 @@ export function consolidation(d: YearData) {
     companies: d.entities, holdings: d.holdings, accounts: d.accounts,
     rates: Object.fromEntries(d.rates.map((r) => [r.currency, r])),
     historical: Object.fromEntries(d.historical.map((h) => [`${h.id}|${h.account}`, h.amount])),
-    balances: d.lines.map(({ entityId, account, partnerId, amount }) => ({ entityId, account, partnerId, amount })),
+    balances: d.lines.map(({ entityId, account, partnerId, amount, opening }) => ({ entityId, account, partnerId, amount, opening })),
     inventory: d.inventory,
   });
 }
@@ -190,17 +216,30 @@ export function pillar2(d: YearData) {
   const base = globe(d.entities.map((e) => e.id), d.accounts, ledger, adjustments, d.fiscalYear.year);
   const item = (k: "income" | "covered" | "sbie" | "tangible") => d.entities.map((e) => base.get(e.id)![k]);
   const tests = safeHarbours(structure, {
-    year: d.fiscalYear.year, figures: figures(d, ledger, base, structure.alpha), inputs: d.jurisdictionInputs, eurRate: d.yearInputs.eurRate,
+    year: d.fiscalYear.year, figures: figures(d, ledger, base, structure.alpha), inputs: d.jurisdictionInputs, eurRate: d.yearInputs.eurRate, carry: d.carry?.units,
     elected: (key, jurisdiction) => electedIn(d, key, { jurisdiction }),
   });
   const safe = new Set(tests.flatMap((u) => (u.tcsh.applied || u.deMinimis.applied ? u.members : [])));
   const groupHarbours = { utprsh: groupHarbour(d, "utprsh"), sbs: groupHarbour(d, "sbs") };
+  // Article 4.5: no deferred tax; 15% of a loss is kept as an asset and used up by the income of later years.
+  const income = item("income"), keys = [...new Set(structure.groupKey.filter((k) => k !== null))];
+  const lossElected = (key: string) => electedIn(d, "4.5", { jurisdiction: key.split("|")[0] });
+  const loss = Object.fromEntries(keys.filter(lossElected).map((key) => {
+    const members = structure.groupKey.flatMap((k, i) => (k === key && !safe.has(i) ? [i] : []));
+    const net = members.reduce((s, i) => s + income[i] * structure.alpha[i], 0), opening = d.carry?.loss[key] ?? 0;
+    const created = Math.max(-net, 0) * MINIMUM_RATE, used = Math.min(opening, Math.max(net, 0) * MINIMUM_RATE);
+    return [key, { opening, created, used, closing: opening + created - used }];
+  }));
   const top = topUp(structure, {
-    globeIncome: item("income"), coveredTax: item("covered"), law,
+    globeIncome: income, law,
+    coveredTax: item("covered").map((x, i) => (structure.groupKey[i] && loss[structure.groupKey[i]] ? x - base.get(d.entities[i].id)!.deferred : x)),
     sbie: item("sbie").map((x, i) => (structure.jur[i] && electedIn(d, "5.3.1", { jurisdiction: structure.jur[i] }) ? 0 : x)),
     safeHarbour: structure.jur.map((_, i) => safe.has(i)),
-    group: Object.fromEntries(structure.groupKey.flatMap((key) => (key && electedIn(d, "4.1.5", { jurisdiction: key.split("|")[0] }) ? [[key, { enteElected: true }]] : []))),
+    group: Object.fromEntries(keys.map((key) => [key, {
+      enteElected: electedIn(d, "4.1.5", { jurisdiction: key.split("|")[0] }), entePrior: d.carry?.ente[key], taxAdj: loss[key]?.used,
+    }])),
   });
+  if (!d.yearInputs.inScope) for (const v of [top.topupTax, top.qdmttTax, ...top.iir, ...top.iirGross]) v.fill(0);
   // Side-by-Side: neither the IIR nor the UTPR applies to the group. What a QDMTT collects stays.
   if (groupHarbours.sbs.applied) for (const m of [top.iir, top.iirGross]) for (const row of m) row.fill(0);
   const undertaxed = utpr(structure, groupHarbours.sbs.applied ? top.topupTax.map(() => 0) : top.topupTax, {
@@ -211,7 +250,13 @@ export function pillar2(d: YearData) {
   const payable = d.entities.map((e, i) => ({
     entityId: e.id, qdmtt: top.qdmttTax[i], iir: top.iir[i].reduce((a, b) => a + b, 0), rate: rate(i),
   }));
-  return { structure, base, holdings, tests, groupHarbours, ...top, utpr: undertaxed, payable };
+  const carry: Carry = {
+    // A group that was not calculated this year keeps what it had.
+    ente: { ...d.carry?.ente, ...Object.fromEntries(top.groups.map((g) => [g.key, g.enteNext])) },
+    loss: Object.fromEntries(Object.entries(loss).map(([key, x]) => [key, x.closing])),
+    units: Object.fromEntries(tests.map((u) => [u.key, { onceOut: d.yearInputs.inScope && (u.onceOut || !u.tcsh.applied), prior: [u.now.revenue || u.now.income ? u.now : null, u.prior[0]] }])),
+  };
+  return { structure, base, holdings, tests, groupHarbours, ...top, loss, carry, utpr: undertaxed, payable };
 }
 export type Pillar2 = ReturnType<typeof pillar2>;
 
@@ -265,7 +310,7 @@ export function draftPillar2Entries(db: Database, year: number): Promise<number>
        and not exists (select 1 from journal_entries r where r.reverses_id = e.id)`, [year]);
     if (active.length) throw new Error("이미 확정된 필라2 전표가 있습니다. 다시 계산하려면 먼저 역분개해 주세요.");
     await tx.query("delete from journal_entries where fiscal_year = $1 and source = 'pillar2' and status = 'draft'", [year]);
-    const d = await loadYear(tx, year);
+    const d = await loadWithCarry(tx, year);
     const code = (role: string) => d.accounts.find((a) => a.role === role)!.code;
     let n = 0;
     for (const p of pillar2(d).payable) {

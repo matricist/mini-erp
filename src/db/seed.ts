@@ -137,8 +137,8 @@ export async function seed(db: Database): Promise<boolean> {
     }
     for (const [holder, investee, ratio, assets, rate, holderRate] of HOLDINGS) {
       await tx.query(
-        "insert into holdings (holder_id, investee_id, ratio, net_assets_acquired, investee_rate, holder_rate) values ($1, $2, $3, $4, $5, $6)",
-        [id.get(holder)!, id.get(investee)!, ratio, assets, rate, holderRate]);
+        "insert into holdings (holder_id, investee_id, ratio, net_assets_acquired, investee_rate, holder_rate, fiscal_year) values ($1, $2, $3, $4, $5, $6, $7)",
+        [id.get(holder)!, id.get(investee)!, ratio, assets, rate, holderRate, YEAR]);
     }
     for (const [currency, average, closing] of RATES) {
       await tx.query("insert into fx_rates (fiscal_year, currency, average, closing) values ($1, $2, $3, $4)", [YEAR, currency, average, closing]);
