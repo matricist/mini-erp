@@ -1,5 +1,6 @@
 import type { Role } from "../consolidation/engine.ts";
 import { ADJUSTMENTS, type ItemCode } from "../pillar2/items.ts";
+import { TAX_EVENT_TYPES } from "./tax-rules.ts";
 import type { Adjustment, Context, EventType, Field, Line, P2Tag, Values } from "./types.ts";
 
 const num = (v: Values, k: string) => Number(v[k] ?? 0) || 0;
@@ -654,6 +655,7 @@ export const EVENT_TYPES: EventType[] = [
       };
     },
   },
+  ...TAX_EVENT_TYPES,
 ];
 
 export const eventType = (key: string) => {

@@ -2,7 +2,7 @@
 import { type Account, type Company, consolidate, type Holding } from "../lib/consolidation/engine.ts";
 import { zeros } from "../lib/matrix.ts";
 import { type CostMethod, type Holding as Judgement, judgeHolding, type Movement } from "../lib/shares.ts";
-import type { P2Tag } from "../lib/events/types.ts";
+import type { LegalForm, P2Tag } from "../lib/events/types.ts";
 import { type AdjustmentLine, globe, type LedgerLine } from "../lib/pillar2/globe.ts";
 import type { ItemCode } from "../lib/pillar2/items.ts";
 import { analyse, type EntityFlags, type JurisdictionLaw } from "../lib/pillar2/structure.ts";
@@ -17,6 +17,7 @@ export interface Entity extends Company {
   flowThrough: boolean;
   pe: boolean;
   employees: number;
+  legalForm: LegalForm;
 }
 export interface Rule extends JurisdictionLaw {
   jurisdiction: string;
@@ -26,7 +27,7 @@ export interface Rule extends JurisdictionLaw {
 
 export const listEntities = (db: Queryable) => db.query<Entity>(
   `select id, code, name, currency, jurisdiction, controller_id as "controllerId", is_upe as "isUpe", equity_method as "equityMethod",
-          is_excluded as excluded, is_investment as investment, is_flow_through as "flowThrough", is_pe as pe, employees::float8 as employees
+          is_excluded as excluded, is_investment as investment, is_flow_through as "flowThrough", is_pe as pe, employees::float8 as employees, legal_form as "legalForm"
    from entities order by id`);
 export const listAccounts = (db: Queryable) => db.query<Account>("select code, name, category, translation, role from accounts order by code");
 export const listHoldings = (db: Queryable) => db.query<Holding & { id: number }>(
