@@ -1,7 +1,7 @@
 "use client";
 import { type ReactNode, useActionState, useState } from "react";
 import type { Field, Values } from "../lib/events/types.ts";
-import type { FormState } from "./actions.ts";
+import type { FormState } from "./change.ts";
 
 type Action = (state: FormState, data: FormData) => Promise<FormState>;
 export interface Option { id: number; name: string; currency: string }

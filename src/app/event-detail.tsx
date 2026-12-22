@@ -4,7 +4,7 @@ import { bookFields, bookText } from "../lib/events/books.ts";
 import { evaluate, eventType } from "../lib/events/rules.ts";
 import { MODULES } from "../lib/events/types.ts";
 import { ADJUSTMENTS, itemName } from "../lib/pillar2/items.ts";
-import { judgeHoldings } from "../db/queries.ts";
+import { electedIn, judgeHoldings } from "../db/queries.ts";
 import { answerEvent, voidEvent } from "./actions.ts";
 import { companyPath, consolidated, entries, events, yearData, inGroup } from "./data.ts";
 import { EntryTable } from "./entry-table.tsx";
@@ -32,14 +32,14 @@ export async function EventDetail({ id: raw, entityId }: { id: string; entityId?
   // What the event changes in Pillar Two beyond the lines of its entry.
   const adjustments = solo || event.status === "void" || (waiting || !(byRule || event.status === "no_entry")) ? [] : result.adjustments.map((a) => {
     const owner = d.entities.find((e) => e.id === (a.entityId ?? event.entityId))!;
-    return { ...a, owner: owner.name, off: a.election !== undefined && !d.elections.some((x) => x.article === a.election && x.jurisdiction === owner.jurisdiction) };
+    return { ...a, owner: owner.name, off: a.election !== undefined && !electedIn(d, a.election, { jurisdiction: owner.jurisdiction }) };
   });
   const Adjustments = ({ rows }: { rows: typeof adjustments }) => (
     <div className="scroll" style={{ marginBottom: 12 }}><table>
       <thead><tr><th>필라2 조정</th><th>모델규정</th><th>회사</th><th className="n">증감 {event.currency}</th><th>상태</th></tr></thead>
       <tbody>{rows.map((a, i) => (
         <tr key={i}><td>{itemName(a.item)}</td><td className="name">{ADJUSTMENTS.find((x) => x.code === a.item)!.article}</td><td className="name">{a.owner}</td><td className="n">{money(a.amount)}</td>
-          <td>{a.off ? <>선택하지 않아 제외 (<Link href="/group/pillar2?tab=elections">선택 바꾸기</Link>)</> : a.assumed ?? "반영"}</td></tr>
+          <td>{a.off ? <>선택하지 않아 제외 (<Link href="/group/decisions?tab=elections">선택 바꾸기</Link>)</> : a.assumed ?? "반영"}</td></tr>
       ))}</tbody>
     </table></div>
   );

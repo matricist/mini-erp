@@ -1,14 +1,16 @@
 import Link from "next/link";
 import { Fragment } from "react";
+import { electedIn } from "../../../db/queries.ts";
+import type { ElectionKey } from "../../../lib/pillar2/elections.ts";
 import type { GlobeResult } from "../../../lib/pillar2/globe.ts";
-import { ADJUSTMENTS, ELECTIONS, type ItemCode, type ItemGroup, type ItemSource } from "../../../lib/pillar2/items.ts";
+import { ADJUSTMENTS, type ItemCode, type ItemGroup, type ItemSource } from "../../../lib/pillar2/items.ts";
 import { eventType } from "../../../lib/events/rules.ts";
-import { draftPillar2, saveElections } from "../../actions.ts";
+import { draftPillar2 } from "../../actions.ts";
 import { companyPath, eventPath, events, minimumTax, taggedEvents, yearData, eventNames } from "../../data.ts";
 import { ActionForm } from "../../forms.tsx";
 import { Head, mm, money, percent, Tabs } from "../../ui.tsx";
 
-const TABS: [string, string][] = [["jurisdictions", "국가별 추가세액"], ["income", "소득과 대상조세"], ["items", "조정 항목"], ["holdings", "주식 보유 판정"], ["elections", "선택"], ["allocation", "누가 내는가"]];
+const TABS: [string, string][] = [["jurisdictions", "국가별 추가세액"], ["income", "소득과 대상조세"], ["items", "조정 항목"], ["holdings", "주식 보유 판정"], ["allocation", "누가 내는가"]];
 const GROUPS: [ItemGroup, string][] = [["income", "분모: 소득 조정"], ["tax", "분자: 당기세금 조정"], ["deferred", "분자: 이연법인세 조정"]];
 const SOURCE_NAME: Record<ItemSource, string> = { ledger: "전표에서 계산", event: "거래에서 자동", manual: "직접 입력" };
 
@@ -24,10 +26,9 @@ export default async function Pillar2({ searchParams }: { searchParams: Promise<
     return `${j === "none" ? "무국적" : country(j)}${head ? ` · ${head} 그룹` : ""}${ie === "ie" ? " · 투자기업" : ""}`;
   };
   const open = d.entities.flatMap((e) => p.base.get(e.id)!.open.map((o) => ({ ...o, entity: e })));
-  const countries = [...new Set(d.entities.map((e) => e.jurisdiction))];
   const code = (role: string) => d.accounts.find((a) => a.role === role)?.code;
   const names = new Map(tab === "items" ? (await events()).map((e) => [e.id, { name: e.description || eventType(e.type).name, href: eventPath(e) }]) : []);
-  const elected = (entityId: number, article: string) => d.elections.some((x) => x.article === article && x.jurisdiction === d.entities.find((e) => e.id === entityId)!.jurisdiction);
+  const elected = (entityId: number, key: ElectionKey) => electedIn(d, key, { jurisdiction: d.entities.find((e) => e.id === entityId)!.jurisdiction });
   const tagged = tab === "items" ? await taggedEvents() : [];
   const titles = await eventNames();
   const judged = p.holdings.flatMap((h) => {
@@ -63,6 +64,8 @@ export default async function Pillar2({ searchParams }: { searchParams: Promise<
             ))}</tbody>
           </table></div>
           <p className="soft small">추가세액 = (15% − 실효세율) × (소득 − 실질기반제외소득). 공동기업, 소수지분 하위그룹, 투자기업은 같은 나라에서도 따로 계산합니다.</p>
+          {p.tests.some((u) => u.tcsh.applied || u.deMinimis.applied) && <p className="note ok">세이프하버나 소액 제외를 적용해 추가세액이 0인 나라는 표에서 빠집니다: {p.tests.filter((u) => u.tcsh.applied || u.deMinimis.applied).map((u) => country(u.jurisdiction) + (u.jv === null ? "" : ` (${d.entities[u.jv].name})`)).join(", ")}. <Link href="/group/decisions">의사결정 보기</Link></p>}
+          {p.groupHarbours.sbs.applied && <p className="note ok">병행체계 세이프하버를 적용해 다른 나라로 넘어가는 추가세액은 걷지 않습니다.</p>}
         </>
       )}
 
@@ -118,7 +121,7 @@ export default async function Pillar2({ searchParams }: { searchParams: Promise<
                 <tr key={h.eventId}><td><Link href={`${companyPath(e)}/events/${h.eventId}`}>{titles.get(h.eventId)}</Link></td><td className="name">{e.name}</td><td className="name">{h.date}</td><td className="n">{percent(j.groupShare)}</td>
                   <td>{j.lots.map((l) => <div key={l.date} style={{ whiteSpace: "nowrap" }}>{l.date} 취득 {l.shares.toLocaleString("ko-KR")}주 {h.dividend !== 0 && !j.major && <span className="soft">{l.long ? "1년 이상" : "1년 미만"}</span>}</div>)}</td>
                   <td className="n">{money(amount)} {e.currency}</td><td className="n">{out ? `${money(Math.round(out * 100) / 100)} ${e.currency}` : "–"}</td>
-                  <td>{j.major ? "10% 이상 보유" : h.gain ? "10% 미만이라 소득에 포함" : d.portfolioElections.has(h.entityId) ? "포트폴리오 배당 포함 선택" : "10% 미만, 1년 이상 보유한 주식만 제외"}</td></tr>
+                  <td>{j.major ? "10% 이상 보유" : h.gain ? "10% 미만이라 소득에 포함" : electedIn(d, "3.2.1b", { entityId: h.entityId }) ? "포트폴리오 배당 포함 선택" : "10% 미만, 1년 이상 보유한 주식만 제외"}</td></tr>
               );
             })}</tbody>
           </table></div>}
@@ -128,21 +131,6 @@ export default async function Pillar2({ searchParams }: { searchParams: Promise<
             <li>1년은 배당을 받은 회사가 배당일까지 끊김 없이 보유한 기간입니다 (문단 44). 그룹 회사끼리 주식을 넘기면 다시 셉니다.</li>
           </ul>
         </>
-      )}
-
-      {tab === "elections" && (
-        <ActionForm action={saveElections} submit="선택 저장" className="stack">
-          <p>나라마다 신고기업이 고르는 규정입니다. 고르면 관련 거래의 조정이 바로 계산에 들어갑니다. 세 가지 모두 한 번 고르면 5년 동안 유지해야 합니다.</p>
-          <div className="scroll"><table>
-            <thead><tr><th>모델규정</th><th>내용</th>{countries.map((j) => <th key={j}>{country(j)}</th>)}</tr></thead>
-            <tbody>{Object.entries(ELECTIONS).map(([article, text]) => (
-              <tr key={article}><td>{article}</td><td>{text}</td>{countries.map((j) => <td key={j}><input type="checkbox" name="election" value={`${j}|${article}`} aria-label={`${country(j)} ${article}`} defaultChecked={d.elections.some((x) => x.jurisdiction === j && x.article === article)} /></td>)}</tr>
-            ))}</tbody>
-          </table></div>
-          <h2>포트폴리오 배당 포함 (3.2.1(b))</h2>
-          <p>고른 회사는 10% 미만 주식의 배당을 보유기간과 상관없이 모두 소득에 넣습니다. 보유기간을 따로 관리하지 않아도 되는 대신 소득이 늘어납니다. 회사마다 고르고 5년 동안 유지합니다.</p>
-          <div className="checks">{d.entities.map((e) => <label key={e.id}><input type="checkbox" name="portfolio" value={e.id} defaultChecked={d.portfolioElections.has(e.id)} />{e.name}</label>)}</div>
-        </ActionForm>
       )}
 
       {tab === "allocation" && (
@@ -162,7 +150,7 @@ export default async function Pillar2({ searchParams }: { searchParams: Promise<
           {p.utpr.total > 0.5 && <><h2>소득산입보완규칙 배분</h2><div className="scroll"><table><thead><tr><th>국가</th><th className="n">배분액</th></tr></thead><tbody>{Object.entries(p.utpr.byJurisdiction).map(([j, x]) => <tr key={j}><td>{country(j)}</td><td className="n">{mm(x)}</td></tr>)}</tbody></table></div><p className="soft small">종업원 수와 유형자산으로 반씩 나눕니다. 나라 안에서 어느 회사가 낼지는 각국 법에 따르므로 전표는 직접 입력해 주세요.</p></>}
         </>
       )}
-      <p className="soft small" style={{ marginTop: 24 }}>신고용이 아닙니다. 소액 제외, 전환기 안전항 판정, 전기 이월, 병합·분할, 국가별 세부 규정은 계산하지 않습니다.</p>
+      <p className="soft small" style={{ marginTop: 24 }}>신고용이 아닙니다. 전기 이월, 병합·분할, 국가별 세부 규정은 계산하지 않습니다.</p>
     </>
   );
 }

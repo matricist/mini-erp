@@ -6,7 +6,7 @@ import { StructureChart } from "../../structure-chart.tsx";
 import { Head, mm, money, percent, Tabs } from "../../ui.tsx";
 
 const TABS: [string, string][] = [["structure", "법인·지분"], ["rates", "환율·연결자료"], ["rules", "국가별 제도"], ["posting", "회계 기준"]];
-const RULES = [["iir", "소득산입규칙"], ["qiir", "적격 소득산입규칙"], ["domesticIir", "자국 법인에도 적용"], ["selfIir", "모기업 자신에도 적용"], ["qutpr", "소득산입보완규칙"], ["qdmtt", "적격소재국추가세"], ["cbcrSafeHarbour", "전환기 안전항 적용"]] as const;
+const RULES = [["iir", "소득산입규칙"], ["qiir", "적격 소득산입규칙"], ["domesticIir", "자국 법인에도 적용"], ["selfIir", "모기업 자신에도 적용"], ["qutpr", "소득산입보완규칙"], ["qdmtt", "적격소재국추가세"]] as const;
 
 export default async function Group({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const q = await searchParams;
@@ -49,7 +49,7 @@ export default async function Group({ searchParams }: { searchParams: Promise<{ 
           <h2>국가별 제도 입력</h2>
           <ActionForm action={saveRule} submit="제도 저장">
             <label className="field">국가 코드<input name="jurisdiction" required maxLength={2} placeholder="KR" /></label><label className="field">국가명<input name="name" /></label>
-            <div className="full checks">{RULES.map(([k, l]) => <label key={k}><input type="checkbox" name={k === "cbcrSafeHarbour" ? "cbcr" : k} />{l}</label>)}</div>
+            <div className="full checks">{RULES.map(([k, l]) => <label key={k}><input type="checkbox" name={k} />{l}</label>)}</div>
           </ActionForm>
         </>
       )}
