@@ -44,14 +44,14 @@ function Input({ field: f, value, set, companies, answering }: { field: Field; v
 
 export interface TypeView { key: string; name: string; fields: Omit<Field, "when">[] }
 
-export function EventForm({ action, type, companies, year }: { action: Action; type: TypeView; companies: Option[]; year: number }) {
+export function EventForm({ action, type, companies, year, entityId, submit = "거래 저장" }: { action: Action; type: TypeView; companies: Option[]; year: number; /** Set inside a company. */ entityId?: number; submit?: string }) {
   const [values, setValues] = useState<Record<string, string>>({});
-  const [entity, setEntity] = useState("");
+  const [entity, setEntity] = useState(entityId ? String(entityId) : "");
   const currency = companies.find((c) => String(c.id) === entity)?.currency;
   return (
-    <ActionForm action={action} submit="거래 저장">
+    <ActionForm action={action} submit={submit}>
       <input type="hidden" name="type" value={type.key} />
-      <label className="field">회사<select name="entity" required value={entity} onChange={(e) => setEntity(e.target.value)}><option value="">선택</option>{companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+      {entityId ? <input type="hidden" name="entity" value={entityId} /> : <label className="field">회사<select name="entity" required value={entity} onChange={(e) => setEntity(e.target.value)}><option value="">선택</option>{companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
       <label className="field">거래일<input type="date" name="date" required min={`${year}-01-01`} max={`${year}-12-31`} defaultValue={`${year}-12-31`} /></label>
       <label className="field">적요<input name="description" placeholder={type.name} /></label>
       {type.fields.map((f) => (
@@ -82,12 +82,12 @@ export function AnswerForm({ action, id, type, questions, submit }: { action: Ac
 interface EntryLine { account: string; debit: string; credit: string; partner: string; tag: string }
 const BLANK: EntryLine = { account: "", debit: "", credit: "", partner: "", tag: "" };
 
-export function EntryForm({ action, companies, accounts, tags, year, event }: {
-  action: Action; companies: Option[]; year: number; accounts: { code: string; name: string }[]; tags: [string, string][];
-  event?: { id: number; entityId: number; date: string; description: string };
+export function EntryForm({ action, entityId, companies, accounts, tags, year, event }: {
+  action: Action; entityId: number; companies: Option[]; year: number; accounts: { code: string; name: string }[]; tags: [string, string][];
+  event?: { id: number; date: string; description: string };
 }) {
   const [state, submit, pending] = useActionState(action, {});
-  const [head, setHead] = useState({ entity: event ? String(event.entityId) : "", date: event?.date ?? `${year}-12-31`, description: event?.description ?? "" });
+  const [head, setHead] = useState({ date: event?.date ?? `${year}-12-31`, description: event?.description ?? "" });
   const [opening, setOpening] = useState(false);
   const [lines, setLines] = useState<EntryLine[]>([BLANK, BLANK]);
   const set = (i: number, patch: Partial<EntryLine>) => setLines(lines.map((l, k) => (k === i ? { ...l, ...patch } : l)));
@@ -96,9 +96,8 @@ export function EntryForm({ action, companies, accounts, tags, year, event }: {
   const show = (x: number) => x.toLocaleString("ko-KR", { maximumFractionDigits: 2 });
   return (
     <form action={submit} className="stack">
-      {event && <><input type="hidden" name="event" value={event.id} /><input type="hidden" name="entity" value={event.entityId} /></>}
+      {event && <input type="hidden" name="event" value={event.id} />}<input type="hidden" name="entity" value={entityId} />
       <div className="card" style={{ display: "grid", gap: 14, gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" }}>
-        <label className="field">회사<select name={event ? undefined : "entity"} disabled={Boolean(event)} required value={head.entity} onChange={(e) => setHead({ ...head, entity: e.target.value })}><option value="">선택</option>{companies.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.currency})</option>)}</select></label>
         <label className="field">전표일<input type="date" name="date" required min={`${year}-01-01`} max={`${year}-12-31`} value={head.date} onChange={(e) => setHead({ ...head, date: e.target.value })} /></label>
         <label className="field">적요<input name="description" required value={head.description} onChange={(e) => setHead({ ...head, description: e.target.value })} /></label>
       </div>
@@ -111,7 +110,7 @@ export function EntryForm({ action, companies, accounts, tags, year, event }: {
                 <td><select name="account" aria-label="계정과목" value={l.account} onChange={(e) => set(i, { account: e.target.value })}><option value="">선택</option>{accounts.map((a) => <option key={a.code} value={a.code}>{a.code} {a.name}</option>)}</select></td>
                 <td><input name="debit" aria-label="차변" inputMode="decimal" style={{ textAlign: "right" }} value={l.debit} onChange={(e) => set(i, { debit: e.target.value, credit: "" })} /></td>
                 <td><input name="credit" aria-label="대변" inputMode="decimal" style={{ textAlign: "right" }} value={l.credit} onChange={(e) => set(i, { credit: e.target.value, debit: "" })} /></td>
-                <td><select name="partner" aria-label="상대 그룹사" value={l.partner} onChange={(e) => set(i, { partner: e.target.value })}><option value="">없음</option>{companies.filter((c) => String(c.id) !== head.entity).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></td>
+                <td><select name="partner" aria-label="상대 그룹사" value={l.partner} onChange={(e) => set(i, { partner: e.target.value })}><option value="">없음</option>{companies.filter((c) => c.id !== entityId).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></td>
                 <td><select name="tag" aria-label="필라2 처리" value={l.tag} onChange={(e) => set(i, { tag: e.target.value })}><option value="">계정과목의 기본 처리</option>{tags.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></td>
                 <td>{lines.length > 2 && <button type="button" className="plain" onClick={() => setLines(lines.filter((_, k) => k !== i))}>삭제</button>}</td>
               </tr>

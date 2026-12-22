@@ -15,6 +15,8 @@ p { margin: 6px 0; max-width: 72ch; }
 .shell { display: grid; grid-template-columns: 208px minmax(0, 1fr); min-height: 100vh; }
 .side { border-right: 1px solid var(--line); background: var(--card); padding: 20px 12px; position: sticky; top: 0; height: 100vh; overflow: auto; }
 .side strong { display: block; padding: 0 10px; font-size: 15px; }
+.side .home { padding: 0 10px 8px; color: var(--soft); }
+.side select { margin-bottom: 14px; }
 .side .year { padding: 0 10px 14px; }
 .side a { display: flex; justify-content: space-between; align-items: center; padding: 7px 10px; border-radius: 6px; color: var(--ink); text-decoration: none; }
 .side a:hover { background: var(--paper); }
@@ -66,12 +68,19 @@ button:disabled { opacity: .55; cursor: default; }
 .message { margin: 0; font-size: 13px; color: var(--accent); }
 .message.bad { color: var(--bad); }
 .flow { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0; list-style: none; padding: 0; margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.flow.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.flow.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .flow a { display: block; height: 100%; padding: 14px 16px 16px; color: var(--ink); text-decoration: none; border-left: 1px solid var(--line); }
 .flow li:first-child a { border-left: 0; }
 .flow a:hover { background: var(--accent-soft); }
 .flow .step { color: var(--soft); font-size: 12.5px; }
 .flow b { display: block; font-size: 20px; line-height: 1.4; font-variant-numeric: tabular-nums; }
 .flow .warn b { color: var(--warn); }
+.choose { max-width: 1000px; margin: 0 auto; padding-top: 56px; }
+.picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+.pick { display: grid; gap: 4px; align-content: start; justify-items: start; padding: 14px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; color: var(--soft); text-decoration: none; font-size: 13px; }
+.pick b { color: var(--ink); font-size: 15px; }
+.pick:hover { border-color: var(--accent); }
 .path { list-style: none; margin: 0; padding: 0; }
 .path > li { position: relative; padding: 0 0 22px 34px; }
 .path > li::before { content: attr(data-n); position: absolute; left: 0; top: 0; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; display: grid; place-items: center; }
@@ -90,5 +99,5 @@ dl.pairs dt { color: var(--soft); } dl.pairs dd { margin: 0; }
   .side { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 12px; }
   .side nav { display: flex; overflow-x: auto; gap: 2px; } .side nav a { white-space: nowrap; gap: 6px; } .side .group { display: none; } .side .year { padding-bottom: 6px; }
   main { padding: 20px 16px 60px; }
-  .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); } .flow a { border-left: 0; border-bottom: 1px solid var(--line); }
+  .flow, .flow.four, .flow.five { grid-template-columns: repeat(2, minmax(0, 1fr)); } .flow a { border-left: 0; border-bottom: 1px solid var(--line); }
 }

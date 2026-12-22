@@ -6,7 +6,7 @@ import * as ledger from "../db/ledger.ts";
 import { draftPillar2Entries } from "../db/queries.ts";
 import { EVENT_TYPES, eventType } from "../lib/events/rules.ts";
 import { P2_TAGS, type Values } from "../lib/events/types.ts";
-import { currentYear } from "./data.ts";
+import { companyPath, currentYear, eventPath } from "./data.ts";
 
 export interface FormState { error?: string; done?: string }
 
@@ -25,6 +25,14 @@ async function change(run: () => Promise<string | void>): Promise<FormState> {
     if (code === "22003") return { error: "숫자가 너무 큽니다." };
     return { error: e instanceof Error ? e.message : "저장하지 못했습니다." };
   }
+}
+/** The page of an event or an entry. */
+async function pathOf(table: "business_events" | "journal_entries", id: number): Promise<string> {
+  const type = table === "business_events" ? "x.type" : "null::text";
+  const [row] = await (await database()).query<{ code: string; type: string | null }>(
+    `select e.code, ${type} as type from ${table} x join entities e on e.id = x.entity_id where x.id = $1`, [id]);
+  if (!row) throw new Error("자료를 찾을 수 없습니다.");
+  return row.type ? eventPath({ id, type: row.type, code: row.code }) : `${companyPath(row)}/journals/${id}`;
 }
 const text = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 const optional = (f: FormData, k: string) => (text(f, k) ? Number(text(f, k).replaceAll(",", "")) : null);
@@ -51,7 +59,7 @@ export async function createEvent(_: FormState, f: FormData): Promise<FormState>
     })).id;
   });
   if (state.error) return state;
-  redirect(`/events/${id}`);
+  redirect(await pathOf("business_events", id));
 }
 
 export async function answerEvent(_: FormState, f: FormData): Promise<FormState> {
@@ -89,7 +97,7 @@ export async function createEntry(_: FormState, f: FormData): Promise<FormState>
     }, text(f, "intent") !== "draft");
   });
   if (state.error) return state;
-  redirect(`/journals/${id}`);
+  redirect(await pathOf("journal_entries", id));
 }
 export async function approveEntry(_: FormState, f: FormData) {
   return change(async () => {
@@ -98,20 +106,25 @@ export async function approveEntry(_: FormState, f: FormData) {
   });
 }
 export async function deleteDraft(_: FormState, f: FormData): Promise<FormState> {
-  const state = await change(async () => ledger.deleteDraft(await database(), number(f, "id", "전표")));
+  let to = "";
+  const state = await change(async () => {
+    const id = number(f, "id", "전표");
+    to = await pathOf("journal_entries", id);
+    await ledger.deleteDraft(await database(), id);
+  });
   if (state.error) return state;
-  redirect("/journals");
+  redirect(to.slice(0, to.lastIndexOf("/")));
 }
 export async function reverseEntry(_: FormState, f: FormData): Promise<FormState> {
   let id = 0;
   const state = await change(async () => void (id = await ledger.reverseEntry(await database(), number(f, "id", "전표"))));
   if (state.error) return state;
-  redirect(`/journals/${id}`);
+  redirect(await pathOf("journal_entries", id));
 }
 export async function draftPillar2(_: FormState, _f: FormData): Promise<FormState> {
   return change(async () => {
     const n = await draftPillar2Entries(await database(), await currentYear());
-    return n ? `임시 전표 ${n}건을 만들었습니다. 전표 화면에서 승인하면 확정됩니다.` : "추가세액이 없어 만들 전표가 없습니다.";
+    return n ? `임시 전표 ${n}건을 만들었습니다. 각 회사의 전표 화면에서 승인하면 확정됩니다.` : "추가세액이 없어 만들 전표가 없습니다.";
   });
 }
 

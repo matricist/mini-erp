@@ -1,25 +1,28 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { evaluate, eventType } from "../../../lib/events/rules.ts";
-import { MODULES } from "../../../lib/events/types.ts";
-import { ADJUSTMENTS, itemName } from "../../../lib/pillar2/items.ts";
-import { answerEvent, voidEvent } from "../../actions.ts";
-import { consolidated, entries, events, yearData } from "../../data.ts";
-import { EntryTable } from "../../entry-table.tsx";
-import { ActionForm, AnswerForm } from "../../forms.tsx";
-import { Head, money, percent, SOURCE, Status } from "../../ui.tsx";
+import { evaluate, eventType } from "../lib/events/rules.ts";
+import { MODULES } from "../lib/events/types.ts";
+import { ADJUSTMENTS, itemName } from "../lib/pillar2/items.ts";
+import { answerEvent, voidEvent } from "./actions.ts";
+import { companyPath, consolidated, entries, events, yearData } from "./data.ts";
+import { EntryTable } from "./entry-table.tsx";
+import { ActionForm, AnswerForm } from "./forms.tsx";
+import { Head, money, percent, SOURCE, Status } from "./ui.tsx";
 
-export default async function EventPage({ params }: { params: Promise<{ id: string }> }) {
-  const id = Number((await params).id);
+/** The path of one event: input, judgement, entry, and what follows. Shown in its company, or in the group without one. */
+export async function EventDetail({ id: raw, entityId }: { id: string; entityId?: number }) {
+  const id = Number(raw);
   const [event] = Number.isSafeInteger(id) && id < 2 ** 31 ? await events("and b.id = $2", [id]) : [];
-  if (!event) notFound();
+  if (!event || (entityId === undefined ? !eventType(event.type).offLedger : event.entityId !== entityId || eventType(event.type).offLedger)) notFound();
+  const base = companyPath({ code: event.code });
   const d = await yearData(), c = await consolidated();
   const type = eventType(event.type);
   const ids = new Set(d.entities.map((e) => e.id));
   const result = evaluate(type, event.payload, { isGroupCompany: (x) => ids.has(x) });
   const waiting = event.status === "needs_judgement";
-  const live = event.status !== "void" && (event.status !== "no_entry" || event.pillar2Open);
-  const questions = (waiting ? [...result.posting, ...result.pillar2] : event.pillar2Open ? result.pillar2 : []).map(({ when: _, ...f }) => f);
+  // The company settles the entry; what only Pillar Two needs is answered in the group.
+  const later = event.pillar2Open && !waiting && !type.offLedger;
+  const questions = (waiting ? result.posting : event.pillar2Open && type.offLedger ? result.pillar2 : []).map(({ when: _, ...f }) => f);
   const list = await entries("and j.event_id = $2", [id]);
   const byRule = list.some((e) => e.source === "event");
   const company = c.companies.find((x) => x.id === event.entityId)!;
@@ -33,7 +36,7 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
       <thead><tr><th>필라2 조정</th><th>모델규정</th><th>회사</th><th className="n">증감 {event.currency}</th><th>상태</th></tr></thead>
       <tbody>{rows.map((a, i) => (
         <tr key={i}><td>{itemName(a.item)}</td><td className="name">{ADJUSTMENTS.find((x) => x.code === a.item)!.article}</td><td className="name">{a.owner}</td><td className="n">{money(a.amount)}</td>
-          <td>{a.off ? <>선택하지 않아 제외 (<Link href="/pillar2?tab=elections">선택 바꾸기</Link>)</> : a.assumed ?? "반영"}</td></tr>
+          <td>{a.off ? <>선택하지 않아 제외 (<Link href="/group/pillar2?tab=elections">선택 바꾸기</Link>)</> : a.assumed ?? "반영"}</td></tr>
       ))}</tbody>
     </table></div>
   );
@@ -54,12 +57,13 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
           <h3>모듈에서 입력한 내용</h3>
           <div className="card"><dl className="pairs">{type.fields.map((f) => [<dt key={f.key}>{f.label}</dt>, <dd key={`${f.key}-v`}>{show(f.key)}</dd>])}</dl></div>
         </li>
-        <li data-n="2" className={live && questions.length ? "wait" : undefined}>
-          <h3>{live && questions.length ? "회계의 판단이 필요합니다" : "판단"}</h3>
+        <li data-n="2" className={questions.length > 0 ? "wait" : undefined}>
+          <h3>{questions.length > 0 ? "회계의 판단이 필요합니다" : "판단"}</h3>
           <div className="card stack">
-            {live && questions.length > 0 && <AnswerForm key={questions.map((q) => q.key).join()} action={answerEvent} id={id} type={event.type} questions={questions} submit={waiting ? "답하고 전표 만들기" : "답하기"} />}
-            {waiting && <p className="small">규칙으로 처리하기 어려우면 <Link href={`/journals/new?event=${id}`}>전표를 직접 입력</Link>할 수 있습니다.</p>}
+            {questions.length > 0 && <AnswerForm key={questions.map((q) => q.key).join()} action={answerEvent} id={id} type={event.type} questions={questions} submit={waiting ? "답하고 전표 만들기" : "답하기"} />}
+            {waiting && <p className="small">규칙으로 처리하기 어려우면 <Link href={`${base}/journals/new?event=${id}`}>전표를 직접 입력</Link>할 수 있습니다.</p>}
             {!waiting && (byRule || event.status === "no_entry" ? result.reasons.map((r) => <p key={r}>{r}</p>) : list.length > 0 && <p>회계에서 전표를 직접 입력했습니다.</p>)}
+            {later && <p className="small">필라2 처리는 아직 정하지 않았습니다. <Link href="/group/judgements">그룹의 필라2 판단</Link>에서 답합니다.</p>}
             {event.status === "void" && <p className="soft">취소한 거래입니다.</p>}
           </div>
         </li>
@@ -68,17 +72,17 @@ export default async function EventPage({ params }: { params: Promise<{ id: stri
           {adjustments.length > 0 && <Adjustments rows={adjustments} />}
           {list.length === 0 ? <p className="soft">{event.status === "no_entry" ? "장부는 바뀌지 않아 전표가 없습니다." : "아직 전표가 없습니다."}</p> : (
             <div className="stack">{list.map((e) => (
-              <div key={e.id}><p><Link href={`/journals/${e.id}`}>전표 {e.id}</Link> · {SOURCE[e.source]} <Status value={e.status} /></p><EntryTable entry={e} /></div>
+              <div key={e.id}><p><Link href={`${base}/journals/${e.id}`}>전표 {e.id}</Link> · {SOURCE[e.source]} <Status value={e.status} /></p><EntryTable entry={e} /></div>
             ))}</div>
           )}
         </li>
         <li data-n="4" className={list.some((e) => e.status === "posted") || event.status === "no_entry" ? undefined : "idle"}>
           <h3>이어지는 결과</h3>
-{type.offLedger ? <p><Link href="/pillar2?tab=items">필라2 조정 항목</Link>에만 들어가고 시산표와 연결에는 영향이 없습니다.</p> : <p>
-            <Link href={`/trial-balance?entity=${event.entityId}`}>{event.entity} 시산표</Link>에 더해지고, {company.consolidated
-              ? <><Link href="/consolidation?tab=worksheet">연결정산표</Link>에서 지배기업 몫 {percent(company.effective)}로 이익이 나뉩니다.</>
-              : <><Link href="/consolidation?tab=interests">지분법</Link>으로 지배기업 몫 {percent(company.effective)}만 반영됩니다.</>}
-            {" "}필라2에서는 <Link href="/pillar2?tab=income">{event.entity}의 소득과 대상조세</Link>에 들어갑니다.
+{type.offLedger ? <p><Link href="/group/pillar2?tab=items">필라2 조정 항목</Link>에만 들어가고 시산표와 연결에는 영향이 없습니다.</p> : <p>
+            <Link href={`${base}/trial-balance`}>{event.entity} 시산표</Link>와 <Link href={`${base}/statements`}>별도재무제표</Link>에 들어갑니다. 그룹에서는, {company.consolidated
+              ? <><Link href="/group/consolidation?tab=worksheet">연결정산표</Link>에서 지배기업 몫 {percent(company.effective)}로 이익이 나뉩니다.</>
+              : <><Link href="/group/consolidation?tab=interests">지분법</Link>으로 지배기업 몫 {percent(company.effective)}만 반영됩니다.</>}
+            {" "}필라2에서는 <Link href="/group/pillar2?tab=income">{event.entity}의 소득과 대상조세</Link>에 들어갑니다.
           </p>}
         </li>
       </ol>

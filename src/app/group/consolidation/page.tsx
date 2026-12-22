@@ -1,6 +1,7 @@
-import type { Account } from "../../lib/consolidation/engine.ts";
-import { consolidated, yearData } from "../data.ts";
-import { Head, mm, percent, Tabs } from "../ui.tsx";
+import Link from "next/link";
+import type { Account } from "../../../lib/consolidation/engine.ts";
+import { companyPath, consolidated, yearData } from "../../data.ts";
+import { Head, mm, percent, Tabs } from "../../ui.tsx";
 
 const TABS: [string, string][] = [["statements", "재무제표"], ["worksheet", "연결정산표"], ["entries", "연결조정분개"], ["interests", "지분·영업권"], ["matching", "내부거래 대사"]];
 
@@ -19,8 +20,8 @@ export default async function ConsolidationPage({ searchParams }: { searchParams
   const t = c.totals;
   return (
     <>
-      <Head title="연결회계">확정된 전표에서 바로 계산합니다. 금액 단위는 백만원입니다.</Head>
-      <Tabs current={`/consolidation?tab=${tab}`} items={TABS.map(([k, l]) => [`/consolidation?tab=${k}`, l])} />
+      <Head title="연결회계">각 회사가 확정한 전표에서 바로 계산합니다. 금액 단위는 백만원입니다.</Head>
+      <Tabs current={`/group/consolidation?tab=${tab}`} items={TABS.map(([k, l]) => [`/group/consolidation?tab=${k}`, l])} />
       {errors.length > 0 && <div className="note bad" style={{ marginBottom: 14 }}>계산을 믿을 수 없는 문제가 있습니다.<ul>{errors.map((e) => <li key={e.message}>{e.message}</li>)}</ul></div>}
       {warnings.length > 0 && tab !== "interests" && <div className="note" style={{ marginBottom: 14 }}>확인할 점<ul>{warnings.map((e) => <li key={e.message}>{e.message}</li>)}</ul></div>}
 
@@ -41,7 +42,7 @@ export default async function ConsolidationPage({ searchParams }: { searchParams
       {tab === "worksheet" && (
         <>
           <div className="scroll"><table className="pin pin-last">
-            <thead><tr><th>계정과목</th>{c.scope.map((id) => <th key={id} className="n">{name(id)}</th>)}<th className="n">단순 합계</th>
+            <thead><tr><th>계정과목</th>{c.scope.map((id) => <th key={id} className="n"><Link href={`${companyPath(d.entities.find((e) => e.id === id)!)}/trial-balance`}>{name(id)}</Link></th>)}<th className="n">단순 합계</th>
               {c.eliminations.map((e) => <th key={e.key} className="n">{e.title.replace(" 제거", "")}</th>)}<th className="n strong">연결</th></tr></thead>
             <tbody>{c.rows.map((r) => (
               <tr key={r.account.code}><td className="name">{r.account.name}</td>{r.byCompany.map((x, i) => <td key={c.scope[i]} className="n">{mm(x)}</td>)}<td className="n">{mm(r.simple)}</td>
