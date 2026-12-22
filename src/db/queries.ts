@@ -3,8 +3,10 @@ import { type Account, type Company, consolidate, type Holding } from "../lib/co
 import { zeros } from "../lib/matrix.ts";
 import { type CostMethod, type Holding as Judgement, judgeHolding, type Movement } from "../lib/shares.ts";
 import type { P2Tag } from "../lib/events/types.ts";
-import { type AdjustmentLine, globe, type LedgerLine } from "../lib/pillar2/globe.ts";
+import { type AdjustmentLine, globe, type GlobeResult, type LedgerLine } from "../lib/pillar2/globe.ts";
+import { definition, type ElectionKey, type ElectionRecord, isElected, sameTarget, type Target } from "../lib/pillar2/elections.ts";
 import type { ItemCode } from "../lib/pillar2/items.ts";
+import { type Figures, groupSafeHarbour, type JurisdictionInputs, safeHarbours } from "../lib/pillar2/safe-harbours.ts";
 import { analyse, type EntityFlags, type JurisdictionLaw } from "../lib/pillar2/structure.ts";
 import { topUp, utpr } from "../lib/pillar2/topup.ts";
 import type { Database, Queryable } from "./client.ts";
@@ -21,7 +23,6 @@ export interface Entity extends Company {
 export interface Rule extends JurisdictionLaw {
   jurisdiction: string;
   name: string;
-  cbcrSafeHarbour: boolean;
 }
 
 export const listEntities = (db: Queryable) => db.query<Entity>(
@@ -33,10 +34,14 @@ export const listHoldings = (db: Queryable) => db.query<Holding & { id: number }
   `select id, holder_id as "holderId", investee_id as "investeeId", ratio::float8 as ratio, net_assets_acquired::float8 as "netAssetsAcquired",
           investee_rate::float8 as "investeeRate", holder_rate::float8 as "holderRate" from holdings order by id`);
 export const listRules = (db: Queryable, year: number) => db.query<Rule>(
-  `select jurisdiction, name, iir, qiir, domestic_iir as "domesticIir", self_iir as "selfIir", qutpr, qdmtt, cbcr_safe_harbour as "cbcrSafeHarbour"
+  `select jurisdiction, name, iir, qiir, domestic_iir as "domesticIir", self_iir as "selfIir", qutpr, qdmtt
    from jurisdiction_rules where fiscal_year = $1 order by jurisdiction`, [year]);
 export const listRates = (db: Queryable, year: number) => db.query<{ currency: string; average: number; closing: number }>(
   "select currency, average::float8 as average, closing::float8 as closing from fx_rates where fiscal_year = $1 order by currency", [year]);
+
+export const listElections = (db: Queryable) => db.query<ElectionRecord>(
+  `select id, election, jurisdiction, entity_id as "entityId", election_year as "electionYear", revocation_year as "revocationYear"
+   from p2_election_records order by election_year, id`);
 
 interface Posted {
   entityId: number;
@@ -50,8 +55,8 @@ interface Posted {
 
 export async function loadYear(db: Queryable, year: number) {
   const [settings] = await db.query<{ name: string; currency: string; costMethod: CostMethod }>(`select group_name as name, group_currency as currency, share_cost_method as "costMethod" from settings`);
-  const [fiscalYear] = await db.query<{ year: number; closed: boolean; upeSafeHarbour: boolean; initialPhase: boolean }>(
-    `select year, closed, upe_safe_harbour as "upeSafeHarbour", initial_phase as "initialPhase" from fiscal_years where year = $1`, [year]);
+  const [fiscalYear] = await db.query<{ year: number; closed: boolean; initialPhase: boolean }>(
+    `select year, closed, initial_phase as "initialPhase" from fiscal_years where year = $1`, [year]);
   if (!settings || !fiscalYear) throw new Error(`${year}년 자료가 없습니다.`);
   const entities = await listEntities(db), accounts = await listAccounts(db), holdings = await listHoldings(db);
   const rules = await listRules(db, year), rates = await listRates(db, year);
@@ -68,11 +73,17 @@ export async function loadYear(db: Queryable, year: number) {
     `select seller_id as "sellerId", buyer_id as "buyerId", opening::float8 as opening, closing::float8 as closing, tax_rate::float8 as "taxRate"
      from inventory_profits where fiscal_year = $1`, [year]);
   // They count while their event stands: a reversed, cancelled or unapproved event brings none.
-  const adjustments = await db.query<{ eventId: number; sourceId: number; entityId: number; item: ItemCode; amount: number; election: string | null; assumed: string | null }>(
+  const adjustments = await db.query<{ eventId: number; sourceId: number; entityId: number; item: ItemCode; amount: number; election: ElectionKey | null; assumed: string | null }>(
     `select a.event_id as "eventId", b.entity_id as "sourceId", a.entity_id as "entityId", a.item, a.amount::float8 as amount, a.election, a.assumed
      from p2_adjustments a join business_events b on b.id = a.event_id
      where b.fiscal_year = $1 and b.status in ('posted', 'no_entry') order by a.id`, [year]);
-  const elections = await db.query<{ jurisdiction: string; article: string }>("select jurisdiction, article from p2_elections where fiscal_year = $1", [year]);
+  const elections = await listElections(db);
+  const [yearInputs = { eurRate: null, upeTaxRate: null }] = await db.query<{ eurRate: number | null; upeTaxRate: number | null }>(
+    `select eur_rate::float8 as "eurRate", upe_tax_rate::float8 as "upeTaxRate" from p2_year_inputs where fiscal_year = $1`, [year]);
+  const jurisdictionInputs = await db.query<JurisdictionInputs>(
+    `select jurisdiction, once_out as "onceOut", cbcr_revenue::float8 as "cbcrRevenue", cbcr_profit::float8 as "cbcrProfit", cbcr_tax::float8 as "cbcrTax",
+            revenue_1::float8 as revenue1, income_1::float8 as income1, revenue_2::float8 as revenue2, income_2::float8 as income2
+     from p2_jurisdiction_inputs where fiscal_year = $1`, [year]);
   const securities = await db.query<{ id: number; name: string; issued: number }>("select id, name, issued_shares::float8 as issued from securities order by id");
   const movements = await db.query<Movement & { id: number; entityId: number; securityId: number; eventId: number | null }>(
     `select m.id, m.entity_id as "entityId", m.security_id as "securityId", m.event_id as "eventId", m.kind, m.moved_on::text as date,
@@ -85,8 +96,7 @@ export async function loadYear(db: Queryable, year: number) {
             l.amount::float8 as amount
      from journal_lines l join journal_entries e on e.id = l.entry_id join business_events b on b.id = e.event_id join accounts a on a.code = l.account_code
      where b.fiscal_year = $1 and b.status = 'posted' and e.source = 'event' and l.p2_tag = 'by_holding' and b.payload ? 'security' order by b.event_date, b.id, l.line_no`, [year]);
-  const portfolioElections = new Set((await db.query<{ id: number }>("select entity_id as id from p2_portfolio_elections where fiscal_year = $1", [year])).map((r) => r.id));
-  return { settings, fiscalYear, securities, movements, byHolding, portfolioElections, adjustments, elections, entities, accounts, holdings, rules, rates, lines, historical, inventory };
+  return { settings, fiscalYear, securities, movements, byHolding, adjustments, elections, yearInputs, jurisdictionInputs, entities, accounts, holdings, rules, rates, lines, historical, inventory };
 }
 export type YearData = Awaited<ReturnType<typeof loadYear>>;
 
@@ -101,6 +111,12 @@ export function consolidation(d: YearData) {
   });
 }
 
+/** Whether an election is in force this year. */
+export const electedIn = (d: YearData, key: ElectionKey, target: Partial<Target>) =>
+  isElected(d.elections, d.fiscalYear.year, key, { jurisdiction: null, entityId: null, ...target });
+/** The companies with Article 1.5.3 applied: an Excluded Entity can be treated as a Constituent Entity. */
+const members = (d: YearData): Entity[] => d.entities.map((e) => (e.excluded && electedIn(d, "1.5.3", { entityId: e.id }) ? { ...e, excluded: false } : e));
+
 export interface HoldingResult {
   eventId: number; entityId: number; securityId: number; date: string; description: string;
   /** Amounts of the event in the currency of the company. */
@@ -110,7 +126,7 @@ export interface HoldingResult {
 /** Dividends, valuations and sales of shares outside the group, each judged on the holding at its date. */
 export function judgeHoldings(d: YearData): HoldingResult[] {
   const out = new Map<number, HoldingResult>();
-  const members = d.entities.filter((e) => !e.equityMethod && !e.excluded).map((e) => e.id);
+  const inGroup = members(d).filter((e) => !e.equityMethod && !e.excluded).map((e) => e.id);
   for (const l of d.byHolding) {
     let h = out.get(l.eventId);
     if (!h) {
@@ -118,10 +134,10 @@ export function judgeHoldings(d: YearData): HoldingResult[] {
       // A sale is judged on what was held before it.
       const until = (entityId: number) => d.movements.filter((m) => m.entityId === entityId && m.securityId === l.securityId &&
         (m.date < l.date || (m.date === l.date && !(self?.kind === "dispose" && m.id >= self.id))));
-      const group = members.includes(l.entityId) ? members : [l.entityId];
+      const group = inGroup.includes(l.entityId) ? inGroup : [l.entityId];
       h = {
         eventId: l.eventId, entityId: l.entityId, securityId: l.securityId, date: l.date, description: l.description, dividend: 0, tax: 0, gain: 0,
-        judgement: judgeHolding(until(l.entityId), group.map(until), d.securities.find((s) => s.id === l.securityId)!.issued, l.date, d.portfolioElections.has(l.entityId)),
+        judgement: judgeHolding(until(l.entityId), group.map(until), d.securities.find((s) => s.id === l.securityId)!.issued, l.date, electedIn(d, "3.2.1b", { entityId: l.entityId })),
       };
       out.set(l.eventId, h);
     }
@@ -139,7 +155,7 @@ export function pillar2(d: YearData) {
   for (const h of d.holdings) X0[at.get(h.holderId)!][at.get(h.investeeId)!] = h.ratio;
   d.entities.forEach((e, j) => e.controllerId !== null && (C0[at.get(e.controllerId)!][j] = 1));
   const law: Record<string, JurisdictionLaw> = Object.fromEntries(d.rules.map((r) => [r.jurisdiction, r]));
-  const flags: EntityFlags[] = d.entities.map((e) => ({ ...e, id: e.code, upe: e.isUpe }));
+  const flags: EntityFlags[] = members(d).map((e) => ({ ...e, id: e.code, upe: e.isUpe }));
   const structure = analyse({ entities: flags, X0, C0, law });
 
   const rate = (i: number) => {
@@ -153,8 +169,7 @@ export function pillar2(d: YearData) {
     const r = rate(at.get(l.entityId)!);
     return { ...l, amount: l.amount * r, p2Amount: l.p2Amount === null ? null : l.p2Amount * r };
   });
-  const elected = (entityId: number, article: string) =>
-    d.elections.some((x) => x.article === article && x.jurisdiction === d.entities[at.get(entityId)!].jurisdiction);
+  const elected = (entityId: number, key: ElectionKey) => electedIn(d, key, { jurisdiction: d.entities[at.get(entityId)!].jurisdiction });
   const adjustments: AdjustmentLine[] = d.adjustments
     .filter((a) => !a.election || elected(a.entityId, a.election))
     .map((a) => ({ ...a, amount: a.amount * rate(at.get(a.sourceId)!) }));
@@ -173,20 +188,72 @@ export function pillar2(d: YearData) {
   }
   const base = globe(d.entities.map((e) => e.id), d.accounts, ledger, adjustments, d.fiscalYear.year);
   const item = (k: "income" | "covered" | "sbie" | "tangible") => d.entities.map((e) => base.get(e.id)![k]);
-  const safe = new Set(d.rules.filter((r) => r.cbcrSafeHarbour).map((r) => r.jurisdiction));
-  const top = topUp(structure, {
-    globeIncome: item("income"), coveredTax: item("covered"), sbie: item("sbie"), law,
-    safeHarbour: structure.jur.map((j) => j !== null && safe.has(j)),
+  const tests = safeHarbours(structure, {
+    year: d.fiscalYear.year, figures: figures(d, ledger, base, structure.alpha), inputs: d.jurisdictionInputs, eurRate: d.yearInputs.eurRate,
+    elected: (key, jurisdiction) => electedIn(d, key, { jurisdiction }),
   });
-  const undertaxed = utpr(structure, top.topupTax, {
+  const safe = new Set(tests.flatMap((u) => (u.tcsh.applied || u.deMinimis.applied ? u.members : [])));
+  const groupHarbours = { utprsh: groupHarbour(d, "utprsh"), sbs: groupHarbour(d, "sbs") };
+  const top = topUp(structure, {
+    globeIncome: item("income"), coveredTax: item("covered"), law,
+    sbie: item("sbie").map((x, i) => (structure.jur[i] && electedIn(d, "5.3.1", { jurisdiction: structure.jur[i] }) ? 0 : x)),
+    safeHarbour: structure.jur.map((_, i) => safe.has(i)),
+    group: Object.fromEntries(structure.groupKey.flatMap((key) => (key && electedIn(d, "4.1.5", { jurisdiction: key.split("|")[0] }) ? [[key, { enteElected: true }]] : []))),
+  });
+  // Side-by-Side: neither the IIR nor the UTPR applies to the group. What a QDMTT collects stays.
+  if (groupHarbours.sbs.applied) for (const m of [top.iir, top.iirGross]) for (const row of m) row.fill(0);
+  const undertaxed = utpr(structure, groupHarbours.sbs.applied ? top.topupTax.map(() => 0) : top.topupTax, {
     law, employees: d.entities.map((e) => e.employees), tangible: item("tangible"),
-    upeSafeHarbour: d.fiscalYear.upeSafeHarbour, initialPhase: d.fiscalYear.initialPhase, created: d.entities.map((e) => e.jurisdiction),
+    upeSafeHarbour: groupHarbours.utprsh.applied, initialPhase: d.fiscalYear.initialPhase, created: d.entities.map((e) => e.jurisdiction),
   });
   /** What each company pays itself: a QDMTT on its own share, and the IIR for the companies below it. */
   const payable = d.entities.map((e, i) => ({
     entityId: e.id, qdmtt: top.qdmttTax[i], iir: top.iir[i].reduce((a, b) => a + b, 0), rate: rate(i),
   }));
-  return { structure, base, holdings, ...top, utpr: undertaxed, payable };
+  return { structure, base, holdings, tests, groupHarbours, ...top, utpr: undertaxed, payable };
+}
+export type Pillar2 = ReturnType<typeof pillar2>;
+
+function groupHarbour(d: YearData, key: "utprsh" | "sbs") {
+  const upe = d.entities.find((e) => e.isUpe);
+  const blocked = groupSafeHarbour(key, { year: d.fiscalYear.year, upeJurisdiction: upe?.jurisdiction ?? null, upeTaxRate: d.yearInputs.upeTaxRate });
+  const elected = electedIn(d, key, {});
+  return { blocked, elected, applied: elected && !blocked };
+}
+
+/** What the safe harbour tests look at, from the books of each company. */
+function figures(d: YearData, ledger: LedgerLine[], base: Map<number, GlobeResult>, alpha: number[]): Figures[] {
+  const accounts = new Map(d.accounts.map((a) => [a.code, a])), associates = new Set(d.entities.filter((e) => e.equityMethod).map((e) => e.id));
+  return d.entities.map((e, i) => {
+    const g = base.get(e.id)!, f = { all: 0, dividends: 0, taxes: 0, covered: 0 };
+    for (const l of ledger) {
+      if (l.entityId !== e.id) continue;
+      const a = accounts.get(l.account)!;
+      if (a.category === "revenue") f.all -= l.amount;
+      if (a.role === "dividend_income" && l.partnerId !== null && !associates.has(l.partnerId)) f.dividends -= l.amount;
+      if (a.role === "current_tax" || a.role === "deferred_tax" || a.role === "p2_tax") f.taxes += l.amount;
+      if ((a.role === "current_tax" && l.p2Tag !== "not_covered_tax") || a.role === "deferred_tax") f.covered += l.amount;
+    }
+    return {
+      revenue: f.all - f.dividends, profit: g.fanil + f.taxes - f.dividends,
+      // Uncertain tax positions stay out (GIR2408).
+      tax: f.covered + g.items.GIR2408, sbie: g.sbie,
+      globeRevenue: f.all + Math.min(g.items.GIR2002, 0) + Math.min(g.items.GIR2003, 0), globeIncome: g.income * alpha[i],
+    };
+  });
+}
+
+/** The Top-up Tax the group pays under all three charging rules. */
+export const taxDue = (p: Pillar2) => [...p.qdmttTax, ...p.iir.flat()].reduce((a, b) => a + b, 0) + p.utpr.total;
+
+/** What the group would pay more or less if an election were made this year, or not in force. */
+export function effect(d: YearData, now: Pillar2, key: ElectionKey, target: Target): number {
+  if (!definition(key).calculated) return 0;
+  const year = d.fiscalYear.year;
+  const elections = isElected(d.elections, year, key, target)
+    ? d.elections.filter((r) => !(r.election === key && sameTarget(r, target)))
+    : [...d.elections, { id: 0, election: key, ...target, electionYear: year, revocationYear: null }];
+  return taxDue(pillar2({ ...d, elections })) - taxDue(now);
 }
 
 /** Drafts the Pillar Two tax of the year in the books of the companies that pay it. Returns the number of drafts. */

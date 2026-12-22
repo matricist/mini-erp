@@ -1,5 +1,4 @@
 "use server";
-import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { database } from "../db/client.ts";
 import * as ledger from "../db/ledger.ts";
@@ -8,26 +7,9 @@ import { seed } from "../db/seed.ts";
 import * as start from "../db/start.ts";
 import { EVENT_TYPES, eventType } from "../lib/events/rules.ts";
 import { MODULE_KEYS, P2_TAGS, type Values } from "../lib/events/types.ts";
+import { change, type FormState, number, optional, text } from "./change.ts";
 import { companyPath, currentYear, eventPath } from "./data.ts";
 
-export interface FormState { error?: string; done?: string }
-
-/** Runs a change and turns a failure into a message on the form. */
-async function change(run: () => Promise<string | void>): Promise<FormState> {
-  if (process.env.DEMO_READONLY === "1") return { error: "공개 데모에서는 바꿀 수 없습니다. 내려받아 실행하면 모두 써 볼 수 있습니다." };
-  try {
-    const done = await run();
-    revalidatePath("/", "layout");
-    return { done: done ?? "저장했습니다." };
-  } catch (e) {
-    const code = (e as { code?: string }).code;
-    if (code === "23505") return { error: "이미 등록된 값입니다." };
-    if (code === "23503") return { error: "연결된 자료가 없습니다. 회계연도와 회사를 확인해 주세요." };
-    if (code === "23514") return { error: "입력한 값의 조합이 허용되지 않습니다." };
-    if (code === "22003") return { error: "숫자가 너무 큽니다." };
-    return { error: e instanceof Error ? e.message : "저장하지 못했습니다." };
-  }
-}
 /** The page of an event or an entry. */
 async function pathOf(table: "business_events" | "journal_entries", id: number): Promise<string> {
   const type = table === "business_events" ? "x.type" : "null::text";
@@ -36,14 +18,6 @@ async function pathOf(table: "business_events" | "journal_entries", id: number):
   if (!row) throw new Error("자료를 찾을 수 없습니다.");
   return row.type ? eventPath({ id, type: row.type, code: row.code }) : `${companyPath(row)}/journals/${id}`;
 }
-const text = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
-const optional = (f: FormData, k: string) => (text(f, k) ? Number(text(f, k).replaceAll(",", "")) : null);
-const number = (f: FormData, k: string, label: string) => {
-  const n = optional(f, k);
-  if (n === null || !Number.isFinite(n)) throw new Error(`${label}을(를) 숫자로 입력해 주세요.`);
-  return n;
-};
-
 function checkPlace(jurisdiction: string, currency: string) {
   if (!/^[A-Z]{2}$/.test(jurisdiction)) throw new Error("소재지국은 KR처럼 두 글자로 입력해 주세요.");
   if (!/^[A-Z]{3}$/.test(currency)) throw new Error("통화는 KRW처럼 세 글자로 입력해 주세요.");
@@ -152,20 +126,6 @@ export async function addOpeningLot(_: FormState, f: FormData) {
 export async function setCostMethod(_: FormState, f: FormData) {
   return change(async () => ledger.setCostMethod(await database(), text(f, "method") === "fifo" ? "fifo" : "average"));
 }
-export async function saveElections(_: FormState, f: FormData) {
-  return change(async () => {
-    const year = await currentYear();
-    await (await database()).transaction(async (tx) => {
-      await tx.query("delete from p2_elections where fiscal_year = $1", [year]);
-      await tx.query("delete from p2_portfolio_elections where fiscal_year = $1", [year]);
-      for (const x of f.getAll("portfolio")) await tx.query("insert into p2_portfolio_elections (fiscal_year, entity_id) values ($1, $2)", [year, Number(x)]);
-      for (const x of f.getAll("election")) {
-        const [jurisdiction, article] = String(x).split("|");
-        await tx.query("insert into p2_elections (fiscal_year, jurisdiction, article) values ($1, $2, $3)", [year, jurisdiction, article]);
-      }
-    });
-  });
-}
 
 export async function saveModules(_: FormState, f: FormData) {
   return change(async () => {
@@ -250,11 +210,11 @@ export async function saveRule(_: FormState, f: FormData) {
     if (!/^[A-Z]{2}$/.test(j)) throw new Error("국가는 KR처럼 두 글자로 입력해 주세요.");
     const on = (k: string) => f.get(k) === "on";
     await (await database()).query(
-      `insert into jurisdiction_rules (fiscal_year, jurisdiction, name, iir, qiir, domestic_iir, self_iir, qutpr, qdmtt, cbcr_safe_harbour)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+      `insert into jurisdiction_rules (fiscal_year, jurisdiction, name, iir, qiir, domestic_iir, self_iir, qutpr, qdmtt)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        on conflict (fiscal_year, jurisdiction) do update set name = excluded.name, iir = excluded.iir, qiir = excluded.qiir, domestic_iir = excluded.domestic_iir,
-         self_iir = excluded.self_iir, qutpr = excluded.qutpr, qdmtt = excluded.qdmtt, cbcr_safe_harbour = excluded.cbcr_safe_harbour`,
-      [await currentYear(), j, text(f, "name") || j, on("iir"), on("qiir"), on("domesticIir"), on("selfIir"), on("qutpr"), on("qdmtt"), on("cbcr")]);
+         self_iir = excluded.self_iir, qutpr = excluded.qutpr, qdmtt = excluded.qdmtt`,
+      [await currentYear(), j, text(f, "name") || j, on("iir"), on("qiir"), on("domesticIir"), on("selfIir"), on("qutpr"), on("qdmtt")]);
   });
 }
 export async function saveHistorical(_: FormState, f: FormData) {

@@ -104,3 +104,5 @@ dl.pairs dt { color: var(--soft); } dl.pairs dd { margin: 0; }
   main { padding: 20px 16px 60px; }
   .flow, .flow.four, .flow.five { grid-template-columns: repeat(2, minmax(0, 1fr)); } .flow a { border-left: 0; border-bottom: 1px solid var(--line); }
 }
+.choice { display: flex; gap: 6px 10px; align-items: center; flex-wrap: wrap; }
+.card.two h3 { font-size: 15px; }

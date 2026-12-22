@@ -6,7 +6,8 @@
  *   pillar2:  the entry can be posted, but how it enters the Pillar Two calculation is open.
  */
 import type { Role } from "../consolidation/engine.ts";
-import type { Election, ItemCode } from "../pillar2/items.ts";
+import type { ElectionKey } from "../pillar2/elections.ts";
+import type { ItemCode } from "../pillar2/items.ts";
 
 export type P2Tag =
   | "excluded_dividend" | "included_dividend" | "covered_tax" | "not_covered_tax" | "tax_to_payer"
@@ -61,7 +62,7 @@ export interface Adjustment {
   /** The company it belongs to, where it is not the one that recorded the event. */
   entityId?: number;
   /** Counts only where this election is in force. */
-  election?: Election;
+  election?: ElectionKey;
   /** Set while an answer is missing: how the amount is treated meanwhile. */
   assumed?: string;
 }

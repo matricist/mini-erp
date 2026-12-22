@@ -174,7 +174,7 @@ describe("Pillar Two adjustments", () => {
     const items = Object.fromEntries(Object.entries(after.items).map(([k, x]) => [k, Math.round((x - before.items[k as keyof typeof before.items]) / 1e6)]).filter(([, x]) => x !== 0));
     return { id: e.id, status: e.status, items, income: Math.round((after.income - before.income) / 1e6), covered: Math.round((after.covered - before.covered) / 1e6) };
   };
-  const elect = (...articles: string[]) => Promise.all(articles.map((a) => db.query("insert into p2_elections (fiscal_year, jurisdiction, article) values ($1, 'KR', $2)", [YEAR, a])));
+  const elect = (...articles: string[]) => Promise.all(articles.map((a) => db.query("insert into p2_election_records (election_year, jurisdiction, election) values ($1, 'KR', $2)", [YEAR, a])));
 
   // type, values, income, covered taxes
   it.each([
@@ -259,7 +259,7 @@ describe("Pillar Two adjustments", () => {
     expect((await results()).p.base.get(id.get("ELEC")!)!.items.GIR2018).toBe(0); // its buyers are in other countries
     await db.query("insert into inventory_profits (fiscal_year, seller_id, buyer_id, opening, closing) values ($1, $2, $3, 10, 35)", [YEAR, id.get("ELEC")!, id.get("HQ")!]);
     expect((await results()).p.base.get(id.get("ELEC")!)!.items.GIR2018).toBe(-25);
-    await db.query("delete from p2_elections");
+    await db.query("delete from p2_election_records");
     await db.query("delete from inventory_profits where buyer_id = $1", [id.get("HQ")!]);
   });
   it("adds up to the totals of the return", async () => {
