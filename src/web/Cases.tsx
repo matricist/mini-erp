@@ -26,7 +26,7 @@ export function Cases({ id, variant, back, open }: { id: string | undefined; var
 
 function List() {
   return <>
-    <Head title="Case studies"><p>Small invented groups that show how the rules behave at their edges. Each case compares a few variants that differ in one fact. The engine calculates the figures in the tables when a page opens. None of them are stored.</p></Head>
+    <Head title="Case studies"><p>Small invented groups at the edges of the rules. Each case compares variants that differ in one fact. The engine calculates the figures when a page opens.</p></Head>
     {PARTS.map(([part, title, what]) => <section key={part}>
       <h2>{title}</h2><p className="soft">{what}</p>
       <ul className="card list">{CASES.filter((c) => c.part === part).map((c) => <li key={c.id}><a href={href(`cases/${c.id}`)}>{c.title}</a><p>{c.question}</p></li>)}</ul>

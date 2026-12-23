@@ -59,7 +59,7 @@ export function Chart() {
         </g>
       </svg>
     </div>
-    <p className="soft small">Lines show direct control, and the percentage is the direct interest of the controlling company. {nodes.some((n) => n.skipped) && "A dashed line is indirect control, through as many companies left out of the chart as it says. "}A dashed box is accounted for by the equity method.{extra.size > 0 && " In a box with a plus, another company of the group holds a direct interest too, without direct control. Point at the box or tap it to see the line."}</p>
+    <p className="soft small">Lines show direct control, with the direct interest of the controlling company. {nodes.some((n) => n.skipped) && "A dashed line is indirect control, through as many companies left out of the chart as it says. "}{placed.some((p) => d.entities[index.get(p.id)!].equityMethod) && "A dashed box is accounted for by the equity method."}{extra.size > 0 && " Point at a box with a plus or tap it to see direct interests held without direct control."}</p>
   </>;
 }
 
