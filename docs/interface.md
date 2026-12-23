@@ -14,7 +14,7 @@ The engine takes the figures of one Reporting Fiscal Year and returns the calcul
 ```
 
 - **It is not tied to one ERP.** Tags are defined by what they mean. Where a tag is kept and how it gets there is development inside each company's own ERP.
-- **It does not judge.** It never works out from holding periods whether a dividend is excluded. The tag says so.
+- **It does not judge.** It never works out from holding periods whether a dividend is excluded. The tag says so. For the ERP: a sale of part of a class of shares counts as a sale of the shares acquired last, the one-year period runs for each company, and the 10% test adds up the whole group (Commentary, Chapter 3, para. 40, 43 and 44).
 - **It does not guess a missing tag.** The amount stays in the calculation on a stated assumption and is listed for review.
 - **It covers one year.** Balances from earlier years come in as figures of this year, and what is left goes out again for the ERP to store.
 - **The list of tags follows the inputs of the models** in [oecd-pillar2-dx-model](https://github.com/matricist/oecd-pillar2-dx-model). See [where each model input comes from](#where-each-model-input-comes-from).
@@ -362,7 +362,7 @@ One amount can fall under several rules. The company attaches every tag that is 
 | D05 | D06 | D05 prevails | The exclusions of Article 4.4.1 each take out the same amount in full. It is taken out once, and reported under the one that comes first in the article | 4.1.4, 4.4.1(a)~(e) | [Derived from the rules](https://doi.org/10.1787/4377e89f-en) (Commentary, Chapter 4, para. 18 and 72 to 82) |
 <!-- /overlaps -->
 
-"Stated in the rules" means that the source says so. "Derived from the rules" is our own reading of what the articles do to the amount. Paragraphs of the Commentary were read through Pillar Two Portal and not in the original.
+"Stated in the rules" means that the source says so. "Derived from the rules" is our own reading of what the articles do to the amount. Paragraphs are those of the OECD Consolidated Commentary of 2026, counted within each chapter.
 
 ## Balances brought forward and other amounts that change the tax
 
@@ -709,4 +709,4 @@ The engine cannot find these in the figures of one year, so the company keeps th
 - A tag missing on an account that normally needs none, such as a fine among other expenses, cannot be found from the form of the data.
 - GIR schema 1.0 of January 2025. Exchanges use version 2.0 from 25 June 2028, and the Side-by-Side Safe Harbour can only be reported there.
 
-Articles are those of the OECD Model Rules. They were checked against OECD documents where these could be read, and otherwise on [Pillar Two Portal](https://www.pillartwoportal.com/wiki/full-etr).
+Articles are those of the OECD Model Rules, read with the [Consolidated Commentary of 2026](https://doi.org/10.1787/4377e89f-en).
