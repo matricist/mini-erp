@@ -16,11 +16,8 @@ export const PRESETS: Record<string, Preset> = {
   sap: {
     name: "SAP 예시",
     columns: {
-      journals: {
-        company, year, doc: own("BELNR"), line: own("DOCLN", "BUZEI"), date: own("BUDAT"), account, partner, amount: own("HSL"), currency: own("RHCUR"), text: own("SGTXT"), reference: own("XBLNR"), ledger: own("RLDNR"),
-        code: added("P2CODE"), base: added("P2BASE"), rate: added("P2RATE"),
-      },
-      balances: { company, year, account, partner, opening: own("HSLVT", "OPENING"), closing: ours("CLOSING"), name: accountName },
+      balances: { company, year, account, partner, code: added("P2CODE"), opening: own("HSLVT", "OPENING"), closing: ours("CLOSING"), base: added("P2BASE"), rate: added("P2RATE"), name: accountName },
+      check: { company, year, account, closing: ours("CLOSING"), name: accountName },
       companies: {
         company: own("BUKRS", "RBUKRS"), partner: own("RCOMP"), name: own("BUTXT"), country: own("LAND1"), currency: own("WAERS"), chart, controller: ours("CONTROLLER"), holder: ours("HOLDER"), ratio: ours("RATIO"),
         netAssets: ours("NET_ASSETS"), investeeRate: ours("INVESTEE_RATE"), holderRate: ours("HOLDER_RATE"), kind: ours("KIND"), employees: ours("EMPLOYEES"),

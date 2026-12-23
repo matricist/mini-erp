@@ -1,4 +1,4 @@
-/** A made-up multinational through the whole path, from the file of its ERP to the Top-up Tax, against a calculation that shares no code with it. */
+/** A made-up multinational through the whole path, from the tagged trial balances of its ERP to the Top-up Tax, against a calculation that shares no code with it. */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Database, migrate, openPglite } from "../src/db/client.ts";
 import { loadFiling } from "../src/db/filing.ts";
@@ -26,7 +26,7 @@ afterAll(() => db.close());
 
 describe("a multinational with every tag", () => {
   it("uses each tag of the interface", () => {
-    const used = new Set(book.companies.flatMap((c) => c.docs.flatMap((x) => x[2].flatMap((l) => (l[2] ? [TAGS[l[2]]] : [])))));
+    const used = new Set(book.companies.flatMap((c) => c.docs.flatMap((x) => x[2].flatMap((l) => (l[2]?.split("+") ?? []).map((t) => TAGS[t])))));
     // A01 comes from the default of its account.
     expect(P2_CODES.map((c) => c.code).filter((c) => c !== "A01" && !used.has(c))).toEqual([]);
   });

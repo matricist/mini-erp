@@ -46,28 +46,26 @@ export function rows(b: Book): Record<SheetKind, Cells[]> {
     if (odd.length) throw new Error(`${kind}: ${odd}`);
     return known.map((k) => o[k] ?? "");
   };
-  const rate = (currency: string) => b.rates[currency]?.[0] ?? 1, out: Record<SheetKind, Cells[]> = { companies: [], rates: [], accounts: [], balances: [], journals: [] };
+  const rate = (currency: string) => b.rates[currency]?.[0] ?? 1, out: Record<SheetKind, Cells[]> = { companies: [], rates: [], accounts: [], balances: [], check: [] };
   for (const c of b.companies) {
     out.companies.push(cells("companies", {
       company: c.code, partner: c.code, name: c.name, country: c.country, currency: c.currency, chart: c.chart, controller: c.controller, holder: c.holder, ratio: c.holder && c.share * 100,
       netAssets: c.holder && c.capital, investeeRate: rate(c.currency), holderRate: c.holder && rate(of.get(c.holder)!.currency), kind: c.kind, employees: c.employees,
     }));
-    const sums = new Map<string, [number, number]>(), add = (account: string, partner: Name, amount: number, opening: boolean) => {
-      const key = `${account}|${partner ?? ""}`, s = sums.get(key) ?? [0, 0];
-      sums.set(key, [s[0] + (opening ? amount : 0), s[1] + amount]);
+    // One row for each account, trading partner, tag and rate; amounts with a tag amount stand apart from those without.
+    const sums = new Map<string, { opening: number; closing: number; base: number | null }>(), whole = new Map<string, number>();
+    const add = (account: string, partner: Name, tag: Name, rate: number | null, amount: number, base: number | null, opening: boolean) => {
+      const key = [account, partner ?? "", tag ?? "", rate ?? "", base === null ? "" : "sized"].join("|"), s = sums.get(key) ?? { opening: 0, closing: 0, base: null };
+      sums.set(key, { opening: s.opening + (opening ? amount : 0), closing: s.closing + amount, base: base === null ? s.base : (s.base ?? 0) + base });
+      whole.set(account, (whole.get(account) ?? 0) + amount);
     };
-    for (const [account, amount, partner] of c.opening) add(account, partner, amount, true);
-    c.docs.forEach(([date, text, lines], i) => lines.forEach(([account, amount, tag, base, rate, partner], k) => {
-      add(account, partner, amount, false);
-      out.journals.push(cells("journals", {
-        company: c.code, year: b.year, doc: String(1900000001 + i), line: k + 1, date: date.replaceAll("-", ""), account: accountNumber(b, c.chart, account), partner, amount, currency: c.currency, text,
-        code: tag && TAGS[tag], base, rate,
-      }));
-    }));
-    for (const [key, [opening, closing]] of sums) {
-      const [account, partner] = key.split("|");
-      out.balances.push(cells("balances", { company: c.code, year: b.year, account: accountNumber(b, c.chart, account), partner, opening, closing, name: b.accounts[account][0] }));
+    for (const [account, amount, partner] of c.opening) add(account, partner, null, null, amount, null, true);
+    for (const [, , lines] of c.docs) for (const [account, amount, tag, base, rate, partner] of lines) add(account, partner, tag, rate, amount, base, false);
+    for (const [key, { opening, closing, base }] of sums) {
+      const [account, partner, tag, rate] = key.split("|");
+      out.balances.push(cells("balances", { company: c.code, year: b.year, account: accountNumber(b, c.chart, account), partner, code: tag && tag.split("+").map((t) => TAGS[t]).join(" "), opening, closing, base, rate: rate && Number(rate), name: b.accounts[account][0] }));
     }
+    for (const [account, closing] of whole) out.check.push(cells("check", { company: c.code, year: b.year, account: accountNumber(b, c.chart, account), closing, name: b.accounts[account][0] }));
   }
   for (const [currency, [average, closing]] of Object.entries(b.rates)) out.rates.push(cells("rates", { year: b.year, currency, average, closing }));
   for (const chart of new Set(b.companies.map((c) => c.chart))) for (const [account, [name, target]] of Object.entries(b.accounts)) {

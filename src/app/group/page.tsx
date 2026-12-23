@@ -16,7 +16,7 @@ export default async function GroupHome() {
   ];
   return (
     <>
-      <Head title="그룹 현황">회사들이 확정한 전표를 모아 연결재무제표와 필라2를 계산합니다. {erp ? "ERP 전표를 가져오고 계정을 연결하는 일은 ERP 연동에서 합니다." : "거래와 전표는 각 회사에 들어가서 고칩니다."}</Head>
+      <Head title="그룹 현황">회사들이 확정한 전표를 모아 연결재무제표와 필라2를 계산합니다. {erp ? "시산표를 가져오고 계정을 연결하는 일은 ERP 연동에서 합니다." : "거래와 전표는 각 회사에 들어가서 고칩니다."}</Head>
       <ol className="flow four">
         {steps.map(([href, step, value, note, warn]) => (
           <li key={href} className={warn ? "warn" : undefined}><Link href={href}><span className="step">{step}</span><b>{value}</b><span className="soft small">{note}</span></Link></li>

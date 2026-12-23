@@ -1,6 +1,6 @@
 /** GloBE Income, Adjusted Covered Taxes and the substance-based exclusion of each company, from journal lines and adjustments. */
 import type { Account } from "../consolidation/engine.ts";
-import type { P2Tag } from "../events/types.ts";
+import { ofEstablishment, type P2Tag } from "../events/types.ts";
 import { ADJUSTMENTS, type ItemCode, itemName } from "./items.ts";
 import { sbieRates } from "./topup.ts";
 
@@ -83,10 +83,10 @@ export function globe(entityIds: number[], accounts: Account[], lines: LedgerLin
     if (!g || !a) continue;
     if (a.category === "revenue" || a.category === "expense") g.fanil -= l.amount;
     const other = l.partnerId === null ? undefined : out.get(l.partnerId);
-    if (l.p2Tag === "pe_income" && other) {
+    if (ofEstablishment(l.p2Tag) && other) {
       g.transferred += l.amount; other.transferred -= l.amount;
       move(g.transfers, l.partnerId!, "GIR1701", l.amount); move(other.transfers, l.entityId, "GIR1701", -l.amount);
-      if (a.role === "payroll") other.payroll += l.amount;
+      if (l.p2Tag === "pe_payroll") other.payroll += l.amount;
     }
     switch (a.role) {
       case "current_tax":

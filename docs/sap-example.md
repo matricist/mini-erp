@@ -7,25 +7,20 @@
 ## 이름
 
 <!-- names -->
-#### 원장
+#### 태그별 시산표
 
 | 인터페이스 | 이름 | SAP | 구분 |
 | --- | --- | --- | --- |
 | `company` | 회사코드 | `RBUKRS`, `BUKRS` | SAP 표준 |
 | `year` | 회계연도 | `GJAHR`, `RYEAR` | SAP 표준 |
-| `document` | 전표번호 | `BELNR` | SAP 표준 |
-| `line` | 줄번호 | `DOCLN`, `BUZEI` | SAP 표준 |
-| `date` | 전기일 | `BUDAT` | SAP 표준 |
 | `account` | 계정 | `RACCT`, `HKONT`, `SAKNR` | SAP 표준 |
 | `counterparty` | 상대 그룹사 | `RASSC`, `VBUND` | SAP 표준 |
-| `amount` | 금액 | `HSL` | SAP 표준 |
-| `currency` | 통화 | `RHCUR` | SAP 표준 |
-| `text` | 적요 | `SGTXT` | SAP 표준 |
-| `reference` | 참조번호 | `XBLNR` | SAP 표준 |
-| `ledger` | 원장 구분 | `RLDNR` | SAP 표준 |
 | `tag` | 필라2 태그 | `P2CODE` | **추가 개발** |
+| `opening` | 기초잔액 | `HSLVT`, `OPENING` | SAP 표준 |
+| `closing` | 기말잔액 | `CLOSING` | SAP에 없음 |
 | `tag_amount` | 태그 금액 | `P2BASE` | **추가 개발** |
 | `tag_rate` | 태그 세율 | `P2RATE` | **추가 개발** |
+| `account_name` | 계정 이름 | `TXT50`, `TXT20` | SAP 표준 |
 
 #### 시산표
 
@@ -34,8 +29,6 @@
 | `company` | 회사코드 | `RBUKRS`, `BUKRS` | SAP 표준 |
 | `year` | 회계연도 | `GJAHR`, `RYEAR` | SAP 표준 |
 | `account` | 계정 | `RACCT`, `HKONT`, `SAKNR` | SAP 표준 |
-| `counterparty` | 상대 그룹사 | `RASSC`, `VBUND` | SAP 표준 |
-| `opening` | 기초잔액 | `HSLVT`, `OPENING` | SAP 표준 |
 | `closing` | 기말잔액 | `CLOSING` | SAP에 없음 |
 | `account_name` | 계정 이름 | `TXT50`, `TXT20` | SAP 표준 |
 

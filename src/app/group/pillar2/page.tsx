@@ -15,7 +15,7 @@ import { Head, mm, money, percent, Tabs } from "../../ui.tsx";
 
 const TABS: [string, string][] = [["jurisdictions", "국가별 추가세액"], ["income", "소득과 대상조세"], ["items", "조정 항목"], ["holdings", "주식 배당·손익"], ["allocation", "누가 내는가"]];
 const GROUPS: [ItemGroup, string][] = [["income", "분모: 소득 조정"], ["tax", "분자: 당기세금 조정"], ["deferred", "분자: 이연법인세 조정"]];
-const SOURCE_NAME: Record<ItemSource, string> = { ledger: "전표에서 계산", event: "거래나 ERP 전표에서 자동", manual: "직접 입력" };
+const SOURCE_NAME: Record<ItemSource, string> = { ledger: "전표에서 계산", event: "거래나 시산표에서 자동", manual: "직접 입력" };
 
 export default async function Pillar2({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const q = await searchParams;
@@ -65,7 +65,7 @@ export default async function Pillar2({ searchParams }: { searchParams: Promise<
     <>
       <Head title="필라2 (글로벌최저한세)" action={<ActionForm className="" plain action={draftPillar2} submit="추가세액 전표 만들기" />}>전표에서 국가별 실효세율과 추가세액을 계산하고, 어느 회사가 내는지 정합니다. 금액 단위는 백만원입니다.</Head>
       <Tabs current={`/group/pillar2?tab=${tab}`} items={TABS.map(([k, l]) => [`/group/pillar2?tab=${k}`, l])} />
-      {held > 0 && <p className="note" style={{ marginBottom: 14 }}>인터페이스에 맞지 않아 장부에 넣지 못한 ERP 전표 {held}건은 이 계산에 없습니다. <Link href="/erp/review">검토 필요</Link></p>}
+      {held > 0 && <p className="note" style={{ marginBottom: 14 }}>인터페이스에 맞지 않아 장부에 넣지 못한 시산표 {held}건은 이 계산에 없습니다. <Link href="/erp/review">검토 필요</Link></p>}
       {open.length > 0 && <div className="note" style={{ marginBottom: 14 }}>처리를 정하지 않은 금액이 있어 임시로 계산했습니다. <Link href="/group/judgements">판단하러 가기</Link>
         <ul>{open.map((o, i) => <li key={i}>{o.entity.name} · {o.name}{Math.abs(o.amount) >= 0.5 && ` ${mm(o.amount)}백만원`}: {o.assumed}</li>)}</ul></div>}
 

@@ -22,8 +22,9 @@ function recognise(data: unknown[][], names: Connection): { kind: SheetKind; row
   // The sheet whose required columns are all there; the one that knows most of the headings where several fit.
   const fits = SHEETS.map((s) => ({ s, at: locate(s.kind, data[top], names) }))
     .filter(({ s, at }) => s.columns.every((c, i) => !c.required || at[i] >= 0)).sort((a, b) => b.at.filter((i) => i >= 0).length - a.at.filter((i) => i >= 0).length);
-  // A mapping file needs nothing but the account by rule, which every journal has as well.
-  const found = fits.find(({ s, at }) => s.kind !== "accounts" || at[s.columns.findIndex((c) => c.key === "target")] >= 0);
+  // A mapping file needs nothing but the account by rule, which every other has as well; and a trial balance without a column for tags is the one to check against.
+  const mark: Partial<Record<SheetKind, string>> = { accounts: "target", balances: "code" };
+  const found = fits.find(({ s, at }) => !mark[s.kind] || at[s.columns.findIndex((c) => c.key === mark[s.kind])] >= 0);
   if (!found) return null;
   const rows: Row[] = [];
   data.slice(top + 1).forEach((r, i) => {
@@ -56,8 +57,8 @@ export async function readFile(name: string, bytes: Uint8Array, names: Connectio
     if (found) out[found.kind] = [...(out[found.kind] ?? []), ...found.rows];
   }
   if (!Object.keys(out).length) {
-    const need = SHEETS[0], wanted = need.columns.filter((c) => c.required).map((c) => headingOf(need.kind, c, names));
-    throw new Error(`인터페이스에 맞는 시트를 찾지 못했습니다. 원장이라면 첫 줄에 ${wanted.join(", ")} 열이 있어야 합니다. 열 이름이 다르면 이름 연결에서 회사의 열 이름을 연결해 주세요.`);
+    const need = SHEETS[0], wanted = need.columns.filter((c) => c.required || c.key === "code").map((c) => headingOf(need.kind, c, names));
+    throw new Error(`인터페이스에 맞는 시트를 찾지 못했습니다. 태그별 시산표라면 첫 줄에 ${wanted.join(", ")} 열이 있어야 합니다. 열 이름이 다르면 이름 연결에서 회사의 열 이름을 연결해 주세요.`);
   }
   return out;
 }
@@ -71,13 +72,6 @@ export function toNumber(x: Cell): number | null | undefined {
   // Thousands may be set off by commas; a comma as the decimal sign would be ambiguous and is refused.
   if (!/^[-+]?(\d+|\d{1,3}(,\d{3})+)(\.\d+)?$/.test(s)) return undefined;
   return Number(s.replaceAll(",", ""));
-}
-/** YYYY-MM-DD, or null where it is no date. */
-export function toDate(x: Cell): string | null {
-  const m = String(x ?? "").match(/^(\d{4})[-./]?(\d{2})[-./]?(\d{2})$/);
-  if (!m) return null;
-  const s = `${m[1]}-${m[2]}-${m[3]}`, d = new Date(`${s}T00:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s ? s : null;
 }
 /** Keys compare without leading zeros, which Excel drops and an ERP keeps. */
 export const toKey = (x: Cell) => String(x ?? "").trim().toUpperCase().replace(/^0+(?=\d+$)/, "");
