@@ -1,8 +1,10 @@
 import Link from "next/link";
+import { adviceFor, choiceOf, questionOf } from "../../../db/holdings.ts";
 import { evaluate, eventType } from "../../../lib/events/rules.ts";
 import { answerEvent } from "../../actions.ts";
 import { eventPath, events, pending, yearData } from "../../data.ts";
 import { AnswerForm } from "../../forms.tsx";
+import { HoldingForm } from "../../holding-form.tsx";
 import { Head, money } from "../../ui.tsx";
 
 /** Events whose accounting is settled in the company but whose Pillar Two treatment is open. */
@@ -18,6 +20,7 @@ export default async function Judgements() {
       <div className="stack">{list.map((e) => {
         const type = eventType(e.type);
         const questions = evaluate(type, e.payload, { isGroupCompany: (x) => ids.has(x) }).pillar2.map(({ when: _, ...f }) => f);
+        const asked = questionOf(e, d);
         return (
           <article className="card two" key={`${e.id}-${questions.map((q) => q.key).join()}`}>
             <div>
@@ -25,7 +28,8 @@ export default async function Judgements() {
               <p className="soft">{e.entity} · {type.name} · {e.date}</p>
               <p><b>{money(Number(e.payload.amount))} {e.currency}</b></p>
             </div>
-            <AnswerForm action={answerEvent} id={e.id} type={e.type} questions={questions} submit="답하기" />
+            {asked ? <HoldingForm action={answerEvent} id={e.id} type={e.type} subject={asked.subject} advice={adviceFor(d, asked)} currency={e.currency} choice={choiceOf(asked, e.payload)} />
+              : <AnswerForm action={answerEvent} id={e.id} type={e.type} questions={questions} submit="답하기" />}
           </article>
         );
       })}</div>

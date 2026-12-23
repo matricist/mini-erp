@@ -1,7 +1,7 @@
 /** Reading: everything a year's consolidation and Pillar Two calculation need, and the two results. */
 import { type Account, type Company, consolidate, type Holding } from "../lib/consolidation/engine.ts";
 import { zeros } from "../lib/matrix.ts";
-import { type CostMethod, type Holding as Judgement, judgeHolding, type Movement } from "../lib/shares.ts";
+import { type CostMethod, type Holding as Judgement, judgeHolding, type Movement, pillar2Lots } from "../lib/shares.ts";
 import type { P2Tag } from "../lib/events/types.ts";
 import { type AdjustmentLine, globe, type GlobeResult, type LedgerLine } from "../lib/pillar2/globe.ts";
 import { definition, type ElectionKey, type ElectionRecord, isElected, sameTarget, type Target } from "../lib/pillar2/elections.ts";
@@ -96,7 +96,7 @@ export async function loadYear(db: Queryable, year: number) {
             m.shares::float8 as shares, m.amount::float8 as amount
      from share_movements m left join business_events b on b.id = m.event_id
      where (b.id is null or b.status <> 'void') and extract(year from m.moved_on) <= $1 order by m.moved_on, m.id`, [year]);
-  // Lines whose treatment depends on the size and the age of the holding.
+  // Lines the system used to judge by itself, in years closed since. Now a person chooses: see holdings.ts.
   const byHolding = await db.query<{ eventId: number; entityId: number; securityId: number; date: string; description: string; role: string; amount: number }>(
     `select b.id as "eventId", b.entity_id as "entityId", (b.payload ->> 'security')::int as "securityId", b.event_date::text as date, b.description, a.role,
             l.amount::float8 as amount
@@ -154,21 +154,28 @@ export interface HoldingResult {
   dividend: number; tax: number; gain: number;
   judgement: Judgement;
 }
-/** Dividends, valuations and sales of shares outside the group, each judged on the holding at its date. */
+/** The holding of a company at a date, together with what the rest of the group holds. A sale is judged on what was held before it. */
+export function holdingAt(d: YearData, at: { entityId: number; securityId: number; date: string; eventId: number }) {
+  const inGroup = members(d).filter((e) => !e.equityMethod && !e.excluded).map((e) => e.id);
+  const sold = d.movements.find((m) => m.kind === "dispose" && m.eventId === at.eventId);
+  const until = (entityId: number) => d.movements.filter((m) => m.entityId === entityId && m.securityId === at.securityId && (m.date < at.date || (m.date === at.date && !(sold && m.id >= sold.id))));
+  const group = inGroup.includes(at.entityId) ? inGroup : [at.entityId];
+  const includePortfolio = electedIn(d, "3.2.1b", { entityId: at.entityId });
+  return {
+    includePortfolio,
+    judgement: judgeHolding(until(at.entityId), group.map(until), d.securities.find((s) => s.id === at.securityId)!.issued, at.date, includePortfolio),
+    holders: group.map((id) => ({ name: d.entities.find((e) => e.id === id)!.name, shares: pillar2Lots(until(id)).reduce((s, l) => s + l.shares, 0) })).filter((h) => h.shares > 0),
+  };
+}
+/** The events of a closed year that were judged by the system, each on the holding at its date. */
 export function judgeHoldings(d: YearData): HoldingResult[] {
   const out = new Map<number, HoldingResult>();
-  const inGroup = members(d).filter((e) => !e.equityMethod && !e.excluded).map((e) => e.id);
   for (const l of d.byHolding) {
     let h = out.get(l.eventId);
     if (!h) {
-      const self = d.movements.find((m) => m.eventId === l.eventId);
-      // A sale is judged on what was held before it.
-      const until = (entityId: number) => d.movements.filter((m) => m.entityId === entityId && m.securityId === l.securityId &&
-        (m.date < l.date || (m.date === l.date && !(self?.kind === "dispose" && m.id >= self.id))));
-      const group = inGroup.includes(l.entityId) ? inGroup : [l.entityId];
       h = {
         eventId: l.eventId, entityId: l.entityId, securityId: l.securityId, date: l.date, description: l.description, dividend: 0, tax: 0, gain: 0,
-        judgement: judgeHolding(until(l.entityId), group.map(until), d.securities.find((s) => s.id === l.securityId)!.issued, l.date, electedIn(d, "3.2.1b", { entityId: l.entityId })),
+        judgement: holdingAt(d, l).judgement,
       };
       out.set(l.eventId, h);
     }
@@ -277,7 +284,8 @@ function figures(d: YearData, ledger: LedgerLine[], base: Map<number, GlobeResul
   return d.entities.map((e, i) => {
     const g = base.get(e.id)!, f = { all: 0, dividends: 0, taxes: 0, covered: 0 };
     for (const l of ledger) {
-      if (l.entityId !== e.id) continue;
+      // The income of a permanent establishment counts where it is, not in whose books it stands.
+      if ((l.p2Tag === "pe_income" ? l.partnerId : l.entityId) !== e.id) continue;
       const a = accounts.get(l.account)!;
       if (a.category === "revenue") f.all -= l.amount;
       if (a.role === "dividend_income" && l.partnerId !== null && !associates.has(l.partnerId)) f.dividends -= l.amount;
@@ -285,7 +293,7 @@ function figures(d: YearData, ledger: LedgerLine[], base: Map<number, GlobeResul
       if ((a.role === "current_tax" && l.p2Tag !== "not_covered_tax") || a.role === "deferred_tax") f.covered += l.amount;
     }
     return {
-      revenue: f.all - f.dividends, profit: g.fanil + f.taxes - f.dividends,
+      revenue: f.all - f.dividends, profit: g.fanil + g.transferred + f.taxes - f.dividends,
       // Uncertain tax positions stay out (GIR2408).
       tax: f.covered + g.items.GIR2408, sbie: g.sbie,
       globeRevenue: f.all + Math.min(g.items.GIR2002, 0) + Math.min(g.items.GIR2003, 0), globeIncome: g.income * alpha[i], fanil: g.fanil,

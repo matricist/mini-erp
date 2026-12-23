@@ -26,12 +26,18 @@ export interface AdjustmentLine {
   assumed: string | null;
 }
 
+export interface Move { other: number; basis: string; amount: number }
+/** The rule under which tax on a line belongs to the company at the other end: GIR2301-2309. */
+const ALLOCATED: Partial<Record<P2Tag, string>> = { tax_main_pe: "GIR2301", tax_transparent: "GIR2302", tax_cfc: "GIR2303", tax_hybrid: "GIR2304", tax_to_payer: "GIR2305", tax_from_pe: "GIR2308" };
+
 export interface GlobeResult {
   fanil: number;
   income: number;
   /** Current tax expense in the accounts. */
   currentTax: number;
-  /** Tax on distributions, moved from the recipient to the company that paid the dividend (Article 4.3.2(e)). */
+  /** Income moved between a main entity and its permanent establishment (Article 3.4). */
+  transferred: number;
+  /** Covered Taxes moved to the company whose income they are on, e.g. tax on a dividend to its payer (Articles 4.3.2 and 4.3.4). */
   allocated: number;
   covered: number;
   deferredExpense: number;
@@ -48,24 +54,25 @@ export interface GlobeResult {
   /** Its additions and its reductions, which the return shows apart. */
   additions: Partial<Record<ItemCode, number>>;
   reductions: Partial<Record<ItemCode, number>>;
-  /** What `allocated` consists of, by the company at the other end. */
-  allocations: Map<number, number>;
+  /** What `allocated` and `transferred` consist of, by the company at the other end and the rule. */
+  allocations: Move[];
+  transfers: Move[];
   /** Amounts whose Pillar Two treatment has not been decided, and the treatment used meanwhile. */
   open: { name: string; amount: number; assumed: string }[];
 }
 
 const blank = (): GlobeResult => ({
-  fanil: 0, income: 0, currentTax: 0, allocated: 0, covered: 0, deferredExpense: 0, recast: 0, recastHigher: 0, recastLower: 0, deferred: 0, payroll: 0, tangible: 0, sbie: 0,
-  items: Object.fromEntries(ADJUSTMENTS.map((a) => [a.code, 0])) as Record<ItemCode, number>, additions: {}, reductions: {}, allocations: new Map(), open: [],
+  fanil: 0, income: 0, currentTax: 0, transferred: 0, allocated: 0, covered: 0, deferredExpense: 0, recast: 0, recastHigher: 0, recastLower: 0, deferred: 0, payroll: 0, tangible: 0, sbie: 0,
+  items: Object.fromEntries(ADJUSTMENTS.map((a) => [a.code, 0])) as Record<ItemCode, number>, additions: {}, reductions: {}, allocations: [], transfers: [], open: [],
 });
 function add(g: GlobeResult, item: ItemCode, amount: number) {
   g.items[item] += amount;
   const side = amount > 0 ? g.additions : g.reductions;
   side[item] = (side[item] ?? 0) + amount;
 }
-function allocate(g: GlobeResult, other: number, amount: number) {
-  g.allocated += amount;
-  g.allocations.set(other, (g.allocations.get(other) ?? 0) + amount);
+function move(list: Move[], other: number, basis: string, amount: number) {
+  const m = list.find((x) => x.other === other && x.basis === basis);
+  if (m) m.amount += amount; else list.push({ other, basis, amount });
 }
 
 export function globe(entityIds: number[], accounts: Account[], lines: LedgerLine[], adjustments: AdjustmentLine[], year: number): Map<number, GlobeResult> {
@@ -75,13 +82,20 @@ export function globe(entityIds: number[], accounts: Account[], lines: LedgerLin
     const g = out.get(l.entityId), a = role.get(l.account);
     if (!g || !a) continue;
     if (a.category === "revenue" || a.category === "expense") g.fanil -= l.amount;
+    const other = l.partnerId === null ? undefined : out.get(l.partnerId);
+    if (l.p2Tag === "pe_income" && other) {
+      g.transferred += l.amount; other.transferred -= l.amount;
+      move(g.transfers, l.partnerId!, "GIR1701", l.amount); move(other.transfers, l.entityId, "GIR1701", -l.amount);
+      if (a.role === "payroll") other.payroll += l.amount;
+    }
     switch (a.role) {
       case "current_tax":
         add(g, "GIR2001", l.amount);
         g.currentTax += l.amount;
-        if (l.p2Tag === "tax_to_payer" && l.partnerId !== null && out.has(l.partnerId)) {
-          allocate(g, l.partnerId, -l.amount);
-          allocate(out.get(l.partnerId)!, l.entityId, l.amount);
+        if (l.p2Tag && ALLOCATED[l.p2Tag] && other) {
+          const tax = l.p2Amount ?? l.amount, basis = ALLOCATED[l.p2Tag]!;
+          g.allocated -= tax; other.allocated += tax;
+          move(g.allocations, l.partnerId!, basis, -tax); move(other.allocations, l.entityId, basis, tax);
         } else if (l.p2Tag === "not_covered_tax") add(g, "GIR2405", -l.amount);
         break;
       case "deferred_tax":
@@ -95,7 +109,7 @@ export function globe(entityIds: number[], accounts: Account[], lines: LedgerLin
         break;
       case "dividend_income":
         if (l.p2Tag === "excluded_dividend" || (!l.p2Tag && l.partnerId !== null)) add(g, "GIR2002", l.amount);
-        else if (!l.p2Tag) g.open.push({ name: a.name, amount: -l.amount, assumed: "종목과 보유 내역이 없어 소득에 포함" });
+        else if (!l.p2Tag) g.open.push({ name: a.name, amount: -l.amount, assumed: "제외배당인지 정하지 않아 소득에 포함" });
         break;
       case "equity_income":
         add(g, "GIR2003", l.amount);
@@ -123,7 +137,7 @@ export function globe(entityIds: number[], accounts: Account[], lines: LedgerLin
     g.recast = g.recastHigher + g.recastLower;
     g.deferred = g.deferredExpense + sum("deferred") + g.recast;
     g.items.GIR2416 = g.deferred;
-    g.income = g.fanil + sum("income");
+    g.income = g.fanil + g.transferred + sum("income");
     g.covered = g.currentTax + g.allocated + sum("tax");
     g.sbie = payrollRate * Math.max(g.payroll, 0) + tangibleRate * Math.max(g.tangible, 0);
   }

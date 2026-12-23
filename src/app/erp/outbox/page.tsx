@@ -21,7 +21,7 @@ export default async function Outbox() {
           )))}</tbody>
         </table></div>
       )}
-      <p className="soft small">열 이름은 SAP 전표의 필드 이름입니다. SAP에 올릴 때는 회사 시스템에서 내려받은 업로드 양식에 옮겨야 합니다.</p>
+      <p className="soft small">ERP에 올릴 때는 회사 시스템의 전표 업로드 양식이나 API에 맞춰 옮깁니다. 참조번호는 그대로 두어야 다음에 가져올 때 알아봅니다.</p>
       <h2>신고서</h2>
       <p>추가세액의 계산 근거인 GloBE 정보신고서는 <Link href="/group/gir">필라2 신고서</Link>에서 XML과 엑셀로 내려받습니다.</p>
     </>

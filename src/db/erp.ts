@@ -2,8 +2,10 @@
 import { createHash } from "node:crypto";
 import type { Role } from "../lib/consolidation/engine.ts";
 import { p2Code, type Tagging, treat } from "../lib/erp/codes.ts";
+import { type Connection, plain, tagOf } from "../lib/erp/connection.ts";
+import { PRESETS } from "../lib/erp/presets.ts";
 import { type Cell, readFile, type Row, toDate, toKey, toNumber, type Workbook } from "../lib/erp/read.ts";
-import { isReference, reference } from "../lib/erp/spec.ts";
+import { isReference, reference, type SheetKind, SHEETS } from "../lib/erp/spec.ts";
 import type { Database, Queryable } from "./client.ts";
 import { cents } from "./ledger.ts";
 import { openBooks, setModules } from "./start.ts";
@@ -31,10 +33,20 @@ export interface Reason {
 }
 interface Entity { id: number; name: string; code: string; partner: string; chart: string; currency: string }
 interface Context {
+  names: Connection;
   entities: Entity[];
   years: Map<number, boolean>;
   roles: Map<string, Role | null>;
   map: Map<string, { account: string | null; code: string | null }>;
+}
+
+/** The names and tag values this company has connected with those of the interface. */
+export async function loadConnection(tx: Queryable): Promise<Connection> {
+  const [[s], own, tags] = [await tx.query<{ preset: string | null }>("select erp_preset as preset from settings"), await tx.query<{ sheet: SheetKind; key: string; name: string }>("select sheet, key, name from erp_columns"),
+    await tx.query<{ value: string; code: string }>("select value, code from erp_tags order by value")];
+  const columns: Connection["columns"] = {};
+  for (const c of own) (columns[c.sheet] ??= {})[c.key] = c.name;
+  return { preset: s?.preset ?? null, columns, tags: Object.fromEntries(tags.map((t) => [t.value, t.code])) };
 }
 
 const listErpEntities = (tx: Queryable) => tx.query<Entity>(
@@ -42,6 +54,7 @@ const listErpEntities = (tx: Queryable) => tx.query<Entity>(
 async function context(tx: Queryable): Promise<Context> {
   const accounts = await tx.query<{ chart: string; account: string; code: string | null; p2: string | null }>("select chart, account, account_code as code, p2_code as p2 from erp_accounts");
   return {
+    names: await loadConnection(tx),
     entities: (await listErpEntities(tx)).map((e) => ({ ...e, code: toKey(e.code), partner: toKey(e.partner) })),
     years: new Map((await tx.query<{ year: number; closed: boolean }>("select year, closed from fiscal_years")).map((y) => [y.year, y.closed])),
     roles: new Map((await tx.query<{ code: string; role: Role | null }>("select code, role from accounts")).map((a) => [a.code, a.role])),
@@ -113,11 +126,11 @@ async function load(tx: Queryable, docs: (Doc & { importId: number })[], replace
     entries.push({ ...at, entry_date: d.date, description: d.text || `ERP 전표 ${d.doc}`, source: d.kind === "opening" ? "opening" : "import", import_id: d.importId, erp_hash: h });
     d.lines.forEach((l, i) => {
       const to = c.map.get(`${entity!.chart}|${l.account}`)!, role = c.roles.get(to.account!) ?? null, partner = c.entities.find((e) => l.partner && e.partner === l.partner)?.id ?? null;
-      const tagging = { code: l.code ?? to.code, base: l.base, rate: l.rate };
+      const tagging = { code: tagOf(l.code, c.names) ?? to.code, base: l.base, rate: l.rate };
       // An opening balance has no treatment but the one of its account.
       const t = d.kind === "opening" && role !== "tangible" ? null : treat({ ...tagging, role, amount: l.amount, partner: partner !== null });
       if (t?.issue) done.tagging++;
-      lines.push({ ...at, line_no: i + 1, account_code: to.account, amount: l.amount, partner_id: partner, erp_account: l.account, line_text: l.text || null,
+      lines.push({ ...at, line_no: i + 1, account_code: to.account, amount: l.amount, partner_id: partner, erp_account: l.account, line_text: l.text || null, erp_tag: l.code,
         p2_code: t && tagging.code, p2_base: tagging.base, p2_rate: tagging.rate, p2_tag: t?.tag ?? null, p2_amount: t?.amount ?? null, p2_issue: t?.issue ?? null });
       for (const a of t?.adjustments ?? []) adjustments.push({ ...at, line_no: i + 1, item: a.item, adjustment: a.amount, election: a.election ?? null, assumed: a.assumed ?? null });
     });
@@ -135,9 +148,9 @@ async function load(tx: Queryable, docs: (Doc & { importId: number })[], replace
      from jsonb_to_recordset($1::text::jsonb) as x(entity_id int, fiscal_year int, entry_date date, description text, source text, import_id int, erp_doc text, erp_hash text)`, [json]));
   const join = "join journal_entries e on e.entity_id = x.entity_id and e.fiscal_year = x.fiscal_year and e.erp_doc = x.erp_doc and e.import_id is not null";
   await each(lines, (json) => tx.query(
-    `insert into journal_lines (entry_id, line_no, account_code, amount, partner_id, erp_account, line_text, p2_code, p2_base, p2_rate, p2_tag, p2_amount, p2_issue)
-     select e.id, x.line_no, x.account_code, x.amount, x.partner_id, x.erp_account, x.line_text, x.p2_code, x.p2_base, x.p2_rate, x.p2_tag, x.p2_amount, x.p2_issue
-     from jsonb_to_recordset($1::text::jsonb) as x(entity_id int, fiscal_year int, erp_doc text, line_no int, account_code text, amount numeric, partner_id int, erp_account text, line_text text,
+    `insert into journal_lines (entry_id, line_no, account_code, amount, partner_id, erp_account, line_text, erp_tag, p2_code, p2_base, p2_rate, p2_tag, p2_amount, p2_issue)
+     select e.id, x.line_no, x.account_code, x.amount, x.partner_id, x.erp_account, x.line_text, x.erp_tag, x.p2_code, x.p2_base, x.p2_rate, x.p2_tag, x.p2_amount, x.p2_issue
+     from jsonb_to_recordset($1::text::jsonb) as x(entity_id int, fiscal_year int, erp_doc text, line_no int, account_code text, amount numeric, partner_id int, erp_account text, line_text text, erp_tag text,
        p2_code text, p2_base numeric, p2_rate numeric, p2_tag text, p2_amount numeric, p2_issue text) ${join}`, [json]));
   await each(adjustments, (json) => tx.query(
     `insert into p2_adjustments (entry_id, line_no, entity_id, item, amount, election, assumed) select e.id, x.line_no, x.entity_id, x.item, x.adjustment, x.election, x.assumed
@@ -225,11 +238,12 @@ async function readCompanies(tx: Queryable, rows: Row[], year: number) {
 }
 
 async function readAccounts(tx: Queryable, rows: Row[]) {
+  const names = await loadConnection(tx);
   const accounts = new Set((await tx.query<{ code: string }>("select code from accounts")).map((a) => a.code));
   for (const r of rows) {
-    const target = toKey(r.cells.target), code = text(r.cells.code).toUpperCase(), account = toKey(wanted(r, "계정매핑", "account", "G/L 계정"));
+    const target = toKey(r.cells.target), code = tagOf(text(r.cells.code), names), account = toKey(wanted(r, "계정매핑", "account", "계정"));
     if (target && !accounts.has(target)) throw new Error(`계정매핑 시트 ${r.row}행: 이 도구에 없는 계정입니다: ${target}`);
-    if (code && !p2Code(code)) throw new Error(`계정매핑 시트 ${r.row}행: 규격에 없는 필라2 코드입니다: ${code}`);
+    if (code && !p2Code(code)) throw new Error(`계정매핑 시트 ${r.row}행: 인터페이스에 없는 필라2 태그입니다: ${code}`);
     await tx.query(`insert into erp_accounts (chart, account, name, account_code, p2_code) values ($1, $2, $3, $4, $5)
       on conflict (chart, account) do update set name = case when excluded.name = '' then erp_accounts.name else excluded.name end, account_code = excluded.account_code, p2_code = excluded.p2_code`,
       [text(r.cells.chart).toUpperCase(), account, text(r.cells.name), target || null, code || null]);
@@ -237,6 +251,9 @@ async function readAccounts(tx: Queryable, rows: Row[]) {
 }
 
 function journalDocs(rows: Row[], ledger: string): { docs: Doc[]; other: number } {
+  // Two ledgers read as one would count every document twice.
+  const ledgers = [...new Set(rows.map((r) => text(r.cells.ledger).toUpperCase()).filter(Boolean))];
+  if (!ledger && ledgers.length > 1) throw new Error(`원장이 여럿 들어 있습니다: ${list(ledgers)}. 연결재무제표의 회계기준으로 쓰는 원장 하나를 적어 주세요.`);
   const docs = new Map<string, Doc>();
   let other = 0;
   for (const { row, cells: c } of rows) {
@@ -257,7 +274,7 @@ function journalDocs(rows: Row[], ledger: string): { docs: Doc[]; other: number 
       if (x === undefined) fault(`${label}이(가) 숫자가 아닙니다: ${text(c[key])}`);
       return x ?? null;
     };
-    const amount = read("amount", "금액"), base = read("base", "필라2 기준 금액"), rate = read("rate", "이연법인세 세율");
+    const amount = read("amount", "금액"), base = read("base", "태그 금액"), rate = read("rate", "태그 세율");
     if (amount === null && toNumber(c.amount) !== undefined) fault("금액이 없습니다");
     if (amount === 0) continue; // a statistical line changes nothing
     d.lines.push({ account: toKey(c.account), partner: toKey(c.partner), amount: cents(amount ?? 0), text: text(c.text), code: text(c.code).toUpperCase() || null, base: base === null ? null : cents(base), rate });
@@ -270,7 +287,7 @@ function balances(rows: Row[]): Balance[] {
   const out = new Map<string, Balance>();
   for (const r of rows) {
     const b: Balance = {
-      company: toKey(wanted(r, "시산표", "company", "회사코드")), year: figure(r, "시산표", "year", "회계연도") ?? 0, account: toKey(wanted(r, "시산표", "account", "G/L 계정")), partner: toKey(r.cells.partner),
+      company: toKey(wanted(r, "시산표", "company", "회사코드")), year: figure(r, "시산표", "year", "회계연도") ?? 0, account: toKey(wanted(r, "시산표", "account", "계정")), partner: toKey(r.cells.partner),
       opening: figure(r, "시산표", "opening", "기초잔액") ?? 0, closing: figure(r, "시산표", "closing", "기말잔액") ?? 0,
     };
     const key = [b.company, b.year, b.account, b.partner].join("|"), old = out.get(key);
@@ -308,7 +325,7 @@ async function take(tx: Queryable, fileName: string, book: Workbook, o: Options)
     await tx.query("insert into fx_rates (fiscal_year, currency, average, closing) values ($1, $2, $3, $4) on conflict (fiscal_year, currency) do update set average = excluded.average, closing = excluded.closing", [year, wanted(r, "환율", "currency", "통화").toUpperCase(), average, closing]);
   }
   if (book.accounts) await readAccounts(tx, book.accounts);
-  const { docs, other } = journalDocs(book.journals ?? [], (o.ledger ?? "0L").trim().toUpperCase()), sums = balances(book.balances ?? []), entities = (await context(tx)).entities;
+  const { docs, other } = journalDocs(book.journals ?? [], (o.ledger ?? "").trim().toUpperCase()), sums = balances(book.balances ?? []), entities = (await context(tx)).entities;
   const chart = (company: string) => entities.find((e) => e.code === company)?.chart;
   // Accounts nobody has mapped yet appear in the list to be mapped, with the name the file gives.
   const names = new Map<string, { chart: string; account: string; name: string }>();
@@ -337,16 +354,19 @@ async function take(tx: Queryable, fileName: string, book: Workbook, o: Options)
 }
 
 export async function importFile(db: Database, fileName: string, bytes: Uint8Array, o: Options) {
-  const book = await readFile(fileName, bytes);
+  const book = await readFile(fileName, bytes, await loadConnection(db));
   return db.transaction((tx) => take(tx, fileName, book, o));
 }
 /** Opens the books of a group from a file that names its companies. */
-export async function startFromErp(db: Database, fileName: string, bytes: Uint8Array, g: { name: string; currency: string; year: number; ledger?: string }, then?: (tx: Queryable) => Promise<void>) {
-  const book = await readFile(fileName, bytes);
+export async function startFromErp(db: Database, fileName: string, bytes: Uint8Array, g: { name: string; currency: string; year: number; ledger?: string; /** Names the file uses: a key of PRESETS, or those of the interface. */ preset?: string | null }, then?: (tx: Queryable) => Promise<void>) {
+  const preset = g.preset || null;
+  if (preset && !PRESETS[preset]) throw new Error("열 이름의 예시를 찾을 수 없습니다.");
+  const book = await readFile(fileName, bytes, { preset, columns: {}, tags: {} });
   if (!book.companies?.length) throw new Error("처음 올리는 파일에는 회사 시트가 있어야 합니다. 양식을 내려받아 확인해 주세요.");
   return db.transaction(async (tx) => {
     if ((await tx.query("select 1 from settings")).length) throw new Error("이미 자료가 있습니다.");
     await openBooks(tx, g);
+    await tx.query("update settings set erp_preset = $1", [preset]);
     const done = await take(tx, fileName, book, g);
     if (!(await tx.query("select 1 from entities where is_upe")).length) throw new Error("회사 시트의 구분에 최종모기업(UPE)이 하나 있어야 합니다.");
     await then?.(tx);
@@ -382,11 +402,11 @@ export function cancelImport(db: Database, id: number): Promise<void> {
   });
 }
 
-interface Booked extends Tagging { entry: number; line: number; entity: number; chart: string; account: string; target: string; amount: number; partner: boolean; role: Role | null; opening: boolean }
+interface Booked extends Tagging { entry: number; line: number; entity: number; chart: string; account: string; target: string; amount: number; partner: boolean; role: Role | null; opening: boolean; /** The tag as the ERP sent it. */ sent: string | null }
 /** Lines read from the ERP, in years that are open. */
 const bookedLines = (tx: Queryable, where: string, params: (string | number | boolean | null)[]) => tx.query<Booked>(
   `select l.entry_id as entry, l.line_no as line, e.entity_id as entity, n.erp_chart as chart, l.erp_account as account, l.account_code as target, l.amount::float8 as amount, l.partner_id is not null as partner, a.role,
-          e.source = 'opening' as opening, l.p2_code as code, l.p2_base::float8 as base, l.p2_rate::float8 as rate
+          e.source = 'opening' as opening, l.erp_tag as sent, l.p2_code as code, l.p2_base::float8 as base, l.p2_rate::float8 as rate
    from journal_lines l join journal_entries e on e.id = l.entry_id join entities n on n.id = e.entity_id join accounts a on a.code = l.account_code join fiscal_years y on y.year = e.fiscal_year
    where e.import_id is not null and not y.closed and ${where} order by l.entry_id, l.line_no`, params);
 
@@ -407,8 +427,8 @@ export function decide(db: Database, o: { entryId: number; lineNo: number; taggi
     const lines = await bookedLines(tx, `((l.entry_id = $1 and l.line_no = $2) or ($3::boolean and l.p2_issue is not null and (e.entity_id, e.fiscal_year, l.erp_account)
       = (select y.entity_id, y.fiscal_year, x.erp_account from journal_lines x join journal_entries y on y.id = x.entry_id where x.entry_id = $1 and x.line_no = $2)))`, [o.entryId, o.lineNo, o.alike ?? false]);
     if (!lines.length) throw new Error("ERP에서 가져온 전표 줄을 찾을 수 없습니다. 마감한 연도인지 확인해 주세요.");
-    if (!o.tagging.code) throw new Error("필라2 코드를 골라 주세요.");
-    if (o.alike && lines.length > 1 && o.tagging.base !== null) throw new Error("기준 금액은 줄마다 다르므로 여러 줄에 한꺼번에 넣을 수 없습니다.");
+    if (!o.tagging.code) throw new Error("필라2 태그를 골라 주세요.");
+    if (o.alike && lines.length > 1 && o.tagging.base !== null) throw new Error("태그 금액은 줄마다 다르므로 여러 줄에 한꺼번에 넣을 수 없습니다.");
     for (const l of lines) {
       const { issue } = treat({ ...l, ...o.tagging });
       if (issue) throw new Error(`${issue}.`);
@@ -416,7 +436,7 @@ export function decide(db: Database, o: { entryId: number; lineNo: number; taggi
     }
     if (o.always) {
       const c = p2Code(o.tagging.code)!;
-      if (c.base?.required || c.rate?.required) throw new Error("기준 금액이나 세율이 필요한 코드는 계정의 기본값으로 쓸 수 없습니다.");
+      if (c.base?.required || c.rate?.required) throw new Error("태그 금액이나 세율이 필요한 태그는 계정의 기본값으로 쓸 수 없습니다.");
       await tx.query("update erp_accounts set p2_code = $3 where chart = $1 and account = $2", [lines[0].chart, lines[0].account, o.tagging.code]);
     }
     return lines.length;
@@ -429,7 +449,7 @@ export async function mapAccounts(db: Database, rows: { chart: string; account: 
     const roles = (await context(tx)).roles;
     for (const r of rows) {
       const account = toKey(r.account);
-      if (r.code && !p2Code(r.code)) throw new Error(`규격에 없는 필라2 코드입니다: ${r.code}`);
+      if (r.code && !p2Code(r.code)) throw new Error(`인터페이스에 없는 필라2 태그입니다: ${r.code}`);
       if (!account) throw new Error("ERP 계정 번호를 입력해 주세요.");
       const lines = await bookedLines(tx, "n.erp_chart = $1 and l.erp_account = $2", [r.chart, account]);
       if (!r.target && lines.length) throw new Error(`${account} 계정으로 가져온 전표가 있어 매핑을 비울 수 없습니다.`);
@@ -442,6 +462,46 @@ export async function mapAccounts(db: Database, rows: { chart: string; account: 
     }
     return recheckIn(tx);
   });
+}
+/** Connects the names and tag values of the company with the interface. Lines read before follow, in the years that are open, unless accounting has chosen their tag. */
+export function saveConnection(db: Database, next: Connection): Promise<{ lines: number }> {
+  return db.transaction(async (tx) => {
+    const before = await loadConnection(tx);
+    if (next.preset && !PRESETS[next.preset]) throw new Error("열 이름의 예시를 찾을 수 없습니다.");
+    await tx.query("update settings set erp_preset = $1", [next.preset]);
+    await tx.query("delete from erp_columns");
+    for (const s of SHEETS) {
+      const seen = new Set<string>();
+      for (const c of s.columns) {
+        const name = next.columns[s.kind]?.[c.key]?.trim();
+        if (!name) continue;
+        if (seen.has(plain(name))) throw new Error(`${s.name} 시트에서 열 이름 ${name}을(를) 두 번 연결했습니다.`);
+        seen.add(plain(name));
+        await tx.query("insert into erp_columns (sheet, key, name) values ($1, $2, $3)", [s.kind, c.key, name]);
+      }
+    }
+    await tx.query("delete from erp_tags");
+    for (const [value, code] of Object.entries(next.tags)) {
+      if (!plain(value)) throw new Error("연결할 회사의 태그 값을 적어 주세요.");
+      if (!p2Code(code)) throw new Error(`${value}에 연결할 태그를 골라 주세요.`);
+      await tx.query("insert into erp_tags (value, code) values ($1, $2) on conflict (value) do update set code = excluded.code", [plain(value), code]);
+    }
+    const names = await loadConnection(tx);
+    let lines = 0;
+    for (const l of await bookedLines(tx, "l.erp_tag is not null", [])) {
+      const code = tagOf(l.sent, names);
+      if (l.opening || code === l.code || tagOf(l.sent, before) !== l.code) continue;
+      await settle(tx, { ...l, code });
+      lines++;
+    }
+    return { lines };
+  });
+}
+/** Tag values the ERP has sent that nobody has connected. */
+export async function unknownTags(db: Queryable): Promise<{ value: string; lines: number }[]> {
+  const names = await loadConnection(db);
+  const sent = await db.query<{ value: string; lines: number }>("select l.erp_tag as value, count(*)::int as lines from journal_lines l where l.erp_tag is not null group by 1 order by 1");
+  return sent.filter((t) => !p2Code(tagOf(t.value, names)));
 }
 export function nameCompany(db: Database, e: { id: number; code: string; partner: string; chart: string }): Promise<Summary> {
   return db.transaction(async (tx) => {

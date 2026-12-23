@@ -13,7 +13,7 @@ export default async function Inbox({ params }: { params: Promise<{ code: string
   const d = await yearData(), solo = await alone(), erp = await fromErp(), ids = new Set(d.entities.map((e) => e.id));
   return (
     <>
-      <Head title="판단 필요">{erp ? "규격에 맞지 않는 ERP 전표와, 정보가 모자란 모듈 거래입니다." : "모듈에서 넘어왔지만 정보가 모자란 거래입니다. 답을 고르면 전표가 만들어집니다."}</Head>
+      <Head title="판단 필요">{erp ? "인터페이스에 맞지 않는 ERP 전표와, 정보가 모자란 모듈 거래입니다." : "모듈에서 넘어왔지만 정보가 모자란 거래입니다. 답을 고르면 전표가 만들어집니다."}</Head>
       {list.length === 0 && !erp && <p className="card">모든 거래가 정리되었습니다.</p>}
       {erp && list.length > 0 && <h2>모듈 거래</h2>}
       <div className="stack">{list.map((e) => {

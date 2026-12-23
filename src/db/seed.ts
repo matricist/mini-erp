@@ -106,8 +106,8 @@ const EVENTS: E[] = [
   ["JV", "current_tax", "12-31", "법인세", { amount: 1_700, nature: "income" }],
   // 그룹 밖 주식: 사실만 기록하고, 처분원가와 필라2 보유기간은 따로 계산한다
   ["HQ", "share_purchase", "03-03", "대한부품 추가 취득", { amount: 3_600, shares: 30_000, security: 1 }],
-  ["HQ", "dividend_received", "04-30", "대한부품 결산배당", { amount: 900, source: "earnings", security: 1 }],
-  ["HQ", "share_disposal", "09-05", "대한부품 일부 처분", { amount: 1_300, shares: 10_000, measure: "pl", security: 1 }],
+  ["HQ", "dividend_received", "04-30", "대한부품 결산배당", { amount: 900, source: "earnings", security: 1, treatment: "partial", excluded: 600 }],
+  ["HQ", "share_disposal", "09-05", "대한부품 일부 처분", { amount: 1_300, shares: 10_000, measure: "pl", security: 1, treatment: "included" }],
   // 필라2 조정이 생기는 거래
   ["ELEC", "pension", "12-31", "퇴직연금", { amount: 2_500, contribution: 1_900, fund: "fund", location: "local" }],
   ["ELEC", "stock_compensation", "12-31", "임원 주식보상", { amount: 900, deduction: 1_300, location: "local" }],

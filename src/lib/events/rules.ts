@@ -1,5 +1,6 @@
 import type { Role } from "../consolidation/engine.ts";
 import { ADJUSTMENTS, type ItemCode } from "../pillar2/items.ts";
+import { type Subject, TREATMENTS } from "../pillar2/advice.ts";
 import type { Adjustment, Context, EventType, Field, Line, P2Tag, Values } from "./types.ts";
 
 const num = (v: Values, k: string) => Number(v[k] ?? 0) || 0;
@@ -36,11 +37,19 @@ const measure: Field = {
   question: "당기손익-공정가치 주식인가요, 기타포괄손익-공정가치 주식인가요?",
   why: "평가·처분손익이 순이익에 들어가는지 기타포괄손익에 들어가는지가 달라집니다 (K-IFRS 1109). 한 번 답하면 이 회사의 같은 종목에 계속 씁니다.",
 };
-const shareGain = (v: Values, gain: number): Line =>
-  v.measure === "oci" ? { role: "oci", amount: -gain } : { role: "investment_gain", amount: -gain, p2Tag: "by_holding" };
+const options = (subject: Subject) => Object.entries(TREATMENTS[subject]) as [string, string][];
+const gainTreatment: Field = {
+  key: "treatment", label: "필라2 처리", kind: "select", need: "pillar2", advised: true, options: options("gain"),
+  question: "제외지분손익인가요?",
+  why: "그룹 전체 지분율이 10% 이상인 주식의 손익은 필라2 소득에서 뺍니다 (모델규정 3.2.1(c)).",
+  when: (v) => v.measure === "pl" && !blank(v.carrying) && num(v, "amount") !== num(v, "carrying"),
+};
+const shareGain = (v: Values, gain: number): Line => ({ role: v.measure === "oci" ? "oci" : "investment_gain", amount: -gain });
 const shareGainReason = (v: Values) => [v.measure === "oci"
   ? "기타포괄손익은 회계상 순이익에 없으므로 필라2에서도 조정하지 않습니다."
-  : "그룹 전체 지분율이 10% 이상이면 필라2 소득에서 뺍니다 (3.2.1(c)). 지분율은 그룹의 필라2에서 판정합니다."];
+  : "그룹 전체 지분율이 10% 이상이면 필라2 소득에서 뺍니다 (3.2.1(c)). 제안을 보고 사람이 정합니다."];
+const shareGainAdjustments = (v: Values, gain: number): Adjustment[] => v.measure === "oci" || !gain || v.treatment === "included" ? []
+  : v.treatment === "excluded" ? [{ item: "GIR2003", amount: -gain }] : [{ item: "GIR2003", amount: 0, assumed: "제외지분손익인지 정하지 않아 소득에 포함" }];
 /** Deferred tax that the Total Deferred Tax Adjustment Amount leaves out, by its origin. */
 const DEFERRED_ITEM: Record<string, ItemCode> = {
   excluded: "GIR2501", disallowed: "GIR2502", unclaimed: "GIR2503", valuation: "GIR2504", rate_change: "GIR2505", credit: "GIR2506",
@@ -55,7 +64,7 @@ export const EVENT_TYPES: EventType[] = [
       {
         key: "security", label: "종목 (외부 주식이면 선택)", kind: "security", need: "posting",
         question: "어느 종목의 배당인가요?",
-        why: "보유 주식에 등록한 종목 중에서 고릅니다. 종목을 알면 취득 기록으로 지분율과 보유기간을 계산해 필라2의 제외배당 여부를 정합니다 (모델규정 3.2.1(b)).",
+        why: "보유 주식에 등록한 종목 중에서 고릅니다. 종목을 알면 취득 기록으로 지분율과 보유기간을 계산해 필라2의 제외배당 여부를 제안합니다 (모델규정 3.2.1(b)).",
         when: (v, ctx) => !inGroup(v, ctx),
       },
       { ...amount, label: "배당금 총액 (원천징수 전)" },
@@ -66,15 +75,31 @@ export const EVENT_TYPES: EventType[] = [
         question: "배당 재원이 이익잉여금인가요, 자본준비금인가요?",
         why: "이익잉여금 배당은 배당금수익이고, 자본준비금을 돌려받은 것이면 투자주식 장부금액에서 뺍니다.",
       },
+      {
+        key: "treatment", label: "필라2 처리", kind: "select", need: "pillar2", advised: true, options: options("dividend"),
+        question: "제외배당인가요?",
+        why: "그룹 지분율이 10% 이상이거나 1년 이상 보유한 주식의 배당은 필라2 소득에서 뺍니다 (모델규정 3.2.1(b)).",
+        when: (v, ctx) => !inGroup(v, ctx) && v.source === "earnings",
+      },
+      {
+        key: "excluded", label: "배당 중 제외배당 금액", kind: "money", need: "pillar2", advised: true,
+        question: "제외배당은 얼마인가요?", when: (v) => v.treatment === "partial",
+      },
     ],
     build(v, ctx) {
       const gross = num(v, "amount"), tax = num(v, "withholding"), p = id(v, "partner"), group = inGroup(v, ctx);
+      const outside = !group && v.source !== "premium";
+      if (outside && v.treatment === "partial" && num(v, "excluded") > gross) throw new Error("제외배당 금액은 배당금 총액보다 클 수 없습니다.");
+      // What a person has chosen to leave out of GloBE Income.
+      const out = !outside ? 0 : v.treatment === "excluded" ? gross : v.treatment === "partial" ? num(v, "excluded") : 0;
+      const tag = (all: P2Tag, not: P2Tag) => (blank(v.treatment) ? undefined : out === gross ? all : not);
+      const adjustments: Adjustment[] = out && out !== gross ? [{ item: "GIR2002", amount: -out }, { item: "GIR2405", amount: (-tax * out) / gross }] : [];
       const lines: Line[] = [{ role: "cash", amount: gross - tax }];
       const reasons: string[] = [];
       if (tax) {
         lines.push({
           role: "current_tax", amount: tax, partnerId: group ? p : null,
-          p2Tag: group ? "tax_to_payer" : v.source === "premium" ? "not_covered_tax" : "by_holding",
+          p2Tag: group ? "tax_to_payer" : v.source === "premium" ? "not_covered_tax" : tag("not_covered_tax", "covered_tax"),
         });
         if (group) reasons.push("그룹사 배당의 원천세는 배당을 지급한 회사의 대상조세로 배분합니다 (4.3.2(e)).");
         else reasons.push("필라2 소득에서 빠지는 배당에 붙은 세금은 대상조세에서도 뺍니다 (4.1.3(a)).");
@@ -85,13 +110,13 @@ export const EVENT_TYPES: EventType[] = [
       } else {
         lines.push({
           role: "dividend_income", amount: -gross, partnerId: p,
-          p2Tag: group ? "excluded_dividend" : "by_holding",
+          p2Tag: group ? "excluded_dividend" : tag("excluded_dividend", "included_dividend"),
         });
         reasons.push("재원이 이익잉여금이므로 배당금수익으로 인식했습니다.");
-        if (!group) reasons.push("필라2의 제외배당 여부는 배당일의 그룹 지분율과 주식별 보유기간으로 그룹에서 판정합니다 (3.2.1(b)).");
+        if (!group) reasons.push("필라2의 제외배당 여부는 배당일의 그룹 지분율과 주식별 보유기간에 달려 있습니다 (3.2.1(b)). 제안을 보고 사람이 정합니다.");
         if (group) reasons.push("그룹사 배당이므로 연결에서 제거되고, 필라2에서는 제외배당입니다.");
       }
-      return { lines, reasons };
+      return { lines, reasons, adjustments };
     },
   },
   {
@@ -112,21 +137,22 @@ export const EVENT_TYPES: EventType[] = [
   },
   {
     key: "share_disposal", module: "investment", name: "주식 처분", shares: () => "dispose",
-    fields: [security, { ...amount, label: "처분대금" }, { ...shares, label: "처분한 주식 수" }, { ...carrying, label: "처분한 주식의 장부금액" }, measure],
+    fields: [security, { ...amount, label: "처분대금" }, { ...shares, label: "처분한 주식 수" }, { ...carrying, label: "처분한 주식의 장부금액" }, measure, gainTreatment],
     build(v) {
       const gain = num(v, "amount") - num(v, "carrying");
       return {
         lines: [{ role: "cash", amount: num(v, "amount") }, { role: "investment", amount: -num(v, "carrying") }, shareGain(v, gain)],
         reasons: ["처분한 주식의 장부금액은 회계의 원가흐름 가정으로 계산했습니다.", ...shareGainReason(v)],
+        adjustments: shareGainAdjustments(v, gain),
       };
     },
   },
   {
     key: "share_valuation", module: "investment", name: "주식 공정가치 평가", shares: () => "value",
-    fields: [security, { ...amount, label: "보유한 주식 전체의 공정가치" }, { ...carrying, label: "평가 전 장부금액" }, measure],
+    fields: [security, { ...amount, label: "보유한 주식 전체의 공정가치" }, { ...carrying, label: "평가 전 장부금액" }, measure, gainTreatment],
     build(v) {
       const gain = num(v, "amount") - num(v, "carrying");
-      return { lines: [{ role: "investment", amount: gain }, shareGain(v, gain)], reasons: ["공정가치와 장부금액의 차이가 평가손익입니다.", ...shareGainReason(v)] };
+      return { lines: [{ role: "investment", amount: gain }, shareGain(v, gain)], reasons: ["공정가치와 장부금액의 차이가 평가손익입니다.", ...shareGainReason(v)], adjustments: shareGainAdjustments(v, gain) };
     },
   },
   {

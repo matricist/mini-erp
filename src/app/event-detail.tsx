@@ -4,11 +4,14 @@ import { bookFields, bookText } from "../lib/events/books.ts";
 import { evaluate, eventType } from "../lib/events/rules.ts";
 import { MODULES } from "../lib/events/types.ts";
 import { ADJUSTMENTS, itemName } from "../lib/pillar2/items.ts";
+import { adviceFor, choiceOf, questionOf } from "../db/holdings.ts";
 import { electedIn, judgeHoldings } from "../db/queries.ts";
+import { differs } from "../lib/pillar2/advice.ts";
 import { answerEvent, voidEvent } from "./actions.ts";
 import { companyPath, consolidated, entries, events, yearData, inGroup } from "./data.ts";
 import { EntryTable } from "./entry-table.tsx";
 import { ActionForm, AnswerForm } from "./forms.tsx";
+import { HoldingForm } from "./holding-form.tsx";
 import { Head, money, percent, SOURCE, Status } from "./ui.tsx";
 
 /** The path of one event: input, judgement, entry, and what follows. Shown in its company, or in the group without one. */
@@ -44,9 +47,13 @@ export async function EventDetail({ id: raw, entityId }: { id: string; entityId?
     </table></div>
   );
   // How the group judged a holding of shares; the event itself carries only facts.
-  const holding = solo ? undefined : judgeHoldings(d).find((h) => h.eventId === id);
+  const judged = solo ? undefined : judgeHoldings(d).find((h) => h.eventId === id); // by the system, in a closed year
+  // A dividend or a gain of shares: the suggestion, and what the person who entered it chooses.
+  const asked = solo || judged || waiting || event.status === "void" || !byRule ? null : questionOf(event, d);
+  const advice = asked && adviceFor(d, asked), choice = asked && choiceOf(asked, event.payload);
   const show = (key: string) => {
     const f = fields.find((x) => x.key === key)!, v = event.payload[key];
+    if (v == null && f.advised) return <span className="soft">{key === "excluded" ? "해당 없음" : "정하지 않음"}</span>;
     if (v == null) return <span className="soft">입력하지 않음</span>;
     if (f.kind === "select") return f.options!.find(([o]) => o === v)?.[1];
     if (f.kind === "security") return d.securities.find((x) => x.id === Number(v))?.name;
@@ -70,8 +77,12 @@ export async function EventDetail({ id: raw, entityId }: { id: string; entityId?
             {questions.length > 0 && <AnswerForm key={questions.map((q) => q.key).join()} action={answerEvent} id={id} type={event.type} questions={questions} securities={d.securities} submit={waiting ? "답하고 전표 만들기" : "답하기"} />}
             {waiting && <p className="small">규칙으로 처리하기 어려우면 <Link href={`${base}/journals/new?event=${id}`}>전표를 직접 입력</Link>할 수 있습니다.</p>}
             {!waiting && (byRule || event.status === "no_entry" ? reasons.map((r) => <p key={r}>{r}</p>) : list.length > 0 && <p>회계에서 전표를 직접 입력했습니다.</p>)}
-            {later && <p className="small">필라2 처리는 아직 정하지 않았습니다. <Link href="/group/judgements">그룹의 필라2 판단</Link>에서 답합니다.</p>}
-            {holding && <p>필라2 판정: 그룹 지분율 {percent(holding.judgement.groupShare)}{holding.dividend ? `, 배당 중 ${percent(holding.judgement.excluded)}가 제외배당입니다.` : holding.judgement.major ? "이므로 손익을 필라2 소득에서 뺍니다." : "이므로 손익을 필라2 소득에 그대로 둡니다."} <Link href="/group/pillar2?tab=holdings">근거 보기</Link></p>}
+            {later && !asked && <p className="small">필라2 처리는 아직 정하지 않았습니다. <Link href="/group/judgements">그룹의 필라2 판단</Link>에서 답합니다.</p>}
+            {judged && <p>필라2 자동 판정(이전 방식): 그룹 지분율 {percent(judged.judgement.groupShare)}{judged.dividend ? `, 배당 중 ${percent(judged.judgement.excluded)}가 제외배당입니다.` : judged.judgement.major ? "이므로 손익을 필라2 소득에서 뺍니다." : "이므로 손익을 필라2 소득에 그대로 둡니다."} <Link href="/group/pillar2?tab=holdings">근거 보기</Link></p>}
+            {asked && advice && choice && differs(advice, choice) && <p style={{ color: "var(--warn)" }}>고른 처리가 제안과 다릅니다. 계산에는 고른 것을 씁니다.</p>}
+            {asked && advice && (choice
+              ? <details><summary>필라2 처리의 근거 보기, 다시 정하기</summary><HoldingForm action={answerEvent} id={id} type={event.type} subject={asked.subject} advice={advice} currency={event.currency} choice={choice} /></details>
+              : <HoldingForm action={answerEvent} id={id} type={event.type} subject={asked.subject} advice={advice} currency={event.currency} choice={null} />)}
             {event.status === "void" && <p className="soft">취소한 거래입니다.</p>}
           </div>
         </li>

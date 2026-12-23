@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { advise, differs, type Facts } from "../src/lib/pillar2/advice.ts";
 import { heldForYear, judgeHolding, type Movement, pillar2Lots, position } from "../src/lib/shares.ts";
 
 const m = (kind: Movement["kind"], date: string, shares = 0, amount = 0): Movement => ({ kind, date, shares, amount });
@@ -40,5 +41,32 @@ describe("Pillar Two holding period", () => {
     expect(judgeHolding(sold, [sold], 1000, "2025-07-01", true).excluded).toBe(0);
     const together = judgeHolding(sold, [sold, [m("acquire", "2025-05-01", 20, 1)]], 1000, "2025-07-01", true);
     expect(together).toMatchObject({ groupShare: 0.1, major: true, excluded: 1 });
+  });
+});
+
+describe("the suggestion", () => {
+  const at = "2025-07-01", facts = (over: Partial<Facts> = {}): Facts => ({
+    subject: "dividend", amount: 900, date: at, security: { name: "가", issued: 1000 }, holding: judgeHolding(sold, [sold], 1000, at), holders: [{ name: "갑", shares: 80 }], includePortfolio: false, realisation: false, ...over,
+  });
+  const major = judgeHolding(sold, [sold], 800, at);
+  it.each<[string, Partial<Facts>, string | null, number, string]>([
+    ["by the age of the shares", {}, "partial", 675, "75%"],
+    ["all of it from 10%", { holding: major }, "excluded", 900, "10% 이상"],
+    ["none with the election", { holding: judgeHolding(sold, [sold], 1000, at, true), includePortfolio: true }, "included", 0, "선택했습니다"],
+    ["for a reversal, with the sign turned", { amount: -900 }, "partial", -675, "75%"],
+    ["a gain from 10%", { subject: "gain", holding: major }, "excluded", 900, "3.2.1(c)"],
+    ["a gain below 10%", { subject: "gain" }, "included", 0, "그대로"],
+    ["nothing for a gain under the realisation method", { subject: "gain", realisation: true }, null, 0, "3.2.5"],
+    ["nothing without the shares", { security: null, holding: null }, null, 0, "어느 종목인지"],
+    ["nothing without a record", { holding: judgeHolding([], [[]], 1000, at) }, null, 0, "보유한 기록이 없어"],
+  ])("%s", (_, over, treatment, excluded, why) => {
+    const a = advise(facts(over));
+    expect([a.treatment, a.excluded]).toEqual([treatment, excluded]);
+    expect(a.basis.join(" ")).toContain(why);
+  });
+  it("differs from a choice by the amount, not by how it was put", () => {
+    const a = advise(facts());
+    expect([differs(a, { treatment: "partial", excluded: 675.4 }), differs(a, { treatment: "included", excluded: 0 }), differs(advise(facts({ security: null })), { treatment: "included", excluded: 0 })]).toEqual([false, true, false]);
+    expect(differs(advise(facts({ holding: major })), { treatment: "partial", excluded: 900 })).toBe(false);
   });
 });
