@@ -19,6 +19,10 @@ It works beside the ERP of a company and does not replace it. The ERP tags amoun
 
 Every sheet, tag and item is described in **[Input and output](docs/interface.md)**. No ERP is assumed. An [example with names from SAP](docs/sap-example.md) shows how names of your own are connected.
 
+## Case studies
+
+[Thirteen small groups](https://engine.pillartwoportal.com/#/cases) show how the rules behave at their edges: one percent that moves the whole tax, companies that own each other, tags that beat each other in turn, a loss that is taxed. Each case compares variants that differ in one fact, with the structure, the tags and the result the engine calculates, and names what the rules leave open. Every variant can be opened in the engine or downloaded as input. They are in [`src/lib/cases.ts`](src/lib/cases.ts), and [`tests/cases.test.ts`](tests/cases.test.ts) compares them with figures worked out by hand.
+
 ## Run it yourself
 
 ```bash

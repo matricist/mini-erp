@@ -104,7 +104,7 @@ export function readBook(book: Book): Reading {
     if (before.some((x) => !/^GIR7(0[1-9]|1\d|2[01])$/.test(x))) fault("companies", r.row, `The status before is a code from GIR701 to GIR721: ${before.join(" ")}`);
     const has = (k: string) => kinds.includes(k), id = entities.length + 1;
     entities.push({
-      id, code, name: wanted("companies", r, "name") || code, jurisdiction, currency: unit, controllerId: null, isUpe: has("UPE"), equityMethod: method === "EQUITY" || has("EQUITY"), excluded: has("EXCLUDED"), investment: has("INVESTMENT"),
+      id, code, name: wanted("companies", r, "name") || code, jurisdiction, currency: unit, controllerId: null, isUpe: has("UPE"), equityMethod: method === "EQUITY" || has("EQUITY"), notJv: has("NOT_JV"), excluded: has("EXCLUDED"), investment: has("INVESTMENT"),
       insurance: has("INSURANCE"), securitisation: has("SECURITISATION"), flowThrough: has("FLOWTHROUGH"), hybrid: has("HYBRID"), pe: has("PE"), peStateless: has("PE_STATELESS"), employees: figure("companies", r, "employees") ?? 0,
       tin: text(r.cells.tin) || null, tinType, excludedType, changed: day("companies", r, "changed"), before,
     });

@@ -14,6 +14,8 @@ export interface EntityFlags {
   investment?: boolean;
   /** Accounted for by the equity method, so the head of a possible JV Group. */
   equityMethod?: boolean;
+  /** Under the equity method, but outside the definition of a Joint Venture by its paragraphs (a) to (d) (Article 10.1). */
+  notJv?: boolean;
   pe?: boolean;
   flowThrough?: boolean;
   /** PE of paragraph (d) of the definition. */
@@ -99,7 +101,8 @@ function evaluate(input: StructureInput, stateless: boolean[]) {
   const top = (c: boolean[], S: (i: number, j: number) => boolean) =>
     N.map((j) => c[j] && !N.some((i) => c[i] && C[i][j] && S(i, j)));
   const upeOwnership = N.map((j) => N.reduce((s, i) => s + (groupUpe[i] ? Y[i][j] : 0), 0));
-  const jvc = N.map((j) => eqt[j] && upeOwnership[j] >= 0.5 - EPS);
+  const notJv = flag("notJv");
+  const jvc = N.map((j) => eqt[j] && !notJv[j] && !ee[j] && upeOwnership[j] >= 0.5 - EPS);
   const jv = top(jvc, () => true);
   const jvId = N.map((j) => N.find((i) => jv[i] && reach(i, j)) ?? -1);
   const jvsub = N.map((j) => jvId[j] >= 0 && !jv[j]);
