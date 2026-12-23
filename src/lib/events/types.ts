@@ -10,7 +10,7 @@ import type { ElectionKey } from "../pillar2/elections.ts";
 import type { ItemCode } from "../pillar2/items.ts";
 
 export type P2Tag =
-  | "excluded_dividend" | "included_dividend" | "covered_tax" | "not_covered_tax" | "tax_to_payer"
+  | "excluded_dividend" | "included_dividend" | "covered_tax" | "not_covered_tax" | "tax_to_payer" | "tax_main_pe" | "tax_transparent" | "tax_cfc" | "tax_hybrid" | "tax_from_pe" | "pe_income"
   | "eligible_payroll" | "not_eligible_payroll" | "not_eligible_tangible" | "disallowed" | "by_holding";
 
 export const P2_TAGS: Record<P2Tag, string> = {
@@ -18,11 +18,12 @@ export const P2_TAGS: Record<P2Tag, string> = {
   included_dividend: "포함배당 (단기 포트폴리오)",
   covered_tax: "대상조세",
   not_covered_tax: "대상조세 아님",
-  tax_to_payer: "배당 지급회사의 대상조세로 배분",
+  tax_to_payer: "배당 지급회사의 대상조세로 배분", tax_main_pe: "고정사업장의 대상조세로 배분", tax_transparent: "투과기업 투자자의 대상조세로 배분", tax_cfc: "피지배외국법인의 대상조세로 배분",
+  tax_hybrid: "혼성기업의 대상조세로 배분", tax_from_pe: "본점의 대상조세로 배분", pe_income: "고정사업장의 소득으로 배분",
   eligible_payroll: "실질기반제외 인건비",
   not_eligible_payroll: "실질기반제외 대상 아닌 인건비",
   not_eligible_tangible: "실질기반제외에 넣지 않는 재평가 금액",
-  by_holding: "지분율과 보유기간으로 그룹에서 판정",
+  by_holding: "지분율과 보유기간으로 자동 판정 (이전 방식)",
   disallowed: "소득에 다시 더하는 비용",
 };
 
@@ -41,6 +42,8 @@ export interface Field {
   question?: string;
   why?: string;
   when?: (v: Values, ctx: Context) => boolean;
+  /** Chosen once the event is recorded, next to what the system suggests. See src/lib/pillar2/advice.ts. */
+  advised?: boolean;
   /** In a company outside any group: false where only Pillar Two uses the field, or the options that matter to the books. */
   books?: false | [value: string, label: string][];
 }

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { eventType } from "../lib/events/rules.ts";
+import { PRESETS } from "../lib/erp/presets.ts";
 import { MODULE_KEYS, MODULES } from "../lib/events/types.ts";
 import { startCompany, startSample } from "./actions.ts";
 import { alone, companyPath, currentYear, entries, events, fromErp, modulesOf, pending, reviewCount, started, yearData, years } from "./data.ts";
@@ -18,7 +19,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
   const open = [...counts.values()].reduce((s, x) => s + x.pillar2, 0);
   const empty = (await entries("and j.entity_id = $2", [c.id])).length === 0;
   const books: [href: string, name: string, note: string, warn?: string | false][] = [
-    ["inbox", "판단 필요", erp ? "규격에 맞지 않는 전표와 답할 거래" : "정보가 모자라 회계가 답할 거래", n.judgement + n.review > 0 && `${n.judgement + n.review}건`],
+    ["inbox", "판단 필요", erp ? "인터페이스에 맞지 않는 전표와 답할 거래" : "정보가 모자라 회계가 답할 거래", n.judgement + n.review > 0 && `${n.judgement + n.review}건`],
     ["journals", "전표", "자동 전표 확인과 직접 입력", n.approval > 0 && `승인 대기 ${n.approval}건`],
     ["trial-balance", "시산표", "계정별 기초, 변동, 잔액"],
     ["statements", "별도재무제표", "재무상태표와 포괄손익계산서"],
@@ -66,19 +67,20 @@ function Start() {
       <p className="soft">쓰고 있는 ERP의 전표를 가져와 글로벌최저한세를 계산하고, 추가세액 전표와 신고서를 내보냅니다.</p>
       <div className="two" style={{ marginTop: 20 }}>
         <section className="card">
-          <h2 style={{ marginTop: 0 }}>SAP 연동 샘플 둘러보기</h2>
-          <p className="soft">일곱 회사의 2025년 전표를 SAP에서 뽑은 것처럼 만든 파일로 시작합니다. 규격에 맞지 않는 전표도 일부러 섞어 두었습니다. 회사와 금액은 모두 가정한 값입니다.</p>
+          <h2 style={{ marginTop: 0 }}>연동 샘플 둘러보기</h2>
+          <p className="soft">일곱 회사의 2025년 전표를 SAP에서 뽑은 것처럼 만든 파일로 시작합니다. 인터페이스에 맞지 않는 전표도 일부러 섞어 두었습니다. 회사와 금액은 모두 가정한 값입니다.</p>
           <ActionForm action={startErpSample} submit="연동 샘플 불러오기" className="" />
         </section>
         <section className="card">
           <h2 style={{ marginTop: 0 }}>내 ERP 자료로 시작</h2>
-          <p className="soft">회사 시트가 든 파일을 올립니다. 전표와 시산표는 나중에 올려도 됩니다. <a href="/erp/template" download>양식 내려받기</a></p>
+          <p className="soft">회사 시트가 든 파일을 올립니다. 원장과 시산표는 나중에 올려도 되고, 열 이름과 태그 값이 회사마다 다르면 시작한 뒤 이름 연결에서 이어 줍니다. <a href="/erp/template" download>양식 내려받기</a></p>
           <ActionForm action={startErp} submit="파일로 시작">
             <label className="field full">파일 (.xlsx, .csv)<input type="file" name="file" accept=".xlsx,.csv,.txt" required /></label>
             <label className="field full">그룹 이름<input name="name" required /></label>
             <label className="field">회계연도 (1월~12월)<input name="year" required inputMode="numeric" defaultValue={year - 1} /></label>
             <label className="field">연결재무제표 통화<input name="currency" required maxLength={3} defaultValue="KRW" /></label>
-            <label className="field">원장 (RLDNR)<input name="ledger" defaultValue="0L" maxLength={2} /></label>
+            <label className="field">파일의 열 이름<select name="preset" defaultValue=""><option value="">인터페이스 이름 (양식)</option>{Object.entries(PRESETS).map(([k, p]) => <option key={k} value={k}>{p.name}</option>)}</select></label>
+            <label className="field">원장 구분 (여럿일 때만)<input name="ledger" maxLength={20} /></label>
           </ActionForm>
         </section>
       </div>

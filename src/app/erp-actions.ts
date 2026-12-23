@@ -2,6 +2,8 @@
 import { database } from "../db/client.ts";
 import * as erp from "../db/erp.ts";
 import { seedErp } from "../db/sample-erp.ts";
+import { type Connection, plain } from "../lib/erp/connection.ts";
+import { SHEETS } from "../lib/erp/spec.ts";
 import { change, type FormState, number, optional, text } from "./change.ts";
 import { currentYear } from "./data.ts";
 
@@ -14,9 +16,26 @@ async function upload(f: FormData): Promise<[name: string, bytes: Uint8Array]> {
 const settled = (s: erp.Summary) => (s.loaded ? `기다리던 전표 ${s.loaded}건을 장부에 넣었습니다.` : "");
 const report = (s: erp.Summary) => [
   `전표 ${s.loaded}건을 장부에 넣었습니다.`, s.same && `${s.same}건은 이미 있어 그대로 두었습니다.`, s.returned && `돌려보낸 필라2 전표 ${s.returned}건을 확인했습니다.`,
-  s.review && `규격에 맞지 않는 ${s.review}건은 검토 필요로 보냈습니다.`, s.tagging && `넣은 전표 중 ${s.tagging}줄은 필라2 코드를 정해야 합니다.`,
+  s.review && `인터페이스에 맞지 않는 ${s.review}건은 검토 필요로 보냈습니다.`, s.tagging && `넣은 전표 중 ${s.tagging}줄은 필라2 태그를 정해야 합니다.`,
   s.excluded && `제외한 ${s.excluded}건은 건너뛰었습니다.`, s.otherLedger && `다른 원장의 ${s.otherLedger}줄은 읽지 않았습니다.`,
 ].filter(Boolean).join(" ");
+
+/** The fields of the connection screen: column.<sheet>.<key>, and value.<n> with tag.<n>. */
+export async function saveConnection(_: FormState, f: FormData) {
+  return change(async () => {
+    const columns: Connection["columns"] = {}, tags: Connection["tags"] = {};
+    for (const s of SHEETS) for (const c of s.columns) { const name = text(f, `column.${s.kind}.${c.key}`); if (name) (columns[s.kind] ??= {})[c.key] = name; }
+    for (let i = 0; f.has(`value.${i}`); i++) {
+      const value = plain(text(f, `value.${i}`)), code = text(f, `tag.${i}`);
+      if (!value && code) throw new Error("연결할 회사의 태그 값을 적어 주세요.");
+      if (!value || !code) continue;
+      if (tags[value]) throw new Error(`${value}을(를) 두 번 연결했습니다.`);
+      tags[value] = code;
+    }
+    const { lines } = await erp.saveConnection(await database(), { preset: text(f, "preset") || null, columns, tags });
+    return `저장했습니다.${lines ? ` 이미 가져온 ${lines}줄의 태그도 바꿨습니다.` : ""}`;
+  });
+}
 
 export async function importErp(_: FormState, f: FormData) {
   return change(async () => {
@@ -30,7 +49,7 @@ export async function startErp(_: FormState, f: FormData) {
     if (!name) throw new Error("그룹 이름을 입력해 주세요.");
     if (!/^[A-Z]{3}$/.test(currency)) throw new Error("통화는 KRW처럼 세 글자로 입력해 주세요.");
     if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new Error("회계연도는 2026처럼 네 자리로 입력해 주세요.");
-    await erp.startFromErp(await database(), ...await upload(f), { name, currency, year, ledger: text(f, "ledger") });
+    await erp.startFromErp(await database(), ...await upload(f), { name, currency, year, ledger: text(f, "ledger"), preset: text(f, "preset") });
   });
 }
 export async function startErpSample(_: FormState, _f: FormData) {
@@ -72,7 +91,7 @@ export async function tagLine(_: FormState, f: FormData) {
     const read = (k: string, label: string) => (text(f, k) ? number(f, k, label) : null);
     const n = await erp.decide(await database(), {
       entryId: number(f, "entry", "전표"), lineNo: number(f, "line", "줄"), alike: f.get("alike") === "on", always: f.get("always") === "on",
-      tagging: { code: text(f, "code") || null, base: read("base", "기준 금액"), rate: read("rate", "세율") },
+      tagging: { code: text(f, "code") || null, base: read("base", "태그 금액"), rate: read("rate", "태그 세율") },
     });
     return `${n}줄에 붙였습니다.`;
   });

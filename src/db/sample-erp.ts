@@ -15,7 +15,7 @@ export const CODES: Record<string, string> = { HQ: "1000", ELEC: "1100", JV: "19
 
 export async function seedErp(db: Database): Promise<boolean> {
   if ((await db.query("select 1 from settings")).length) return false;
-  await startFromErp(db, SAMPLE, readFileSync(path.join(process.cwd(), "samples", SAMPLE)), { name: "한빛그룹 (SAP 연동 샘플)", currency: "KRW", year: YEAR }, async (tx) => {
+  await startFromErp(db, SAMPLE, readFileSync(path.join(process.cwd(), "samples", SAMPLE)), { name: "한빛그룹 (SAP 연동 샘플)", currency: "KRW", year: YEAR, preset: "sap" }, async (tx) => {
     const ids = new Map((await tx.query<{ id: number; code: string }>("select id, code from entities")).map((e) => [e.code, e.id]));
     const id = (code: string) => ids.get(CODES[code])!;
     await groupData(tx, id);

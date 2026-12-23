@@ -12,7 +12,7 @@ export default async function CompanyHome({ params }: { params: Promise<{ code: 
   const posted = await entries("and j.entity_id = $2 and j.status = 'posted'", [c.id]);
   const steps: [href: string, step: string, value: string, note: string, warn?: boolean][] = [
     erp ? ["/erp", "1. ERP에서 가져옴", `${posted.filter((e) => e.importId).length}건`, "장부에 들어온 ERP 전표"] : ["events", "1. 모듈 거래", `${recorded.length}건`, "켜 둔 모듈에서 입력한 거래"],
-    ["inbox", "2. 판단 필요", `${counts.judgement + counts.review}건`, erp ? "규격에 맞지 않거나 코드가 없는 전표" : "정보가 모자라 회계가 답할 거래", counts.judgement + counts.review > 0],
+    ["inbox", "2. 판단 필요", `${counts.judgement + counts.review}건`, erp ? "인터페이스에 맞지 않거나 태그가 없는 전표" : "정보가 모자라 회계가 답할 거래", counts.judgement + counts.review > 0],
     ["journals", "3. 전표", `${posted.length}건`, counts.approval ? `승인 대기 ${counts.approval}건` : "자동 전표와 직접 입력한 전표"],
     ["trial-balance", "4. 시산표", `${new Set(lines.map((l) => l.account)).size}개 계정`, "계정별 합계"],
     ["statements", "5. 별도재무제표", "순이익", `${money(Math.round(s.profit))} ${c.currency}`],

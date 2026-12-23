@@ -5,7 +5,7 @@
  *
  * source
  *   ledger:  follows from journal lines or master data alone.
- *   event:   produced by a transaction type in lib/events/rules.ts.
+ *   event:   produced by a transaction type in lib/events/rules.ts, or by a tag of lib/erp/codes.ts.
  *   manual:  worked out outside the books and recorded with the transaction type "필라2 조정".
  */
 export type ItemGroup = "income" | "tax" | "deferred";
@@ -16,7 +16,7 @@ const rows = {
   GIR2002: ["3.2.1(b)", "제외배당", "event"],
   GIR2003: ["3.2.1(c)", "제외지분손익", "event"],
   GIR2004: ["3.2.1(d)", "재평가손익", "event"],
-  GIR2005: ["3.2.1(e), 6.3", "조직재편 자산·부채 처분손익", "manual"],
+  GIR2005: ["3.2.1(e), 6.3", "조직재편 자산·부채 처분손익", "event"],
   GIR2006: ["3.2.1(f)", "비대칭 외환손익", "event"],
   GIR2007: ["3.2.1(g)", "정책적 부인비용 (불법 지급, 벌금)", "event"],
   GIR2008: ["3.2.1(h)", "전기오류 수정", "event"],
@@ -30,7 +30,7 @@ const rows = {
   GIR2016: ["3.2.6", "부동산 처분이익 5년 배분", "manual"],
   GIR2017: ["3.2.7", "그룹내 금융약정 비용", "event"],
   GIR2018: ["3.2.8", "같은 나라 그룹내 거래", "ledger"],
-  GIR2019: ["3.2.9", "보험계약자에게 청구한 세금", "manual"],
+  GIR2019: ["3.2.9", "보험계약자에게 청구한 세금", "event"],
   GIR2020: ["3.2.10", "기타·제한 기본자본 분배금", "event"],
   GIR2021: ["3.2.11, 6.2", "그룹 편입·이탈", "manual"],
   GIR2022: ["3.2.11, 7.1", "투과기업인 최종모기업의 소득 차감", "manual"],
@@ -42,13 +42,13 @@ const rows = {
   GIR2401: ["4.1.2(a)", "비용으로 처리한 대상조세", "event"],
   GIR2402: ["4.1.2(c)", "불확실한 세무처리 세금의 납부", "event"],
   GIR2403: ["4.1.2(d)", "세금에서 뺀 적격 세액공제", "event"],
-  GIR2404: ["3.2.1(c)", "적격투과 세제혜택", "manual"],
+  GIR2404: ["3.2.1(c)", "적격투과 세제혜택", "event"],
   GIR2405: ["4.1.3(a)", "제외소득에 대한 당기법인세", "event"],
   GIR2406: ["4.1.3(b)", "수익으로 처리한 비적격 세액공제", "event"],
   GIR2407: ["4.1.3(c)", "세금에서 빼지 않은 환급세액", "event"],
   GIR2408: ["4.1.3(d)", "불확실한 세무처리 관련 당기법인세", "event"],
   GIR2409: ["4.1.3(e)", "3년 안에 내지 않을 당기법인세", "event"],
-  GIR2410: ["4.6.1", "신고 후 조정", "manual"],
+  GIR2410: ["4.6.1", "신고 후 조정", "event"],
   GIR2411: ["3.2.6", "부동산 순처분손익 관련 세금", "manual"],
   GIR2412: ["7.1", "투과기업인 최종모기업의 세금 차감", "manual"],
   GIR2413: ["7.2.2", "배당공제제도 최종모기업의 세금 차감", "manual"],
@@ -64,8 +64,8 @@ const rows = {
   GIR2505: ["4.4.1(d)", "세율 변경에 따른 재측정", "event"],
   GIR2506: ["4.4.1(e)", "세액공제의 발생과 사용", "event"],
   GIR2507: ["4.4.1(e)", "대체 이월결손금 이연법인세자산", "manual"],
-  GIR2508: ["4.4.2(a)", "부인·미청구 발생액의 납부", "manual"],
-  GIR2509: ["4.4.2(b)", "환입된 이연법인세부채의 납부", "manual"],
+  GIR2508: ["4.4.2(a)", "부인·미청구 발생액의 납부", "event"],
+  GIR2509: ["4.4.2(b)", "환입된 이연법인세부채의 납부", "event"],
   GIR2510: ["4.4.2(c)", "인식하지 않은 결손금 이연법인세자산", "manual"],
   GIR2511: ["4.6.2", "세율 인하", "manual"],
   GIR2512: ["4.6.3", "세율 인상", "manual"],

@@ -57,10 +57,11 @@ export function EventForm({ action, type, companies, securities = [], year, enti
       {entityId ? <input type="hidden" name="entity" value={entityId} /> : <label className="field">회사<select name="entity" required value={entity} onChange={(e) => setEntity(e.target.value)}><option value="">선택</option>{companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>}
       <label className="field">거래일<input type="date" name="date" required min={`${year}-01-01`} max={`${year}-12-31`} defaultValue={`${year}-12-31`} /></label>
       <label className="field">적요<input name="description" placeholder={type.name} /></label>
-      {type.fields.filter((f) => f.need !== "derived").map((f) => (
+      {type.fields.filter((f) => f.need !== "derived" && !f.advised).map((f) => (
         <Input key={f.key} securities={securities} companies={companies.filter((c) => String(c.id) !== entity)} value={values[f.key] ?? ""} set={(v) => setValues({ ...values, [f.key]: v })}
           field={f.kind === "money" && currency ? { ...f, label: `${f.label}, ${currency}` } : f} />
       ))}
+      {type.fields.some((f) => f.advised) && <p className="soft small full">저장하면 지분율과 보유기간으로 만든 필라2 제안을 보여 줍니다. 처리는 그 화면에서 직접 고릅니다.</p>}
     </ActionForm>
   );
 }

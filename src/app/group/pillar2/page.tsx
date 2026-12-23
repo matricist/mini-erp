@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { Fragment } from "react";
+import { database } from "../../../db/client.ts";
+import { listHoldingItems } from "../../../db/holdings.ts";
 import { electedIn } from "../../../db/queries.ts";
+import { type Treatment, TREATMENTS } from "../../../lib/pillar2/advice.ts";
 import type { ElectionKey } from "../../../lib/pillar2/elections.ts";
 import type { GlobeResult } from "../../../lib/pillar2/globe.ts";
 import { ADJUSTMENTS, type ItemCode, type ItemGroup, type ItemSource } from "../../../lib/pillar2/items.ts";
@@ -10,7 +13,7 @@ import { companyPath, eventPath, events, carriedData, heldBack, minimumTax, erpA
 import { ActionForm } from "../../forms.tsx";
 import { Head, mm, money, percent, Tabs } from "../../ui.tsx";
 
-const TABS: [string, string][] = [["jurisdictions", "국가별 추가세액"], ["income", "소득과 대상조세"], ["items", "조정 항목"], ["holdings", "주식 보유 판정"], ["allocation", "누가 내는가"]];
+const TABS: [string, string][] = [["jurisdictions", "국가별 추가세액"], ["income", "소득과 대상조세"], ["items", "조정 항목"], ["holdings", "주식 배당·손익"], ["allocation", "누가 내는가"]];
 const GROUPS: [ItemGroup, string][] = [["income", "분모: 소득 조정"], ["tax", "분자: 당기세금 조정"], ["deferred", "분자: 이연법인세 조정"]];
 const SOURCE_NAME: Record<ItemSource, string> = { ledger: "전표에서 계산", event: "거래나 ERP 전표에서 자동", manual: "직접 입력" };
 
@@ -35,6 +38,7 @@ export default async function Pillar2({ searchParams }: { searchParams: Promise<
     const of = (item: ItemCode, on: boolean) => (on ? [{ item, eventId: h.eventId, election: null, entityId: h.entityId }] : []);
     return [...of("GIR2002", h.dividend !== 0 && h.judgement.excluded > 0), ...of("GIR2405", h.tax !== 0 && h.judgement.excluded > 0), ...of("GIR2003", h.gain !== 0 && h.judgement.major)];
   });
+  const shares = tab === "holdings" ? await listHoldingItems(await database(), d) : [], judgedBefore = new Set(p.holdings.map((h) => h.eventId));
   const ofErp = tab === "items" ? await erpAdjusted() : [];
   const sources = [
     ...[...d.adjustments.flatMap((x) => (x.eventId === null ? [] : [{ ...x, eventId: x.eventId }])), ...tagged.map((x) => ({ ...x, election: null, entityId: 0 })), ...judged]
@@ -61,7 +65,7 @@ export default async function Pillar2({ searchParams }: { searchParams: Promise<
     <>
       <Head title="필라2 (글로벌최저한세)" action={<ActionForm className="" plain action={draftPillar2} submit="추가세액 전표 만들기" />}>전표에서 국가별 실효세율과 추가세액을 계산하고, 어느 회사가 내는지 정합니다. 금액 단위는 백만원입니다.</Head>
       <Tabs current={`/group/pillar2?tab=${tab}`} items={TABS.map(([k, l]) => [`/group/pillar2?tab=${k}`, l])} />
-      {held > 0 && <p className="note" style={{ marginBottom: 14 }}>규격에 맞지 않아 장부에 넣지 못한 ERP 전표 {held}건은 이 계산에 없습니다. <Link href="/erp/review">검토 필요</Link></p>}
+      {held > 0 && <p className="note" style={{ marginBottom: 14 }}>인터페이스에 맞지 않아 장부에 넣지 못한 ERP 전표 {held}건은 이 계산에 없습니다. <Link href="/erp/review">검토 필요</Link></p>}
       {open.length > 0 && <div className="note" style={{ marginBottom: 14 }}>처리를 정하지 않은 금액이 있어 임시로 계산했습니다. <Link href="/group/judgements">판단하러 가기</Link>
         <ul>{open.map((o, i) => <li key={i}>{o.entity.name} · {o.name}{Math.abs(o.amount) >= 0.5 && ` ${mm(o.amount)}백만원`}: {o.assumed}</li>)}</ul></div>}
 
@@ -87,11 +91,11 @@ export default async function Pillar2({ searchParams }: { searchParams: Promise<
             <thead><tr><th>항목</th>{d.entities.map((e) => <th key={e.id} className="n">{e.name}</th>)}</tr></thead>
             <tbody>
               <Section title="분모: 글로벌최저한세소득" />
-              <Row label="회계상 순이익" of={(g) => g.fanil} />{items("income")}<Row total label="글로벌최저한세소득" of={(g) => g.income} />
+              <Row label="회계상 순이익" of={(g) => g.fanil} /><Row label="본점과 고정사업장 사이의 소득 배분" of={(g) => g.transferred} />{items("income")}<Row total label="글로벌최저한세소득" of={(g) => g.income} />
               <Section title="이연법인세" />
               <Row label="이연법인세비용" of={(g) => g.deferredExpense} role="deferred_tax" />{items("deferred")}<Row label="15%로 다시 계산한 차이" of={(g) => g.recast} /><Row total label="총이연법인세조정금액" of={(g) => g.deferred} />
               <Section title="분자: 조정대상조세" />
-              <Row label="당기법인세비용" of={(g) => g.currentTax} role="current_tax" /><Row label="배당 원천세 배분" of={(g) => g.allocated} />{items("tax")}<Row total label="조정대상조세" of={(g) => g.covered} />
+              <Row label="당기법인세비용" of={(g) => g.currentTax} role="current_tax" /><Row label="다른 회사와 주고받은 세금 배분" of={(g) => g.allocated} />{items("tax")}<Row total label="조정대상조세" of={(g) => g.covered} />
               <Section title="실질기반제외" />
               <Row label="적격 인건비" of={(g) => g.payroll} role="payroll" /><Row label="평균 유형자산" of={(g) => g.tangible} role="tangible" /><Row total label="실질기반제외소득" of={(g) => g.sbie} />
             </tbody>
@@ -124,16 +128,18 @@ export default async function Pillar2({ searchParams }: { searchParams: Promise<
 
       {tab === "holdings" && (
         <>
-          <p>그룹 밖 주식의 배당과 손익을 필라2 소득에 넣을지 정한 결과입니다. 투자 모듈의 취득·처분 기록만으로 계산합니다.</p>
-          {p.holdings.length === 0 ? <p className="card">판정할 거래가 없습니다.</p> : <div className="scroll"><table>
-            <thead><tr><th>거래</th><th>회사</th><th>날짜</th><th className="n">그룹 지분율</th><th>그날 보유한 주식 (필라2 순서)</th><th className="n">배당·손익</th><th className="n">소득에서 뺌</th><th>근거</th></tr></thead>
-            <tbody>{p.holdings.map((h) => {
-              const e = d.entities.find((x) => x.id === h.entityId)!, j = h.judgement, amount = h.dividend || h.gain, out = h.dividend ? h.dividend * j.excluded : j.major ? h.gain : 0;
+          <p>투자 모듈에 입력한 그룹 밖 주식의 배당과 손익마다 시스템의 제안과 사람이 고른 처리를 나란히 보여 줍니다. 계산에는 고른 처리를 쓰고, 고르지 않은 것은 소득에 포함한 채로 둡니다. ERP에서 가져온 전표는 붙어 온 태그로 처리하므로 여기에 나오지 않습니다.</p>
+          {shares.length === 0 && p.holdings.length === 0 ? <p className="card">해당하는 거래가 없습니다.</p> : <div className="scroll"><table>
+            <thead><tr><th>거래</th><th>회사</th><th>날짜</th><th>종목</th><th className="n">배당·손익</th><th>제안</th><th>고른 처리</th><th>근거</th></tr></thead>
+            <tbody>{shares.map((x) => {
+              const e = d.entities.find((y) => y.id === x.entityId)!, names = TREATMENTS[x.subject];
+              const say = (c: { treatment: Treatment; excluded: number }) => `${names[c.treatment]}${c.treatment === "partial" ? ` ${money(c.excluded)}` : ""}`;
               return (
-                <tr key={h.eventId}><td><Link href={`${companyPath(e)}/events/${h.eventId}`}>{titles.get(h.eventId)}</Link></td><td className="name">{e.name}</td><td className="name">{h.date}</td><td className="n">{percent(j.groupShare)}</td>
-                  <td>{j.lots.map((l) => <div key={l.date} style={{ whiteSpace: "nowrap" }}>{l.date} 취득 {l.shares.toLocaleString("ko-KR")}주 {h.dividend !== 0 && !j.major && <span className="soft">{l.long ? "1년 이상" : "1년 미만"}</span>}</div>)}</td>
-                  <td className="n">{money(amount)} {e.currency}</td><td className="n">{out ? `${money(Math.round(out * 100) / 100)} ${e.currency}` : "–"}</td>
-                  <td>{j.major ? "10% 이상 보유" : h.gain ? "10% 미만이라 소득에 포함" : electedIn(d, "3.2.1b", { entityId: h.entityId }) ? "포트폴리오 배당 포함 선택" : "10% 미만, 1년 이상 보유한 주식만 제외"}</td></tr>
+                <tr key={x.eventId}><td><Link href={`${companyPath(e)}/events/${x.eventId}`}>{titles.get(x.eventId)}</Link></td><td className="name">{e.name}</td><td className="name">{x.date}</td>
+                  <td className="name">{d.securities.find((s) => s.id === x.securityId)?.name ?? <span className="soft">모름</span>}</td><td className="n">{money(x.amount)} {e.currency}</td>
+                  <td>{x.advice.treatment ? say({ ...x.advice, treatment: x.advice.treatment }) : <span className="soft">없음</span>}</td>
+                  <td>{judgedBefore.has(x.eventId) ? <span className="soft">자동 판정 (이전 방식)</span> : x.choice ? say(x.choice) : <Link className="tag warn" href="/group/judgements">정하지 않음</Link>}{x.differs && <> <span className="tag warn">제안과 다름</span></>}</td>
+                  <td><details><summary>보기</summary><ul className="small" style={{ minWidth: 320, paddingLeft: 18 }}>{x.advice.basis.map((b) => <li key={b}>{b}</li>)}</ul></details></td></tr>
               );
             })}</tbody>
           </table></div>}

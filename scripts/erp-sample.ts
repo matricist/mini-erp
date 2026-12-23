@@ -1,13 +1,14 @@
 /**
- * Writes samples/sap-hanbit-2025.xlsx: the entries of the sample group in the form of the ERP interface, with a few
+ * Writes samples/sap-hanbit-2025.xlsx: the entries of the sample group the way SAP might name them, with a few
  * documents that do not fit it. `npm run sample` after a change to src/db/seed.ts or to the interface.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { migrate, openPglite, type Queryable } from "../src/db/client.ts";
 import { answerEvent } from "../src/db/ledger.ts";
-import { judgeHoldings, loadYear } from "../src/db/queries.ts";
+import { loadYear } from "../src/db/queries.ts";
 import { CODES, SAMPLE } from "../src/db/sample-erp.ts";
 import { COMPANIES, HOLDINGS, RATES, seed, YEAR } from "../src/db/seed.ts";
+import { DIRECT, headingOf } from "../src/lib/erp/connection.ts";
 import { sheetOf, type SheetKind } from "../src/lib/erp/spec.ts";
 import { type Page, workbook } from "../src/lib/workbook.ts";
 
@@ -33,15 +34,15 @@ const pick = (target: string, partner: boolean, type: string | null) => {
 /** The sample group with its open questions answered the way the ERP has booked them. */
 export async function booked(db: Awaited<ReturnType<typeof openPglite>>) {
   const id = async (text: string) => (await db.query<{ id: number }>("select id from business_events where description = $1", [text]))[0].id;
-  await answerEvent(db, await id("대한부품 중간배당"), { security: (await db.query<{ id: number }>("select id from securities"))[0].id, source: "earnings" });
+  await answerEvent(db, await id("대한부품 중간배당"), { security: (await db.query<{ id: number }>("select id from securities"))[0].id, source: "earnings", treatment: "partial", excluded: 900_000_000 });
   await answerEvent(db, await id("2공장 설비 교체"), { nature: "capital" });
   await answerEvent(db, await id("연말 선적분 (도착지 인도)"), { control: "no" });
 }
 
 type Out = (string | number)[];
 export async function sampleRows(db: Queryable): Promise<Record<SheetKind, Out[]>> {
-  const d = await loadYear(db, YEAR), code = new Map(d.entities.map((e) => [e.id, CODES[e.code]])), holdings = new Map(judgeHoldings(d).map((h) => [h.eventId, h]));
-  const lines = await db.query<{ entry: number; event: number | null; type: string | null; values: Record<string, number>; source: string; entity: number; date: string; text: string; line: number; account: string; role: string; partner: number | null; amount: number; tag: string | null }>(
+  const d = await loadYear(db, YEAR), code = new Map(d.entities.map((e) => [e.id, CODES[e.code]]));
+  const lines = await db.query<{ entry: number; event: number | null; type: string | null; values: Record<string, number | string>; source: string; entity: number; date: string; text: string; line: number; account: string; role: string; partner: number | null; amount: number; tag: string | null }>(
     `select j.id as entry, j.event_id as event, b.type, b.payload as values, j.source, j.entity_id as entity, j.entry_date::text as date, j.description as text, l.line_no as line, l.account_code as account, a.role, l.partner_id as partner, l.amount::float8 as amount, l.p2_tag as tag
      from journal_entries j join journal_lines l on l.entry_id = j.id join accounts a on a.code = l.account_code left join business_events b on b.id = j.event_id where j.status = 'posted' order by j.entity_id, j.entry_date, j.id, l.line_no`);
   const journals: Out[] = [], sums = new Map<string, { opening: number; closing: number }>(), numbers = new Map<number, string>(), next = new Map<number, number>();
@@ -52,14 +53,13 @@ export async function sampleRows(db: Queryable): Promise<Record<SheetKind, Out[]
     if (l.source === "opening") { sum.opening += l.amount; continue; }
     if (!numbers.has(l.entry)) { next.set(l.entity, (next.get(l.entity) ?? 1900000000) + 1); numbers.set(l.entry, String(next.get(l.entity))); }
     const [p2, base, rate] = tagging(l);
-    journals.push(["0L", code.get(l.entity)!, YEAR, numbers.get(l.entry)!, l.line, l.date.replaceAll("-", ""), account, partner, l.amount, d.entities.find((e) => e.id === l.entity)!.currency, l.text, "", p2, base, rate]);
+    journals.push([code.get(l.entity)!, YEAR, numbers.get(l.entry)!, l.line, l.date.replaceAll("-", ""), account, partner, l.amount, d.entities.find((e) => e.id === l.entity)!.currency, l.text, "", "0L", p2, base, rate]);
   }
   /** What accounting would have put on the line. Two are left open on purpose: 중간배당 and the deferred tax without a rate. */
   function tagging(l: (typeof lines)[number]): [string, string, string] {
-    const h = l.event === null ? undefined : holdings.get(l.event);
     if (l.role === "payroll") return l.type === "pension" ? ["I10", String(l.values.contribution), ""] : l.type === "stock_compensation" ? ["I12", String(l.values.deduction), ""] : ["W01", "", ""];
-    if (l.role === "dividend_income") return h && l.text === "대한부품 결산배당" ? (h.judgement.excluded === 1 ? ["I02", "", ""] : ["I02", String(Math.round(l.amount * h.judgement.excluded * 100) / 100), ""]) : ["", "", ""];
-    if (l.role === "investment_gain") return [h?.judgement.major ? "I03" : "N00", "", ""];
+    if (l.role === "dividend_income") return l.text === "대한부품 결산배당" ? ["I02", String(-Number(l.values.excluded)), ""] : ["", "", ""];
+    if (l.role === "investment_gain") return [l.values.treatment === "excluded" ? "I03" : "N00", "", ""];
     if (l.role === "current_tax") return [l.partner === null ? "T01" : "T03", "", ""];
     if (l.role === "deferred_tax") return ["D00", "", ""];
     if (l.role === "oci") return l.type === "revaluation" ? ["I04", "", ""] : ["T17", "", String(l.values.rate)];
@@ -67,7 +67,7 @@ export async function sampleRows(db: Queryable): Promise<Record<SheetKind, Out[]
   }
   // Documents that do not fit the interface. The trial balance knows them, so the check of the balances shows them too.
   const odd = (company: string, doc: string, day: string, currency: string, rows: [account: string, partner: string, amount: number, text: string, code?: string][]) => rows.forEach(([account, partner, amount, text, p2], i) => {
-    journals.push(["0L", CODES[company], YEAR, doc, i + 1, `${YEAR}${day}`, account, partner, amount, currency, text, "", p2 ?? "", "", ""]);
+    journals.push([CODES[company], YEAR, doc, i + 1, `${YEAR}${day}`, account, partner, amount, currency, text, "", "0L", p2 ?? "", "", ""]);
     const key = [CODES[company], account, partner].join("|"), sum = sums.get(key) ?? { opening: 0, closing: 0 };
     sums.set(key, { ...sum, closing: sum.closing + amount });
   });
@@ -98,10 +98,10 @@ if (process.argv[1]?.endsWith("erp-sample.ts")) {
   const rows = await sampleRows(db);
   const pages = (Object.keys(rows) as SheetKind[]).map((kind): Page => {
     const s = sheetOf(kind);
-    return { name: s.name, raw: true, widths: s.columns.map((c) => Math.max(12, c.label.length * 2 + 2)), sticky: 2, lines: [{ cells: s.columns.map((c) => c.field), style: "head" }, { cells: s.columns.map((c) => c.label), style: "note" }, ...rows[kind].map((cells) => ({ cells }))] };
+    return { name: s.name, raw: true, widths: s.columns.map((c) => Math.max(12, c.label.length * 2 + 2)), sticky: 2, lines: [{ cells: s.columns.map((c) => headingOf(kind, c, { ...DIRECT, preset: "sap" })), style: "head" }, { cells: s.columns.map((c) => c.label), style: "note" }, ...rows[kind].map((cells) => ({ cells }))] };
   });
   mkdirSync("samples", { recursive: true });
-  writeFileSync(`samples/${SAMPLE}`, await workbook([{ name: "읽어 주세요", widths: [100], lines: ["SAP에서 뽑았다고 가정한 샘플입니다. 회사, 계정, 금액, 환율은 모두 지어낸 값입니다.", "규격에 맞지 않는 전표 몇 건을 일부러 넣었습니다."].map((x) => ({ cells: [x] })) }, ...pages]));
+  writeFileSync(`samples/${SAMPLE}`, await workbook([{ name: "읽어 주세요", widths: [100], lines: ["SAP에서 뽑았다고 가정한 샘플입니다. 회사, 계정, 금액, 환율은 모두 지어낸 값입니다.", "인터페이스에 맞지 않는 전표 몇 건을 일부러 넣었습니다."].map((x) => ({ cells: [x] })) }, ...pages]));
   console.log(Object.entries(rows).map(([k, v]) => `${k} ${v.length}`).join(", "));
   await db.close();
 }

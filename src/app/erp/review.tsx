@@ -25,7 +25,7 @@ function Held({ r }: { r: Review }) {
       <h3 style={{ fontSize: 15 }}>전표 {r.doc} <span className="soft small">{r.entity ?? `회사코드 ${r.company || "없음"}`} · {r.document.date ?? "전기일 없음"} · {r.document.text || "적요 없음"}</span></h3>
       <Reasons of={r.reasons} />
       <details><summary>ERP가 보낸 내용</summary><div className="scroll"><table>
-        <thead><tr><th>G/L 계정</th><th>상대 그룹사</th><th className="n">차변</th><th className="n">대변</th><th>적요</th><th>필라2 코드</th></tr></thead>
+        <thead><tr><th>ERP 계정</th><th>상대 그룹사</th><th className="n">차변</th><th className="n">대변</th><th>적요</th><th>태그</th></tr></thead>
         <tbody>{r.document.lines.slice(0, 100).map((l, i) => <tr key={i}><td>{l.account || "–"}</td><td>{l.partner || "–"}</td><td className="n">{l.amount > 0 && money(l.amount)}</td><td className="n">{l.amount < 0 && money(-l.amount)}</td><td>{l.text}</td><td>{l.code ?? "–"}</td></tr>)}</tbody>
       </table></div><p className="soft small">파일 {r.file}</p></details>
       <div className="row" style={{ marginTop: 10 }}>
@@ -45,15 +45,15 @@ export async function ErpReview({ entityId }: { entityId?: number }) {
   return (
     <>
       <h2>장부에 넣지 못한 전표 {open.length > 0 && <span className="count">{open.length}</span>}</h2>
-      {open.length === 0 ? <p className="card">모든 전표가 규격에 맞습니다.</p> : <>
+      {open.length === 0 ? <p className="card">모든 전표가 인터페이스에 맞습니다.</p> : <>
         <p className="soft">시산표, 연결, 필라2 어디에도 아직 들어가지 않았습니다. 매핑이나 회사코드를 고치면 저절로 다시 검사합니다.</p>
         <div className="stack">{open.slice(0, SHOWN).map((r) => <Held key={r.id} r={r} />)}</div>
         {open.length > SHOWN && <p className="soft">외 {open.length - SHOWN}건</p>}
         <div style={{ marginTop: 12 }}><ActionForm className="" plain action={recheck} submit="다시 검사" /></div>
       </>}
-      <h2>필라2 코드를 정할 줄 {lines.length > 0 && <span className="count">{lines.length}</span>}</h2>
+      <h2>필라2 태그를 정할 줄 {lines.length > 0 && <span className="count">{lines.length}</span>}</h2>
       {lines.length === 0 ? <p className="card">모든 줄의 필라2 처리가 정해졌습니다.</p> : <>
-        <p className="soft">전표는 장부에 들어갔지만 필라2 코드가 없거나 쓸 수 없는 줄입니다. 답해도 전표 금액은 바뀌지 않고 필라2 계산만 바뀝니다.</p>
+        <p className="soft">전표는 장부에 들어갔지만 필라2 태그가 없거나 쓸 수 없는 줄입니다. 답해도 전표 금액은 바뀌지 않고 필라2 계산만 바뀝니다.</p>
         <div className="stack">{lines.slice(0, SHOWN).map((l) => (
           <article className="card two" key={`${l.entryId}-${l.lineNo}`}>
             <div>
@@ -64,7 +64,7 @@ export async function ErpReview({ entityId }: { entityId?: number }) {
               <p className="small" style={{ color: "var(--warn)" }}>{l.issue}.</p>
             </div>
             <TagForm action={tagLine} entry={l.entryId} line={l.lineNo} others={alike.get(`${l.entityId}|${l.erpAccount}`)! - 1} current={l.p2Code} currency={l.currency} credit={l.amount < 0}
-              codes={P2_CODES.filter((c) => l.role && c.roles.includes(l.role) && (!c.partner || l.partner)).map(({ code, name, article, when, base, rate }) => ({ code, name, article, when, base, rate }))} />
+              codes={P2_CODES.filter((c) => l.role && c.roles.includes(l.role) && (!c.partner || l.partner)).map(({ code, name, article, meaning, base, rate }) => ({ code, name, article, meaning, base, rate }))} />
           </article>
         ))}</div>
         {lines.length > SHOWN && <p className="soft">외 {lines.length - SHOWN}줄</p>}

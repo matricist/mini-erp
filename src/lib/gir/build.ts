@@ -261,13 +261,16 @@ export function informationReturn(d: YearData, p: Pillar2, filing: Filing, optio
   const final = (c: ItemCode) => { const k = Number(c.slice(5)); return `GIR27${String(k === 1 ? 1 : k + 1).padStart(2, "0")}`; };
 
   const companyPart = (i: number, u: Unit) => {
-    const g = base(i), off = lossElected(u);
+    const g = base(i), off = lossElected(u), moves = g.transfers.filter((m) => whole(m.amount) !== 0);
     return group("CEComputation",
-      group("AdjustedFANIL", amount("Total", g.fanil), amount("FANIL", g.fanil)),
+      group("AdjustedFANIL", amount("Total", g.fanil + g.transferred), amount("FANIL", g.fanil), moves.length > 0 && group("Adjustment", moves.map((m) => {
+        const k = at.get(m.other)!;
+        return group("MainEntityPEandFTE", value("Basis", m.basis), tin(k, "OtherTIN"), value("ResCountryCode", jurOf(k)), amount("Additions", Math.max(m.amount, 0)), amount("Reductions", Math.max(-m.amount, 0)));
+      }))),
       group("NetGlobeIncome", amount("Total", g.income), paired("Adjustments", g, "income", off)),
-      group("AdjustedIncomeTax", amount("Total", g.currentTax + g.allocated), amount("IncomeTax", g.currentTax), [...g.allocations].map(([other, x]) => {
+      group("AdjustedIncomeTax", amount("Total", g.currentTax + g.allocated), amount("IncomeTax", g.currentTax), g.allocations.map(({ other, basis, amount: x }) => {
         const k = at.get(other)!;
-        return whole(x) !== 0 && group("CrossAllocation", value("Basis", "GIR2305"), tin(k, "OtherTIN"), value("ResCountryCode", jurOf(k)), amount(x > 0 ? "Additions" : "Reductions", Math.abs(x)));
+        return whole(x) !== 0 && group("CrossAllocation", value("Basis", basis), tin(k, "OtherTIN"), value("ResCountryCode", jurOf(k)), amount(x > 0 ? "Additions" : "Reductions", Math.abs(x)));
       })),
       group("AdjustedCoveredTax", amount("Total", g.covered - (off ? g.deferred : 0)), paired("Adjustments", g, "tax", off),
         // The effect of recasting is reported for the group: here it would need an adjustment item of its own.
@@ -289,7 +292,7 @@ export function informationReturn(d: YearData, p: Pillar2, filing: Filing, optio
     const covered = [...totals("Adjustments", u, "tax", final), extra("GIR2702", loss?.used ?? 0), extra("GIR2719", g.enteAdded), extra("GIR2720", -g.enteUsed)]
       .filter((x): x is Element => Boolean(x)).sort((a, b) => a.children[1].text!.localeCompare(b.children[1].text!));
     return group("OverallComputation",
-      amount("FANIL", of((r) => r.fanil)), amount("AdjustedFANIL", of((r) => r.fanil)),
+      amount("FANIL", of((r) => r.fanil)), amount("AdjustedFANIL", of((r) => r.fanil + r.transferred)),
       group("NetGlobeIncome", amount("Total", g.netIncome), totals("Adjustments", u, "income")),
       amount("IncomeTaxExpense", of((r) => r.currentTax + r.deferredExpense)), share("ETRRate", g.etr ?? 0), share("TopUpTaxPercentage", g.rate),
       group("AdjustedCoveredTax", amount("Total", g.tax), amount("AggregrateCurrentTax", of((r) => r.currentTax + r.allocated)), covered,
