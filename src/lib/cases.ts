@@ -82,10 +82,10 @@ const crossGroup = (held: boolean) => group("Shares held in a circle", {
   holdings: [["P", "A", held ? 72 : 82], ...(held ? [["B", "A", 10] as [string, string, number]] : []), ["OUTSIDE", "A", 18], ["A", "B", 80], ["OUTSIDE", "B", 20], ["A", "S", 100]],
   books: { S: earns(100) },
 });
-const directGroup = (direct: number) => group("One percent held directly", {
+const directGroup = (direct: number, tangible = true) => group("One percent held directly", {
   companies: [["P", "Parent", "US", { kind: "UPE" }], ["H", "Holding", "NL", { by: "P", employees: 50 }], ["S", "Island Sub", "KY", { by: "H" }]],
   holdings: [["P", "H", 100], ["H", "S", 80 - direct], ...(direct ? [["P", "S", direct] as [string, string, number]] : []), ["OUTSIDE", "S", 20]],
-  books: { H: [["1400", 0, { opening: 10 }]], S: earns(100) },
+  books: { H: tangible ? [["1400", 0, { opening: 10 }]] : [], S: earns(100) },
 });
 const mocGroup = (ratio: number, taxes: [partly: number, wholly: number]) => group("Thirty or thirty-one percent", {
   companies: [["P", "Parent", "KR", { kind: "UPE" }], ["M", "Partly owned", "PH", { by: "P" }], ["W", "Wholly owned", "PH", { by: "P" }]],
@@ -170,10 +170,14 @@ export const CASES: Case[] = [
     facts: "The parent's jurisdiction has no IIR, but the Netherlands has both an IIR and a UTPR. In every variant the group owns 80% of Island Sub, the only company with Top-up Tax, and outside owners hold the other 20%.",
     variants: [
       { label: "The holding owns all 80%", book: directGroup(0) }, { label: "The holding owns 79%, the parent 1%", book: directGroup(1) },
+      { label: "The same, but no tangible assets in a UTPR jurisdiction", book: directGroup(1, false) },
     ],
     why: ["When IIRs cover everything the parent owns, the UTPR stays out completely (Article 2.5.2). When even 1% is outside, it collects whatever the IIRs have left, and that includes the outside owners' part (Article 2.5.3). The Commentary knows that this can cost more than an IIR at the parent would, and accepts it because it keeps the UTPR simple."],
-    look: ["A 1% stake may just be left over from an old transaction, so it is easy to overlook."],
-    sources: [rules("Articles 2.5.2 and 2.5.3"), commentary("Chapter 2", "72 to 78")],
+    look: [
+      "A 1% stake may just be left over from an old transaction, so it is easy to overlook.",
+      "The third variant looks the same as the second, but only because of a choice. Tangible assets decide half of the UTPR key. If no UTPR jurisdiction has any, nobody would receive that half, and the OECD rules don't say what to do then. The engine lets the employees decide alone, as the United Kingdom does.",
+    ],
+    sources: [rules("Articles 2.5.2, 2.5.3 and 2.6.1"), commentary("Chapter 2", "72 to 78 and 83"), "HMRC, Multinational Top-up Tax manual, MTT62320"],
   },
   {
     id: "thirty-or-thirty-one-percent", part: "Structure", title: "Thirty or thirty-one percent",
