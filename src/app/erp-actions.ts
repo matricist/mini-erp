@@ -13,11 +13,11 @@ async function upload(f: FormData): Promise<[name: string, bytes: Uint8Array]> {
   return [file.name, new Uint8Array(await file.arrayBuffer())];
 }
 /** What a change did to the list of accounting, in one sentence. */
-const settled = (s: erp.Summary) => (s.loaded ? `기다리던 전표 ${s.loaded}건을 장부에 넣었습니다.` : "");
+const settled = (s: erp.Summary) => (s.loaded ? `기다리던 자료 ${s.loaded}건을 장부에 넣었습니다.` : "");
 const report = (s: erp.Summary) => [
-  `전표 ${s.loaded}건을 장부에 넣었습니다.`, s.same && `${s.same}건은 이미 있어 그대로 두었습니다.`, s.returned && `돌려보낸 필라2 전표 ${s.returned}건을 확인했습니다.`,
-  s.review && `인터페이스에 맞지 않는 ${s.review}건은 검토 필요로 보냈습니다.`, s.tagging && `넣은 전표 중 ${s.tagging}줄은 필라2 태그를 정해야 합니다.`,
-  s.excluded && `제외한 ${s.excluded}건은 건너뛰었습니다.`, s.otherLedger && `다른 원장의 ${s.otherLedger}줄은 읽지 않았습니다.`,
+  `기초잔액과 그해 금액 ${s.loaded}건을 장부에 넣었습니다.`, s.same && `${s.same}건은 이미 있어 그대로 두었습니다.`, s.returned && `돌려보낸 필라2 전표 ${s.returned}건이 시산표에 들어 있어 두 번 세지 않았습니다.`,
+  s.review && `인터페이스에 맞지 않는 ${s.review}건은 검토 필요로 보냈습니다.`, s.tagging && `그중 ${s.tagging}줄은 필라2 태그를 정해야 합니다.`,
+  s.excluded && `제외한 ${s.excluded}건은 건너뛰었습니다.`,
 ].filter(Boolean).join(" ");
 
 /** The fields of the connection screen: column.<sheet>.<key>, and value.<n> with tag.<n>. */
@@ -40,7 +40,7 @@ export async function saveConnection(_: FormState, f: FormData) {
 export async function importErp(_: FormState, f: FormData) {
   return change(async () => {
     const [name, bytes] = await upload(f);
-    return report(await erp.importFile(await database(), name, bytes, { year: await currentYear(), ledger: text(f, "ledger") }));
+    return report(await erp.importFile(await database(), name, bytes, { year: await currentYear() }));
   });
 }
 export async function startErp(_: FormState, f: FormData) {
@@ -49,7 +49,7 @@ export async function startErp(_: FormState, f: FormData) {
     if (!name) throw new Error("그룹 이름을 입력해 주세요.");
     if (!/^[A-Z]{3}$/.test(currency)) throw new Error("통화는 KRW처럼 세 글자로 입력해 주세요.");
     if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new Error("회계연도는 2026처럼 네 자리로 입력해 주세요.");
-    await erp.startFromErp(await database(), ...await upload(f), { name, currency, year, ledger: text(f, "ledger"), preset: text(f, "preset") });
+    await erp.startFromErp(await database(), ...await upload(f), { name, currency, year, preset: text(f, "preset") });
   });
 }
 export async function startErpSample(_: FormState, _f: FormData) {
@@ -58,7 +58,7 @@ export async function startErpSample(_: FormState, _f: FormData) {
 export async function cancelImport(_: FormState, f: FormData) {
   return change(async () => {
     await erp.cancelImport(await database(), number(f, "id", "가져오기"));
-    return "이 파일로 넣은 전표를 장부에서 뺐습니다.";
+    return "이 파일로 넣은 자료를 장부에서 뺐습니다.";
   });
 }
 

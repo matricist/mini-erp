@@ -14,32 +14,31 @@ export default async function Import() {
   const at = (s: string) => new Date(s).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "short", timeStyle: "short" });
   return (
     <>
-      <Head title="ERP 자료 가져오기" action={<a className="button plain" href="/erp/template" download>양식 내려받기</a>}>전표와 시산표를 엑셀이나 CSV로 올립니다. 인터페이스에 맞는 전표만 장부에 들어가고, 나머지는 이유와 함께 회계의 검토 필요 목록으로 갑니다.</Head>
+      <Head title="ERP 자료 가져오기" action={<a className="button plain" href="/erp/template" download>양식 내려받기</a>}>회사마다 태그별 시산표를 엑셀이나 CSV로 올립니다. 인터페이스에 맞는 시산표만 장부에 들어가고, 나머지는 이유와 함께 회계의 검토 필요 목록으로 갑니다.</Head>
       <section className="card">
         <ActionForm action={importErp} submit="가져오기">
           <label className="field">파일 (.xlsx, .csv)<input type="file" name="file" accept=".xlsx,.csv,.txt" required /></label>
-          <label className="field">원장 구분 (여럿일 때만)<input name="ledger" maxLength={20} /></label>
         </ActionForm>
-        <p className="soft small">같은 파일을 다시 올려도 두 번 들어가지 않습니다. 이미 가져온 전표의 내용이 바뀌었으면 검토 필요로 보내 확인을 받습니다.</p>
+        <p className="soft small">같은 파일을 다시 올려도 두 번 들어가지 않습니다. 이미 가져온 시산표의 금액이나 태그가 바뀌었으면 검토 필요로 보내 확인을 받습니다.</p>
       </section>
       {used && (waiting > 0 || rates.length > 0 || laws.length > 0) && <div className="note" style={{ marginTop: 14 }}><b>계산 전에 확인할 것</b><ul>
-        {waiting > 0 && <li>회계가 볼 전표와 줄이 {waiting}건 있습니다. <Link href="/erp/review">검토 필요</Link></li>}
+        {waiting > 0 && <li>회계가 볼 시산표와 줄이 {waiting}건 있습니다. <Link href="/erp/review">검토 필요</Link></li>}
         {rates.length > 0 && <li>{rates.join(", ")} {year}년 환율이 없어 연결과 필라2를 계산할 수 없습니다. <Link href="/group/settings?tab=rates">환율 입력</Link></li>}
         {laws.length > 0 && <li>{laws.map((r) => r.jurisdiction).join(", ")}의 필라2 제도를 아직 입력하지 않아 제도가 없는 나라로 계산합니다. <Link href="/group/settings?tab=rules">국가별 제도</Link></li>}
       </ul></div>}
       <h2>가져온 파일</h2>
       {list.length === 0 ? <p className="card">아직 가져온 파일이 없습니다. <Link href="/erp/spec">인터페이스</Link>를 먼저 보세요.</p> : (
         <div className="scroll"><table>
-          <thead><tr><th>파일</th><th>올린 때 (한국 시각)</th><th className="n">장부에 넣음</th><th className="n">이미 있음</th><th className="n">검토로 보냄</th><th className="n">태그 확인 줄</th><th className="n">지금 장부에 있는 전표</th><th /></tr></thead>
+          <thead><tr><th>파일</th><th>올린 때 (한국 시각)</th><th className="n">장부에 넣음</th><th className="n">이미 있음</th><th className="n">검토로 보냄</th><th className="n">태그 확인 줄</th><th className="n">지금 장부에 있는 자료</th><th /></tr></thead>
           <tbody>{list.map((i) => (
             <tr key={i.id}><td>{i.file}</td><td className="name">{at(i.at)}</td>{[i.summary.loaded, i.summary.same, i.summary.review, i.summary.tagging].map((n, k) => <td className="n" key={k}>{n || "–"}</td>)}<td className="n">{i.entries}</td>
-              <td><details><summary>가져오기 취소</summary><p className="small">이 파일로 넣은 전표와 검토 목록, 거기에 정한 필라2 태그가 사라집니다. 파일을 다시 올리면 전표는 돌아옵니다.</p>
+              <td><details><summary>가져오기 취소</summary><p className="small">이 파일로 넣은 금액과 검토 목록, 화면에서 정한 필라2 태그가 사라집니다. 파일을 다시 올리면 금액은 돌아옵니다.</p>
                 <ActionForm className="" plain action={cancelImport} submit="취소하고 장부에서 빼기"><input type="hidden" name="id" value={i.id} /></ActionForm></details></td></tr>
           ))}</tbody>
         </table></div>
       )}
       <h2 id="companies">회사코드 연결</h2>
-      <p className="soft">원장의 회사코드와 상대 그룹사로 회사를 찾습니다. 회사 시트를 올리면 저절로 채워집니다. 새 회사는 회사 시트나 <Link href="/group/settings">법인·지분</Link>에서 추가합니다.</p>
+      <p className="soft">시산표의 회사코드와 상대 그룹사로 회사를 찾습니다. 회사 시트를 올리면 저절로 채워집니다. 새 회사는 회사 시트나 <Link href="/group/settings">법인·지분</Link>에서 추가합니다.</p>
       <div className="scroll"><table>
         <thead><tr><th>회사</th><th>회사코드</th><th>회사 ID (상대 그룹사)</th><th>계정과목표</th><th /></tr></thead>
         <tbody>{names.map((e) => {

@@ -1,16 +1,17 @@
 /**
- * The tag a journal line carries: what the line is for Pillar Two, and what that does to the calculation. A tag is
- * defined by its meaning, not by an ERP. docs/interface.md, the template and the screens are all written from this table.
- *
- * Every code works on the amount of its own line, so a reversal in the ERP takes the adjustment back by itself.
+ * The tag an amount of the trial balance carries: what it is for Pillar Two, and what that does to the calculation. A tag
+ * is defined by its meaning, not by an ERP. docs/interface.md, the template and the screens are all written from this table.
+ * Where an amount carries several, overlaps.ts says which of them count.
  */
 import type { Role } from "../consolidation/engine.ts";
 import type { P2Tag } from "../events/types.ts";
 import type { ElectionKey } from "../pillar2/elections.ts";
 import type { ItemCode } from "../pillar2/items.ts";
 import { MINIMUM_RATE } from "../pillar2/topup.ts";
+import { type Resolution, resolve } from "./overlaps.ts";
 
-export interface LineAdjustment { item: ItemCode; amount: number; election?: ElectionKey; assumed?: string }
+/** partner: it belongs to the company at the other end of the line. */
+export interface LineAdjustment { item: ItemCode; amount: number; election?: ElectionKey; assumed?: string; partner?: boolean }
 
 export interface P2Code {
   code: string;
@@ -52,7 +53,7 @@ const UNCHANGED: Partial<Record<Role, P2Tag>> = { dividend_income: "included_div
 /** Besides N00, a tag exists only where it changes an input of the calculation. */
 export const P2_CODES: P2Code[] = [
   { code: "N00", name: "조정 없음", article: "–", items: [], roles: [...PROFIT, "dividend_income", "payroll", "current_tax", "oci", "other_equity", "retained_earnings", "dividends_declared"],
-    meaning: "검토했고 회계 금액 그대로 두는 줄. 배당이면 소득에 남고, 당기법인세면 이 회사의 대상조세이고, 급여면 적격 인건비에 넣지 않습니다" },
+    meaning: "검토했고 회계 금액 그대로 두는 금액. 배당이면 소득에 남고, 당기법인세면 이 회사의 대상조세이고, 급여면 적격 인건비에 넣지 않습니다" },
 
   { code: "I02", name: "제외배당", article: "3.2.1(b)", items: ["GIR2002"], roles: ["dividend_income"], tag: "excluded_dividend",
     meaning: "제외배당. 그룹사 배당은 태그가 없어도 제외배당으로 계산합니다",
@@ -67,10 +68,10 @@ export const P2_CODES: P2Code[] = [
   { code: "I07", name: "정책적 부인비용", article: "3.2.1(g)", items: ["GIR2007"], roles: ["expense", "cogs"], tag: "disallowed", meaning: "불법 지급, 벌금과 과태료 중 정책적 부인비용" },
   { code: "I08", name: "전기오류 수정", article: "3.2.1(h)", items: ["GIR2008"], roles: ["retained_earnings"], meaning: "필라2 적용 연도의 손익을 기초 이익잉여금으로 고친 전기오류", adjust: (a) => [{ item: "GIR2008", amount: -a }] },
   { code: "I09", name: "회계정책 변경", article: "3.2.1(h)", items: ["GIR2009"], roles: ["retained_earnings"], meaning: "정책 변경의 누적효과 중 필라2 적용 연도의 손익", adjust: (a) => [{ item: "GIR2009", amount: -a }] },
-  { code: "I10", name: "발생연금비용", article: "3.2.1(i)", items: ["GIR2010"], roles: ["payroll", "expense"], tag: "eligible_payroll", meaning: "사외 연금기금에 대한 퇴직급여 비용. 적격 인건비에도 넣습니다",
+  { code: "I10", name: "발생연금비용", article: "3.2.1(i)", items: ["GIR2010"], roles: ["payroll", "expense"], meaning: "사외 연금기금에 대한 퇴직급여 비용. 급여 계정이면 W01이나 N00을 함께 붙여 적격 인건비인지 알립니다",
     base: { what: "이 비용에 대해 올해 낸 기여금. 줄과 같은 부호", required: true, sameSign: true }, adjust: (a, b) => [{ item: "GIR2010", amount: a - b! }] },
   { code: "I11", name: "채무면제이익", article: "3.2.1", items: ["GIR2011"], roles: ["other_income"], meaning: "소득에서 빼기로 선택한 채무면제이익", adjust: (a) => [{ item: "GIR2011", amount: a }] },
-  { code: "I12", name: "주식기준보상", article: "3.2.2", items: ["GIR2012"], roles: ["payroll", "expense"], tag: "eligible_payroll", meaning: "주식기준보상 비용. 3.2.2를 선택한 나라에서만 계산에 들어가고, 적격 인건비에도 넣습니다",
+  { code: "I12", name: "주식기준보상", article: "3.2.2", items: ["GIR2012"], roles: ["payroll", "expense"], meaning: "주식기준보상 비용. 3.2.2를 선택한 나라에서만 계산에 들어갑니다. 급여 계정이면 W01이나 N00을 함께 붙여 적격 인건비인지 알립니다",
     base: { what: "세무상 손금으로 인정된 금액. 줄과 같은 부호, 없으면 0", required: true, sameSign: true }, adjust: (a, b) => [{ item: "GIR2012", amount: a - b!, election: "3.2.2" }] },
   { code: "I13", name: "정상가격 조정", article: "3.2.3", items: ["GIR2013"], roles: PROFIT, partner: true, meaning: "정상가격으로 고쳐야 하는 그룹내 거래. 상대 회사의 줄에도 붙입니다",
     base: { what: "정상가격으로 계산한 금액. 줄과 같은 부호", required: true, sameSign: true }, adjust: (a, b) => [{ item: "GIR2013", amount: a - b! }] },
@@ -79,7 +80,7 @@ export const P2_CODES: P2Code[] = [
   { code: "I17", name: "그룹내 금융약정 비용", article: "3.2.7", items: ["GIR2017"], roles: ["interest", "expense"], partner: true, meaning: "소득에서 뺄 수 없는 그룹내 금융약정의 비용", adjust: (a) => [{ item: "GIR2017", amount: a }] },
   { code: "I19", name: "보험계약자에게 청구한 세금", article: "3.2.9", items: ["GIR2019"], roles: ["sales", "other_income"], meaning: "보험사가 낸 세금을 보험계약자에게 청구해 얻은 수익", adjust: (a) => [{ item: "GIR2019", amount: a }] },
   { code: "I20", name: "규제자본 분배금", article: "3.2.10", items: ["GIR2020"], roles: ["dividends_declared", "retained_earnings"], meaning: "자본에서 뺀 기타기본자본·제한기본자본의 분배금", adjust: (a) => [{ item: "GIR2020", amount: -a }] },
-  { code: "P01", name: "고정사업장의 손익", article: "3.4", items: [], roles: [...PROFIT, "payroll"], tag: "pe_income", partner: true, meaning: "본점 장부에 있지만 상대 그룹사로 적은 고정사업장에 속하는 손익. 급여는 고정사업장의 적격 인건비가 됩니다" },
+  { code: "P01", name: "고정사업장의 손익", article: "3.4", items: [], roles: [...PROFIT, "payroll"], tag: "pe_income", partner: true, meaning: "본점 장부에 있지만 상대 그룹사로 적은 고정사업장에 속하는 손익. 급여면 W01이나 N00을 함께 붙입니다" },
 
   { code: "T02", name: "대상조세 아님", article: "4.1.3(a)", items: ["GIR2001", "GIR2405"], roles: ["current_tax"], tag: "not_covered_tax", meaning: "필라2 소득에서 빠지는 소득에 대한 당기법인세" },
   { code: "T03", name: "배당에 대한 세금을 지급회사에 배분", article: "4.3.2(e)", items: ["GIR2001"], roles: ["current_tax"], tag: "tax_to_payer", partner: true, meaning: "배당을 받을 때 낸 세금을 지급한 그룹사의 대상조세로", base: { what: "줄의 일부만 옮기면 그 금액", required: false } },
@@ -116,6 +117,16 @@ export const P2_CODES: P2Code[] = [
   { code: "A01", name: "재평가로 늘어난 유형자산", article: "5.3.4", items: [], roles: ["tangible"], tag: "not_eligible_tangible", meaning: "재평가로 늘어난 유형자산" },
 ];
 export const p2Code = (code: string | null | undefined) => P2_CODES.find((c) => c.code === code);
+/** The tags of one amount are kept as one text, set apart by spaces, in the order of the table. */
+export const codesOf = (code: string | null | undefined) => (code ? code.split(" ").filter(Boolean) : []);
+export function joined(codes: string[]): string | null {
+  const place = (c: string) => { const i = P2_CODES.findIndex((x) => x.code === c); return i < 0 ? P2_CODES.length : i; };
+  return [...new Set(codes)].sort((x, y) => place(x) - place(y)).join(" ") || null;
+}
+/** Whether every tag in the text is one of the interface. */
+export const isKnown = (code: string | null | undefined) => { const c = codesOf(code); return c.length > 0 && c.every((x) => p2Code(x)); };
+/** Whether the tags that count need an amount or a rate, which only a line can give. */
+export const needsFigures = (code: string | null | undefined) => resolve(codesOf(code), null).apply.some((c) => p2Code(c)?.base?.required || p2Code(c)?.rate?.required);
 
 /** Accounts where a line without a tag cannot be calculated properly, and how it counts until somebody has chosen one. */
 export const ASKS: Partial<Record<Role, { why: string; assumed?: LineAdjustment }>> = {
@@ -131,36 +142,57 @@ export const ASKS: Partial<Record<Role, { why: string; assumed?: LineAdjustment 
     assumed: { item: "GIR2008", amount: 0, assumed: "이유를 몰라 소득에 넣지 않음" } },
 };
 
+/** code: one tag or several, as `joined` writes them. */
 export interface Tagging { code: string | null; base: number | null; rate: number | null }
-export interface Treatment { tag: P2Tag | null; amount: number | null; adjustments: LineAdjustment[]; issue: string | null }
+export interface Treatment {
+  tag: P2Tag | null; amount: number | null; adjustments: LineAdjustment[]; issue: string | null;
+  /** How tags on the same amount were settled. */
+  notes: Resolution["notes"];
+}
 
-/** What a line does in Pillar Two. A code that cannot be applied leaves the line in the books, with the reason. */
+/** What an amount does in Pillar Two. Tags that cannot be applied leave it in the books, with the reason. */
 export function treat(l: Tagging & { role: Role | null; amount: number; partner: boolean }): Treatment {
-  const ask = l.role ? ASKS[l.role] : undefined;
-  const open = (issue: string): Treatment => ({ tag: null, amount: null, adjustments: ask?.assumed ? [ask.assumed] : [], issue });
-  if (!l.code) {
-    if (l.role === "dividend_income" && l.partner) return { tag: "excluded_dividend", amount: null, adjustments: [], issue: null };
+  const ask = l.role ? ASKS[l.role] : undefined, codes = codesOf(l.code), { apply, notes, clash } = resolve(codes, l.role);
+  const open = (issue: string): Treatment => ({ tag: null, amount: null, adjustments: ask?.assumed ? [ask.assumed] : [], issue, notes: [] });
+  if (!codes.length) {
+    if (l.role === "dividend_income" && l.partner) return { tag: "excluded_dividend", amount: null, adjustments: [], issue: null, notes };
     if (l.role === "current_tax" && l.partner) {
       return { ...open("그룹사와의 세금입니다. 배당 원천세(T03)인지 알 수 없습니다"), adjustments: [{ item: "GIR2405", amount: 0, assumed: "배당 원천세인지 몰라 이 회사의 대상조세로 계산" }] };
     }
-    return ask ? open(`필라2 태그가 없습니다. ${ask.why}`) : { tag: null, amount: null, adjustments: [], issue: null };
+    return ask ? open(`필라2 태그가 없습니다. ${ask.why}`) : { tag: null, amount: null, adjustments: [], issue: null, notes };
   }
-  const c = p2Code(l.code);
-  if (!c) return open(`인터페이스에 없는 필라2 태그입니다: ${l.code}`);
-  if (!l.role || !c.roles.includes(l.role)) return open(`${c.code} ${c.name}은(는) 이 계정에 쓸 수 없는 태그입니다`);
-  if (c.partner && !l.partner) return open(`${c.code} ${c.name}에는 상대 그룹사가 필요합니다`);
-  if (c.base?.required && l.base === null) return { ...open(`${c.code} ${c.name}에는 태그 금액이 필요합니다: ${c.base.what}`), tag: c.tag ?? null, adjustments: [{ item: c.items[0], amount: 0, assumed: "기준 금액이 없어 회계 금액 그대로 계산" }] };
+  if (!isKnown(l.code)) return open(`인터페이스에 없는 필라2 태그입니다: ${l.code}`);
+  for (const c of codes.map((x) => p2Code(x)!)) {
+    if (!l.role || !c.roles.includes(l.role)) return open(`${c.code} ${c.name}은(는) 이 계정에 쓸 수 없는 태그입니다`);
+    if (c.partner && !l.partner) return open(`${c.code} ${c.name}에는 상대 그룹사가 필요합니다`);
+  }
+  if (clash) {
+    const [x, y] = clash.map((c) => p2Code(c)!);
+    return open(x.code === "N00" ? `N00은 조정이 없다는 뜻이라 ${y.code} ${y.name}와(과) 함께 쓸 수 없습니다` : `${x.code} ${x.name}와(과) ${y.code} ${y.name}이(가) 한 금액에 겹쳤는데, 어느 쪽이 우선하는지 정한 규정을 찾지 못했습니다`);
+  }
+  const used = apply.map((x) => p2Code(x)!), has = (code: string) => apply.includes(code);
   if (l.rate !== null && !(l.rate > 0 && l.rate <= 100)) return open("태그 세율은 0보다 크고 100 이하여야 합니다");
   // 0.231 for 23.1: no tax rate is under 1%.
   if (l.rate !== null && l.rate < 1) return open(`태그 세율은 23.1처럼 퍼센트로 적습니다: ${l.rate}`);
-  if (c.base?.sameSign && l.base! * l.amount < 0) return open(`${c.code} ${c.name}의 태그 금액은 줄의 금액과 부호가 같아야 합니다`);
-  if (c.rate?.required && l.rate === null) return open(`${c.code} ${c.name}에는 태그 세율이 필요합니다`);
-  const partly = c.code === "I02" && l.base !== null, moved = l.role === "current_tax" && c.base !== undefined && l.base !== null;
-  if ((partly || moved) && (l.base! * l.amount < 0 || Math.abs(l.base!) > Math.abs(l.amount))) return open(`${c.code} ${c.name}의 태그 금액은 줄의 금액과 부호가 같고 그보다 클 수 없습니다`);
+  // No two tags that take an amount count together, so the tag amount belongs to the one that does.
+  const sized = used.find((c) => c.base), base = sized ? l.base : null;
+  const moves = l.role === "current_tax" && sized !== undefined, partly = has("I02") && base !== null, pe = has("P01");
+  const own = used.map((c) => (c.code === "N00" ? UNCHANGED[l.role!] : c.tag)).filter((t) => t !== undefined);
+  const tag = pe ? (has("W01") ? "pe_payroll" : "pe_income") : partly ? "included_dividend" : own.find((t) => t !== "not_covered_tax") ?? own[0] ?? null;
+  if (sized?.base?.required && base === null) return { ...open(`${sized.code} ${sized.name}에는 태그 금액이 필요합니다: ${sized.base.what}`), tag, adjustments: [{ item: sized.items[0], amount: 0, assumed: "기준 금액이 없어 회계 금액 그대로 계산" }] };
+  if (sized?.base?.sameSign && base! * l.amount < 0) return open(`${sized.code} ${sized.name}의 태그 금액은 줄의 금액과 부호가 같아야 합니다`);
+  const rated = used.find((c) => c.rate);
+  if (rated?.rate?.required && l.rate === null) return open(`${rated.code} ${rated.name}에는 태그 세율이 필요합니다`);
+  if (base !== null && (partly || moves) && (base * l.amount < 0 || Math.abs(base) > Math.abs(l.amount))) return open(`${sized!.code} ${sized!.name}의 태그 금액은 줄의 금액과 부호가 같고 그보다 클 수 없습니다`);
+
+  const adjustments = used.flatMap((c) => c.adjust?.(l.amount, base, l.rate) ?? []), moved = moves ? base ?? l.amount : 0;
+  if (pe && has("I07")) adjustments.push({ item: "GIR2007", amount: l.amount });
+  // Tax on excluded income that another company takes over leaves the Covered Taxes there, and the rest leaves them here.
+  if (codes.includes("T02") && moved !== 0) adjustments.push({ item: "GIR2405", amount: moved - l.amount }, ...(has("T02") ? [{ item: "GIR2405" as const, amount: -moved, partner: true }] : []));
   return {
-    tag: partly ? "included_dividend" : c.code === "N00" ? UNCHANGED[l.role] ?? null : c.tag ?? null,
-    amount: l.role === "deferred_tax" && c.rate ? recast(l.amount, l.rate!, c.code === "D10") : moved ? l.base : null,
-    adjustments: c.adjust?.(l.amount, l.base, l.rate).map((x) => ({ ...x, amount: cents(x.amount) })).filter((x) => x.amount !== 0) ?? [],
-    issue: null,
+    tag, notes,
+    amount: l.role === "deferred_tax" && rated ? recast(l.amount, l.rate!, rated.code === "D10") : moves ? base : null,
+    adjustments: adjustments.map((x) => ({ ...x, amount: cents(x.amount), ...(pe && { partner: true }) })).filter((x) => x.amount !== 0),
+    issue: l.role === "payroll" && !has("W01") && !has("N00") ? "근무지를 알 수 없습니다. 적격 인건비면 W01, 아니면 N00을 함께 붙입니다" : null,
   };
 }

@@ -1,5 +1,5 @@
 /** How the names and tag values of a company meet those of the interface. */
-import { p2Code, P2_CODES } from "./codes.ts";
+import { codesOf, joined, p2Code, P2_CODES } from "./codes.ts";
 import { PRESETS } from "./presets.ts";
 import { type Column, type SheetKind, sheetOf } from "./spec.ts";
 
@@ -8,7 +8,7 @@ export interface Connection {
   preset: string | null;
   /** Names of the company itself, by sheet and column. They come before every other. */
   columns: Partial<Record<SheetKind, Record<string, string>>>;
-  /** Tag values of the company, and the tag of the interface each stands for. */
+  /** Tag values of the company, and the tags of the interface each stands for. */
   tags: Record<string, string>;
 }
 export const DIRECT: Connection = { preset: null, columns: {}, tags: {} };
@@ -29,9 +29,13 @@ export function locate(kind: SheetKind, headings: unknown[], c: Connection): num
 /** The heading a company would see for a column. */
 export const headingOf = (kind: SheetKind, x: Column, c: Connection) => c.columns[kind]?.[x.key] || (c.preset && PRESETS[c.preset]?.columns[kind][x.key]?.names[0]) || x.field;
 
-/** The tag a value stands for. A value nobody has connected stays as it is, and waits for accounting. */
+/**
+ * The tags a value stands for: one, or several set apart by a space, a comma, a plus or a slash. A value nobody has
+ * connected stays as it is, whole, and waits for accounting.
+ */
 export function tagOf(value: string | null, c: Connection): string | null {
   if (!value) return null;
-  const v = plain(value);
-  return c.tags[v] ?? p2Code(v)?.code ?? P2_CODES.find((x) => plain(x.name) === v)?.code ?? v;
+  const v = plain(value), one = (x: string) => c.tags[x] ?? p2Code(x)?.code ?? P2_CODES.find((k) => plain(k.name) === x)?.code;
+  const pieces = one(v) ? [v] : v.split(/[,;+/]/).map((x) => x.trim()).filter(Boolean).flatMap((x) => (one(x) ? [x] : x.split(/\s+/))), codes = pieces.map(one);
+  return codes.every((x) => x !== undefined) ? joined(codes.flatMap(codesOf)) : v;
 }

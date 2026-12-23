@@ -2,7 +2,7 @@
 import { type Account, type Company, consolidate, type Holding } from "../lib/consolidation/engine.ts";
 import { zeros } from "../lib/matrix.ts";
 import { type CostMethod, type Holding as Judgement, judgeHolding, type Movement, pillar2Lots } from "../lib/shares.ts";
-import type { P2Tag } from "../lib/events/types.ts";
+import { ofEstablishment, type P2Tag } from "../lib/events/types.ts";
 import { type AdjustmentLine, globe, type GlobeResult, type LedgerLine } from "../lib/pillar2/globe.ts";
 import { definition, type ElectionKey, type ElectionRecord, isElected, sameTarget, type Target } from "../lib/pillar2/elections.ts";
 import type { ItemCode } from "../lib/pillar2/items.ts";
@@ -138,7 +138,7 @@ export function consolidation(d: YearData) {
     rates: Object.fromEntries(d.rates.map((r) => [r.currency, r])),
     historical: Object.fromEntries(d.historical.map((h) => [`${h.id}|${h.account}`, h.amount])),
     // Income of a permanent establishment in the books of its main entity names the establishment, but is no transaction with it.
-    balances: d.lines.map(({ entityId, account, partnerId, amount, opening, p2Tag }) => ({ entityId, account, partnerId: p2Tag === "pe_income" ? null : partnerId, amount, opening })),
+    balances: d.lines.map(({ entityId, account, partnerId, amount, opening, p2Tag }) => ({ entityId, account, partnerId: ofEstablishment(p2Tag) ? null : partnerId, amount, opening })),
     inventory: d.inventory,
   });
 }
@@ -290,7 +290,7 @@ function figures(d: YearData, ledger: LedgerLine[], base: Map<number, GlobeResul
     const g = base.get(e.id)!, f = { all: 0, dividends: 0, taxes: 0, covered: 0 };
     for (const l of ledger) {
       // The income of a permanent establishment counts where it is, not in whose books it stands.
-      if ((l.p2Tag === "pe_income" ? l.partnerId : l.entityId) !== e.id) continue;
+      if ((ofEstablishment(l.p2Tag) ? l.partnerId : l.entityId) !== e.id) continue;
       const a = accounts.get(l.account)!;
       if (a.category === "revenue") f.all -= l.amount;
       if (a.role === "dividend_income" && l.partnerId !== null && !associates.has(l.partnerId)) f.dividends -= l.amount;

@@ -43,7 +43,7 @@ export function closeYear(db: Database, year: number): Promise<void> {
               (select count(*) from journal_entries where fiscal_year = $1 and status = 'draft')::int as drafts,
               (select count(*) from erp_reviews where fiscal_year = $1 and status = 'open')::int as reviews`, [year]);
     if (n.waiting) throw new Error(`판단이 필요한 거래가 ${n.waiting}건 남아 있습니다.`);
-    if (n.reviews) throw new Error(`장부에 넣지 못한 ERP 전표가 ${n.reviews}건 남아 있습니다. 검토 필요 목록에서 정리해 주세요.`);
+    if (n.reviews) throw new Error(`장부에 넣지 못한 ERP 자료가 ${n.reviews}건 남아 있습니다. 검토 필요 목록에서 정리해 주세요.`);
     if (n.drafts) throw new Error(`승인하지 않은 전표가 ${n.drafts}건 남아 있습니다.`);
     if (all.some((y) => y.year === year + 1)) await carryOver(tx, year, year + 1);
     await tx.query("update fiscal_years set closed = true where year = $1", [year]);

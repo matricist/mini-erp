@@ -14,7 +14,7 @@ export function templatePages(accounts: Account[], example = false): Page[] {
       ...SHEETS.map((s): Line => ({ cells: [s.name, s.note] })), { cells: [] },
       ...["첫 줄의 열 이름이 회사 파일과 다르면 앱의 이름 연결에서 회사의 열 이름을 연결할 수 있습니다. 열의 순서는 상관없고, 둘째 줄의 설명은 지워도 됩니다.", "쓰지 않는 시트는 비워 두거나 지웁니다. 시트마다 CSV 파일 하나로 나눠 올려도 됩니다.",
         "금액은 회사 통화로, 차변은 양수, 대변은 음수로 적습니다. 천 단위 쉼표와 뒤에 붙은 빼기 부호는 읽습니다. 소수점은 마침표만 씁니다.",
-        "태그는 몰라도 됩니다. 비워 두면 필요한 줄만 회계의 검토 필요 목록에 나옵니다.", "인터페이스에 맞지 않는 전표는 장부에 넣지 않고 이유와 함께 회계의 검토 필요 목록에 올립니다."].map((x): Line => ({ cells: ["", x] })),
+        "태그는 몰라도 됩니다. 비워 두면 필요한 줄만 회계의 검토 필요 목록에 나옵니다.", "인터페이스에 맞지 않는 시산표는 장부에 넣지 않고 이유와 함께 회계의 검토 필요 목록에 올립니다."].map((x): Line => ({ cells: ["", x] })),
     ] },
     ...SHEETS.map((s): Page => ({ name: s.name, raw: true, widths: s.columns.map((c) => wide(c.label)), sticky: 2, lines: [
       { cells: s.columns.map((c) => c.field), style: "head" }, { cells: s.columns.map((c) => c.label), style: "note" }, ...(example ? s.example.map((cells): Line => ({ cells })) : []),
@@ -39,7 +39,7 @@ export function postingWorkbook(list: Posting[]) {
       { cells: POSTING_COLUMNS.map(([f]) => f), style: "head" }, { cells: POSTING_COLUMNS.map(([, l]) => l), style: "note" },
       // Numbers of accounts and companies stay texts, so that zeros in front survive.
       ...postingRows(list).map((cells): Line => ({ cells }))] },
-    { name: "읽어 주세요", widths: [110], lines: ["필라2 추가세액 전표입니다. 각 회사가 자기 장부에 올립니다.", "참조번호(reference)를 그대로 올려 주세요. 다음에 전표를 가져올 때 이 번호로 알아보고 두 번 세지 않습니다.",
+    { name: "읽어 주세요", widths: [110], lines: ["필라2 추가세액 전표입니다. 각 회사가 자기 장부에 올립니다.", "올린 뒤에 뽑은 시산표를 다시 가져와도 됩니다. 필라2 법인세비용이 이 전표와 같으면 알아보고 두 번 세지 않습니다.",
       "ERP의 전표 업로드 양식이나 API에 맞춰 옮겨 주세요."].map((x): Line => ({ cells: [x] })) },
   ]);
 }

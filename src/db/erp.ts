@@ -1,11 +1,11 @@
-/** The books as they come from another ERP: reading a file, holding back what does not fit, and what goes back. */
+/** The books as they come from another ERP: reading its trial balance, holding back what does not fit, and what goes back. */
 import { createHash } from "node:crypto";
 import type { Role } from "../lib/consolidation/engine.ts";
-import { p2Code, type Tagging, treat } from "../lib/erp/codes.ts";
+import { isKnown, needsFigures, type Tagging, treat } from "../lib/erp/codes.ts";
 import { type Connection, plain, tagOf } from "../lib/erp/connection.ts";
 import { PRESETS } from "../lib/erp/presets.ts";
-import { type Cell, readFile, type Row, toDate, toKey, toNumber, type Workbook } from "../lib/erp/read.ts";
-import { isReference, reference, type SheetKind, SHEETS } from "../lib/erp/spec.ts";
+import { type Cell, readFile, type Row, toKey, toNumber, type Workbook } from "../lib/erp/read.ts";
+import { reference, type SheetKind, SHEETS } from "../lib/erp/spec.ts";
 import type { Database, Queryable } from "./client.ts";
 import { cents } from "./ledger.ts";
 import { openBooks, setModules } from "./start.ts";
@@ -14,20 +14,18 @@ export const OPENING = "기초잔액", MOVEMENT = "시산표 변동액";
 
 export interface DocLine extends Tagging { account: string; partner: string; amount: number; text: string }
 export interface Doc {
-  kind: "journal" | "opening" | "movement";
+  kind: "opening" | "movement";
   company: string;
   year: number;
   doc: string;
   date: string | null;
   text: string;
-  reference: string;
-  currencies: string[];
   lines: DocLine[];
   /** What the file itself got wrong, line by line. */
   faults: string[];
 }
 export interface Reason {
-  /** Where accounting settles it. replace: the document is in the books already with other contents. */
+  /** Where accounting settles it. replace: the balances are in the books already with other amounts. */
   kind: "account" | "company" | "year" | "form" | "replace" | "returned";
   text: string;
 }
@@ -38,6 +36,8 @@ interface Context {
   years: Map<number, boolean>;
   roles: Map<string, Role | null>;
   map: Map<string, { account: string | null; code: string | null }>;
+  /** Companies and years whose vouchers were read one by one, as earlier versions did. */
+  vouchers: Set<string>;
 }
 
 /** The names and tag values this company has connected with those of the interface. */
@@ -59,6 +59,7 @@ async function context(tx: Queryable): Promise<Context> {
     years: new Map((await tx.query<{ year: number; closed: boolean }>("select year, closed from fiscal_years")).map((y) => [y.year, y.closed])),
     roles: new Map((await tx.query<{ code: string; role: Role | null }>("select code, role from accounts")).map((a) => [a.code, a.role])),
     map: new Map(accounts.map((a) => [`${a.chart}|${a.account}`, { account: a.code, code: a.p2 }])),
+    vouchers: new Set((await tx.query<{ key: string }>("select distinct entity_id || '|' || fiscal_year as key from journal_entries where source = 'import' and erp_doc <> $1", [MOVEMENT])).map((r) => r.key)),
   };
 }
 
@@ -72,10 +73,9 @@ function examine(d: Doc, c: Context): { entity: Entity | undefined; reasons: Rea
   for (const f of d.faults) add("form", f);
   if (!c.years.has(d.year)) add("year", `${d.year || "회계연도가 없는"}${d.year ? "년은 열지 않은 연도입니다" : " 전표입니다"}`);
   else if (c.years.get(d.year)) add("year", `${d.year}년은 마감한 연도입니다`);
-  if (d.date === null) { if (!d.faults.length) add("form", "전기일이 없습니다"); } else if (Number(d.date.slice(0, 4)) !== d.year) add("form", `전기일 ${d.date}이 회계연도 ${d.year}년에 속하지 않습니다`);
+  if (d.kind !== "opening" && d.kind !== "movement") add("form", "전표 단위 가져오기는 없어졌습니다. 태그별 시산표로 올려 주세요");
   if (entity) {
-    const wrong = d.currencies.filter((x) => x !== entity.currency);
-    if (d.kind === "journal" && wrong.length) add("form", `통화가 회사 통화 ${entity.currency}와 다릅니다: ${list(wrong.map((x) => x || "없음"))}`);
+    if (d.kind === "movement" && c.vouchers.has(`${entity.id}|${d.year}`)) add("form", `${d.year}년에 전표 단위로 가져온 장부가 이미 있습니다. 그 가져오기를 취소한 뒤 다시 검사해 주세요`);
     const unmapped = d.lines.filter((l) => !c.map.get(`${entity.chart}|${l.account}`)?.account).map((l) => l.account || "계정 없음");
     if (unmapped.length) add("account", `매핑하지 않은 계정입니다: ${list(unmapped)}`);
     if (d.lines.some((l) => l.partner && l.partner === entity.partner)) add("form", "상대 그룹사가 자기 회사입니다");
@@ -84,15 +84,15 @@ function examine(d: Doc, c: Context): { entity: Entity | undefined; reasons: Rea
   if (strangers.length) add("company", `그룹에 없는 상대 회사 ID입니다: ${list(strangers)}`);
   if (!d.faults.length) {
     const sum = cents(d.lines.reduce((s, l) => s + l.amount, 0));
-    if (sum !== 0) add("form", `차변과 대변이 ${Math.abs(sum).toLocaleString("ko-KR")}만큼 맞지 않습니다. 빠진 줄이 있는지 확인해 주세요`);
-    else if (d.lines.length < 2) add("form", "전표에 줄이 두 개 이상 있어야 합니다");
+    if (sum !== 0) add("form", `차변과 대변이 ${Math.abs(sum).toLocaleString("ko-KR")}만큼 맞지 않습니다. 빠진 계정이 있는지 확인해 주세요`);
+    else if (d.lines.length < 2) add("form", "시산표에 줄이 두 개 이상 있어야 합니다");
   }
   return { entity, reasons };
 }
 
-export interface Summary { loaded: number; same: number; review: number; excluded: number; returned: number; otherLedger: number; tagging: number }
-const nothing = (): Summary => ({ loaded: 0, same: 0, review: 0, excluded: 0, returned: 0, otherLedger: 0, tagging: 0 });
-const hash = (d: Doc) => createHash("sha256").update(JSON.stringify([d.company, d.year, d.doc, d.date, d.text, d.reference, d.currencies, d.lines.map((l) => [l.account, l.partner, l.amount, l.text, l.code, l.base, l.rate]), d.faults])).digest("hex");
+export interface Summary { loaded: number; same: number; review: number; excluded: number; returned: number; tagging: number }
+const nothing = (): Summary => ({ loaded: 0, same: 0, review: 0, excluded: 0, returned: 0, tagging: 0 });
+const hash = (d: Doc) => createHash("sha256").update(JSON.stringify([d.company, d.year, d.doc, d.date, d.text, d.lines.map((l) => [l.account, l.partner, l.amount, l.text, l.code, l.base, l.rate]), d.faults])).digest("hex");
 
 /** Puts documents into the books, or on the list of accounting with the reasons why not. */
 async function load(tx: Queryable, docs: (Doc & { importId: number })[], replace = false): Promise<Summary> {
@@ -102,28 +102,25 @@ async function load(tx: Queryable, docs: (Doc & { importId: number })[], replace
   const held = new Map((await tx.query<{ key: string; hash: string; status: string }>(
     "select company || '|' || fiscal_year || '|' || doc as key, hash, status from erp_reviews")).map((r) => [r.key, r]));
   const settled: object[] = [], reviews: object[] = [], removed: number[] = [], entries: object[] = [], lines: object[] = [], adjustments: object[] = [];
-  for (const d of docs) {
+  for (const { importId, ...sent } of docs) {
+    const back = await takeBack(tx, sent, c), d: Doc = { ...sent, lines: back.lines };
     const h = hash(d), key = `${d.company}|${d.year}|${d.doc}`, { entity, reasons } = examine(d, c);
     const old = entity && booked.get(`${entity.id}|${d.year}|${d.doc}`);
-    if (old?.hash === h) { done.same++; settled.push({ company: d.company, year: d.year, doc: d.doc }); continue; }
+    if (old?.hash === h) { done.same++; await noted(back.ids, d); settled.push({ company: d.company, year: d.year, doc: d.doc }); continue; }
     if (held.get(key)?.status === "excluded" && held.get(key)!.hash === h) { done.excluded++; continue; }
-    if (entity && !reasons.length && isReference(d.reference)) {
-      const back = await takeBack(tx, d, entity, c);
-      if (back === true) { done.returned++; settled.push({ company: d.company, year: d.year, doc: d.doc }); continue; }
-      if (back) reasons.push(back);
-    }
-    if (old && !replace && !reasons.length) reasons.push({ kind: "replace", text: "이미 가져온 전표인데 내용이 바뀌었습니다" });
+    if (back.problem) reasons.push({ kind: "returned", text: back.problem });
+    if (old && !replace && !reasons.length) reasons.push({ kind: "replace", text: "이미 가져온 시산표인데 금액이나 태그가 바뀌었습니다" });
     if (reasons.length) {
       done.review++;
-      const { importId, ...document } = d;
-      reviews.push({ import_id: importId, company: d.company, entity_id: entity?.id ?? null, fiscal_year: d.year, doc: d.doc, document, hash: h, reasons });
+      reviews.push({ import_id: importId, company: d.company, entity_id: entity?.id ?? null, fiscal_year: d.year, doc: d.doc, document: sent, hash: h, reasons });
       continue;
     }
     if (old) removed.push(old.id);
     settled.push({ company: d.company, year: d.year, doc: d.doc });
     done.loaded++;
+    await noted(back.ids, d);
     const at = { entity_id: entity!.id, fiscal_year: d.year, erp_doc: d.doc };
-    entries.push({ ...at, entry_date: d.date, description: d.text || `ERP 전표 ${d.doc}`, source: d.kind === "opening" ? "opening" : "import", import_id: d.importId, erp_hash: h });
+    entries.push({ ...at, entry_date: d.date, description: d.text, source: d.kind === "opening" ? "opening" : "import", import_id: importId, erp_hash: h });
     d.lines.forEach((l, i) => {
       const to = c.map.get(`${entity!.chart}|${l.account}`)!, role = c.roles.get(to.account!) ?? null, partner = c.entities.find((e) => l.partner && e.partner === l.partner)?.id ?? null;
       const tagging = { code: tagOf(l.code, c.names) ?? to.code, base: l.base, rate: l.rate };
@@ -132,8 +129,12 @@ async function load(tx: Queryable, docs: (Doc & { importId: number })[], replace
       if (t?.issue) done.tagging++;
       lines.push({ ...at, line_no: i + 1, account_code: to.account, amount: l.amount, partner_id: partner, erp_account: l.account, line_text: l.text || null, erp_tag: l.code,
         p2_code: t && tagging.code, p2_base: tagging.base, p2_rate: tagging.rate, p2_tag: t?.tag ?? null, p2_amount: t?.amount ?? null, p2_issue: t?.issue ?? null });
-      for (const a of t?.adjustments ?? []) adjustments.push({ ...at, line_no: i + 1, item: a.item, adjustment: a.amount, election: a.election ?? null, assumed: a.assumed ?? null });
+      for (const a of t?.adjustments ?? []) adjustments.push({ ...at, belongs: a.partner ? partner : entity!.id, line_no: i + 1, item: a.item, adjustment: a.amount, election: a.election ?? null, assumed: a.assumed ?? null });
     });
+  }
+  async function noted(ids: number[], d: Doc) {
+    done.returned += ids.length;
+    for (const id of ids) await tx.query("update journal_entries set erp_doc = $2 where id = $1", [id, d.doc]);
   }
   const keys = "(company text, year int, doc text)";
   await each(settled, (json) => tx.query(`delete from erp_reviews r using jsonb_to_recordset($1::text::jsonb) as x${keys} where r.company = x.company and r.fiscal_year = x.year and r.doc = x.doc`, [json]));
@@ -153,8 +154,8 @@ async function load(tx: Queryable, docs: (Doc & { importId: number })[], replace
      from jsonb_to_recordset($1::text::jsonb) as x(entity_id int, fiscal_year int, erp_doc text, line_no int, account_code text, amount numeric, partner_id int, erp_account text, line_text text, erp_tag text,
        p2_code text, p2_base numeric, p2_rate numeric, p2_tag text, p2_amount numeric, p2_issue text) ${join}`, [json]));
   await each(adjustments, (json) => tx.query(
-    `insert into p2_adjustments (entry_id, line_no, entity_id, item, amount, election, assumed) select e.id, x.line_no, x.entity_id, x.item, x.adjustment, x.election, x.assumed
-     from jsonb_to_recordset($1::text::jsonb) as x(entity_id int, fiscal_year int, erp_doc text, line_no int, item text, adjustment numeric, election text, assumed text) ${join}`, [json]));
+    `insert into p2_adjustments (entry_id, line_no, entity_id, item, amount, election, assumed) select e.id, x.line_no, x.belongs, x.item, x.adjustment, x.election, x.assumed
+     from jsonb_to_recordset($1::text::jsonb) as x(entity_id int, fiscal_year int, erp_doc text, belongs int, line_no int, item text, adjustment numeric, election text, assumed text) ${join}`, [json]));
   if (entries.length) await tx.query("update journal_entries set status = 'posted' where status = 'draft' and import_id is not null");
   return done;
 }
@@ -162,19 +163,25 @@ async function each(rows: unknown[], run: (json: string) => Promise<unknown>) {
   for (let i = 0; i < rows.length; i += 2000) await run(JSON.stringify(rows.slice(i, i + 2000)));
 }
 
-/** A Pillar Two entry of this app that has been posted in the ERP. true: noted, and not counted twice. */
-async function takeBack(tx: Queryable, d: Doc, entity: Entity, c: Context): Promise<true | Reason | null> {
-  const id = Number(d.reference.split("-")[2]);
-  const [e] = await tx.query<{ erp_doc: string | null; amount: number }>(
-    `select j.erp_doc, sum(l.amount)::float8 as amount from journal_entries j join journal_lines l on l.entry_id = j.id join accounts a on a.code = l.account_code
-     where j.id = $1 and j.entity_id = $2 and j.fiscal_year = $3 and j.source = 'pillar2' and j.status = 'posted' and a.role = 'p2_tax' group by j.erp_doc`, [id, entity.id, d.year]);
-  if (!e) return { kind: "returned", text: `참조번호 ${d.reference}에 해당하는 확정된 필라2 전표가 없습니다` };
-  if (e.erp_doc === d.doc) return true;
-  if (e.erp_doc) return { kind: "returned", text: `필라2 전표 ${d.reference}은 이미 ERP 전표 ${e.erp_doc}(으)로 올라갔습니다` };
-  const tax = cents(d.lines.filter((l) => c.roles.get(c.map.get(`${entity.chart}|${l.account}`)!.account!) === "p2_tax").reduce((s, l) => s + l.amount, 0));
-  if (tax !== cents(e.amount)) return { kind: "returned", text: `필라2 전표 ${d.reference}의 금액은 ${e.amount.toLocaleString("ko-KR")}인데 ERP에는 ${tax.toLocaleString("ko-KR")}(으)로 올라갔습니다` };
-  await tx.query("update journal_entries set erp_doc = $2 where id = $1", [id, d.doc]);
-  return true;
+/** The year without the Pillar Two entries of this app that the ERP has posted since: they are in the books already. ids: those newly found. */
+async function takeBack(tx: Queryable, d: Doc, c: Context): Promise<{ lines: DocLine[]; ids: number[]; problem?: string }> {
+  const entity = c.entities.find((e) => e.code === d.company), target = (l: DocLine) => c.map.get(`${entity!.chart}|${l.account}`)?.account ?? "", none = { lines: d.lines, ids: [] };
+  if (d.kind !== "movement" || !entity) return none;
+  const tax = cents(d.lines.reduce((s, l) => s + (c.roles.get(target(l)) === "p2_tax" ? l.amount : 0), 0));
+  if (tax === 0) return none;
+  const own = await tx.query<{ id: number; doc: string | null; account: string; amount: number }>(
+    `select j.id, j.erp_doc as doc, l.account_code as account, l.amount::float8 as amount from journal_entries j join journal_lines l on l.entry_id = j.id
+     where j.entity_id = $1 and j.fiscal_year = $2 and j.source = 'pillar2' and j.status = 'posted' and not exists (select 1 from journal_entries r where r.reverses_id = j.id) order by j.id, l.line_no`, [entity.id, d.year]);
+  if (!own.length) return none; // an entry of the ERP itself
+  const ours = cents(own.reduce((s, l) => s + (c.roles.get(l.account) === "p2_tax" ? l.amount : 0), 0));
+  if (ours !== tax) return { ...none, problem: `이 도구가 만든 필라2 전표는 ${ours.toLocaleString("ko-KR")}인데 시산표의 필라2 법인세비용은 ${tax.toLocaleString("ko-KR")}입니다` };
+  const lines = d.lines.map((l) => ({ ...l }));
+  for (const x of own) {
+    const at = lines.find((l) => !l.partner && target(l) === x.account);
+    if (!at) return { ...none, problem: `필라2 전표의 계정 ${x.account}에 해당하는 금액이 시산표에 없습니다` };
+    at.amount = cents(at.amount - x.amount);
+  }
+  return { lines: lines.filter((l) => l.amount !== 0), ids: [...new Set(own.filter((x) => !x.doc).map((x) => x.id))] };
 }
 
 // ---------------------------------------------------------------- the sheets
@@ -243,79 +250,68 @@ async function readAccounts(tx: Queryable, rows: Row[]) {
   for (const r of rows) {
     const target = toKey(r.cells.target), code = tagOf(text(r.cells.code), names), account = toKey(wanted(r, "계정매핑", "account", "계정"));
     if (target && !accounts.has(target)) throw new Error(`계정매핑 시트 ${r.row}행: 이 도구에 없는 계정입니다: ${target}`);
-    if (code && !p2Code(code)) throw new Error(`계정매핑 시트 ${r.row}행: 인터페이스에 없는 필라2 태그입니다: ${code}`);
+    if (code && !isKnown(code)) throw new Error(`계정매핑 시트 ${r.row}행: 인터페이스에 없는 필라2 태그입니다: ${code}`);
     await tx.query(`insert into erp_accounts (chart, account, name, account_code, p2_code) values ($1, $2, $3, $4, $5)
       on conflict (chart, account) do update set name = case when excluded.name = '' then erp_accounts.name else excluded.name end, account_code = excluded.account_code, p2_code = excluded.p2_code`,
       [text(r.cells.chart).toUpperCase(), account, text(r.cells.name), target || null, code || null]);
   }
 }
 
-function journalDocs(rows: Row[], ledger: string): { docs: Doc[]; other: number } {
-  // Two ledgers read as one would count every document twice.
-  const ledgers = [...new Set(rows.map((r) => text(r.cells.ledger).toUpperCase()).filter(Boolean))];
-  if (!ledger && ledgers.length > 1) throw new Error(`원장이 여럿 들어 있습니다: ${list(ledgers)}. 연결재무제표의 회계기준으로 쓰는 원장 하나를 적어 주세요.`);
-  const docs = new Map<string, Doc>();
-  let other = 0;
+/** The opening balances and the year of each company, out of its tagged trial balance. */
+function balanceDocs(rows: Row[]): Doc[] {
+  const docs = new Map<string, [opening: Doc, movement: Doc]>();
   for (const { row, cells: c } of rows) {
-    if (ledger && text(c.ledger) && text(c.ledger).toUpperCase() !== ledger) { other++; continue; }
-    const company = toKey(c.company), year = Number(toNumber(c.year)) || 0, doc = toKey(c.doc) || `번호 없음 (${row}행)`, key = `${company}|${year}|${doc}`;
-    let d = docs.get(key);
-    const date = toDate(c.date), currency = text(c.currency).toUpperCase();
-    if (!d) docs.set(key, d = { kind: "journal", company, year, doc, date, text: text(c.text), reference: text(c.reference).toUpperCase(), currencies: [], lines: [], faults: [] });
-    const fault = (s: string) => d.faults.push(`${row}행: ${s}`);
-    if (!toKey(c.doc)) fault("전표번호가 없습니다");
-    if (!date) fault(`전기일을 읽을 수 없습니다: ${text(c.date) || "없음"}`);
-    else if (d.date !== date) { if (d.date === null) d.date = date; else fault("같은 전표에 전기일이 둘입니다"); }
-    if (!d.currencies.includes(currency)) d.currencies.push(currency);
-    d.reference ||= text(c.reference).toUpperCase();
-    d.text ||= text(c.text);
-    const read = (key: "amount" | "base" | "rate", label: string) => {
-      const x = toNumber(c[key]);
-      if (x === undefined) fault(`${label}이(가) 숫자가 아닙니다: ${text(c[key])}`);
+    const company = toKey(c.company), year = Number(toNumber(c.year)) || 0, key = `${company}|${year}`, faults: string[] = [];
+    const make = (kind: Doc["kind"], doc: string, day: string): Doc => ({ kind, company, year, doc, date: `${year}-${day}`, text: doc, lines: [], faults: [] });
+    if (!docs.has(key)) docs.set(key, [make("opening", OPENING, "01-01"), make("movement", MOVEMENT, "12-31")]);
+    const read = (k: "opening" | "closing" | "base" | "rate", label: string) => {
+      const x = toNumber(c[k]);
+      if (x === undefined) faults.push(`${row}행: ${label}이(가) 숫자가 아닙니다: ${text(c[k])}`);
       return x ?? null;
     };
-    const amount = read("amount", "금액"), base = read("base", "태그 금액"), rate = read("rate", "태그 세율");
-    if (amount === null && toNumber(c.amount) !== undefined) fault("금액이 없습니다");
-    if (amount === 0) continue; // a statistical line changes nothing
-    d.lines.push({ account: toKey(c.account), partner: toKey(c.partner), amount: cents(amount ?? 0), text: text(c.text), code: text(c.code).toUpperCase() || null, base: base === null ? null : cents(base), rate });
-  }
-  return { docs: [...docs.values()].filter((d) => d.lines.length || d.faults.length), other };
-}
-
-interface Balance { company: string; year: number; account: string; partner: string; opening: number; closing: number }
-function balances(rows: Row[]): Balance[] {
-  const out = new Map<string, Balance>();
-  for (const r of rows) {
-    const b: Balance = {
-      company: toKey(wanted(r, "시산표", "company", "회사코드")), year: figure(r, "시산표", "year", "회계연도") ?? 0, account: toKey(wanted(r, "시산표", "account", "계정")), partner: toKey(r.cells.partner),
-      opening: figure(r, "시산표", "opening", "기초잔액") ?? 0, closing: figure(r, "시산표", "closing", "기말잔액") ?? 0,
-    };
-    const key = [b.company, b.year, b.account, b.partner].join("|"), old = out.get(key);
-    out.set(key, old ? { ...b, opening: old.opening + b.opening, closing: old.closing + b.closing } : b);
-  }
-  return [...out.values()].map((b) => ({ ...b, opening: cents(b.opening), closing: cents(b.closing) }));
-}
-
-/** Opening balances, and the whole year of a company that sends no journal. */
-async function balanceDocs(tx: Queryable, all: Balance[], journals: Doc[]): Promise<Doc[]> {
-  const docs: Doc[] = [], entities = (await context(tx)).entities, [{ first }] = await tx.query<{ first: number }>("select min(year) as first from fiscal_years");
-  for (const key of new Set(all.map((b) => `${b.company}|${b.year}`))) {
-    const own = all.filter((b) => `${b.company}|${b.year}` === key), { company, year } = own[0], entity = entities.find((e) => e.code === company);
-    const make = (kind: Doc["kind"], of: (b: Balance) => number): Doc => ({
-      kind, company, year, doc: kind === "opening" ? OPENING : MOVEMENT, date: kind === "opening" ? `${year}-01-01` : `${year}-12-31`, text: kind === "opening" ? OPENING : MOVEMENT, reference: "", currencies: [], faults: [],
-      lines: own.map((b) => ({ account: b.account, partner: b.partner, amount: cents(of(b)), text: "", code: null, base: null, rate: null })).filter((l) => l.amount !== 0),
+    const opening = read("opening", "기초잔액") ?? 0, closing = read("closing", "기말잔액"), base = read("base", "태그 금액"), rate = read("rate", "태그 세율"), amounts = [cents(opening), cents((closing ?? 0) - opening)];
+    if (closing === null && !faults.length) faults.push(`${row}행: 기말잔액이 없습니다`);
+    if (amounts[1] === 0 && base) faults.push(`${row}행: 그해 금액이 0인데 태그 금액이 있습니다. 차변과 대변을 두 줄로 나눠 주세요`);
+    docs.get(key)!.forEach((d, i) => {
+      d.faults.push(...faults);
+      if (amounts[i] !== 0) d.lines.push({ account: toKey(c.account), partner: toKey(c.partner), amount: amounts[i], text: "", code: text(c.code).toUpperCase() || null, base: i && base !== null ? cents(base) : null, rate: i ? rate : null });
     });
-    // Only the first year opens from a file; later years open from the closing of the year before.
-    const [typed] = entity ? await tx.query("select 1 from journal_entries e where entity_id = $1 and fiscal_year = $2 and source = 'opening' and import_id is null and not exists (select 1 from journal_entries r where r.reverses_id = e.id)", [entity.id, year]) : [];
-    const [started] = entity ? await tx.query<{ year: number | null }>("select first_year as year from entities where id = $1", [entity.id]) : [];
-    if (!typed && (year === first || started?.year === year)) docs.push(make("opening", (b) => b.opening));
-    const [seen] = await tx.query("select 1 from erp_reviews where company = $1 and fiscal_year = $2 and doc not in ($3, $4) union all select 1 from journal_entries where entity_id = $5 and fiscal_year = $2 and source = 'import' and erp_doc <> $4 limit 1", [company, year, OPENING, MOVEMENT, entity?.id ?? 0]);
-    if (!seen && !journals.some((j) => j.company === company && j.year === year)) docs.push(make("movement", (b) => b.closing - b.opening));
   }
-  return docs.filter((d) => d.lines.length);
+  return [...docs.values()].flat().filter((d) => d.lines.length || (d.kind === "movement" && d.faults.length));
 }
 
-export interface Options { year: number; ledger?: string }
+/** Without the opening balances that a year has from elsewhere: from the closing of the year before, or typed in. */
+async function withoutKnownOpenings(tx: Queryable, docs: Doc[]): Promise<Doc[]> {
+  const entities = (await context(tx)).entities, [{ first }] = await tx.query<{ first: number }>("select min(year) as first from fiscal_years"), out: Doc[] = [];
+  for (const d of docs) {
+    const entity = d.kind === "opening" ? entities.find((e) => e.code === d.company) : undefined;
+    if (entity) {
+      const [{ typed, started }] = await tx.query<{ typed: boolean; started: number | null }>(
+        `select first_year as started, exists (select 1 from journal_entries e where entity_id = $1 and fiscal_year = $2 and source = 'opening' and import_id is null
+           and not exists (select 1 from journal_entries r where r.reverses_id = e.id)) as typed from entities where id = $1`, [entity.id, d.year]);
+      if (typed || (d.year !== first && d.year !== started)) continue;
+    }
+    out.push(d);
+  }
+  return out;
+}
+
+export interface Options { year: number }
+/** Keeps the trial balance the ERP makes by itself. A new one replaces the one before it, as a whole. */
+async function storeCheck(tx: Queryable, importId: number, rows: Row[], entities: Entity[]) {
+  const years = new Set((await tx.query<{ year: number }>("select year from fiscal_years")).map((y) => y.year)), sums = new Map<string, { entity_id: number; year: number; account: string; closing: number }>();
+  for (const r of rows) {
+    const company = toKey(wanted(r, "시산표", "company", "회사코드")), year = figure(r, "시산표", "year", "회계연도") ?? 0, account = toKey(wanted(r, "시산표", "account", "계정")), closing = figure(r, "시산표", "closing", "기말잔액") ?? 0;
+    const e = entities.find((x) => x.code === company);
+    if (!e) throw new Error(`시산표 시트 ${r.row}행: 등록하지 않은 회사코드입니다: ${company}`);
+    if (!years.has(year)) throw new Error(`시산표 시트 ${r.row}행: ${year}년은 열지 않은 연도입니다.`);
+    const key = `${e.id}|${year}|${account}`;
+    sums.set(key, { entity_id: e.id, year, account, closing: cents((sums.get(key)?.closing ?? 0) + closing) });
+  }
+  for (const k of new Set([...sums.values()].map((b) => `${b.entity_id}|${b.year}`))) await tx.query("delete from erp_balances where entity_id = $1 and fiscal_year = $2", k.split("|").map(Number));
+  await each([...sums.values()], (json) => tx.query(`insert into erp_balances (import_id, entity_id, fiscal_year, account, opening, closing) select ${importId}, entity_id, year, account, 0, closing
+    from jsonb_to_recordset($1::text::jsonb) as x(entity_id int, year int, account text, closing numeric)`, [json]));
+}
 async function take(tx: Queryable, fileName: string, book: Workbook, o: Options): Promise<Summary & { id: number }> {
   const [{ id }] = await tx.query<{ id: number }>("insert into erp_imports (file_name) values ($1) returning id", [fileName]);
   if (book.companies) await readCompanies(tx, book.companies, o.year);
@@ -325,30 +321,17 @@ async function take(tx: Queryable, fileName: string, book: Workbook, o: Options)
     await tx.query("insert into fx_rates (fiscal_year, currency, average, closing) values ($1, $2, $3, $4) on conflict (fiscal_year, currency) do update set average = excluded.average, closing = excluded.closing", [year, wanted(r, "환율", "currency", "통화").toUpperCase(), average, closing]);
   }
   if (book.accounts) await readAccounts(tx, book.accounts);
-  const { docs, other } = journalDocs(book.journals ?? [], (o.ledger ?? "").trim().toUpperCase()), sums = balances(book.balances ?? []), entities = (await context(tx)).entities;
+  const docs = balanceDocs(book.balances ?? []), entities = (await context(tx)).entities;
   const chart = (company: string) => entities.find((e) => e.code === company)?.chart;
   // Accounts nobody has mapped yet appear in the list to be mapped, with the name the file gives.
   const names = new Map<string, { chart: string; account: string; name: string }>();
   const note = (company: string, account: string, name = "") => { const k = chart(company); if (k !== undefined && account && (name || !names.has(`${k}|${account}`))) names.set(`${k}|${account}`, { chart: k, account, name }); };
-  for (const d of docs) for (const l of d.lines) note(d.company, l.account);
-  for (const r of book.balances ?? []) note(toKey(r.cells.company), toKey(r.cells.account), text(r.cells.name));
+  for (const r of [...book.balances ?? [], ...book.check ?? []]) note(toKey(r.cells.company), toKey(r.cells.account), text(r.cells.name));
   await each([...names.values()], (json) => tx.query(`insert into erp_accounts (chart, account, name) select chart, account, name from jsonb_to_recordset($1::text::jsonb) as x(chart text, account text, name text)
     on conflict (chart, account) do update set name = excluded.name where erp_accounts.name = ''`, [json]));
-  const years = new Set((await tx.query<{ year: number }>("select year from fiscal_years")).map((y) => y.year));
-  const stored = sums.flatMap((b) => { const e = entities.find((x) => x.code === b.company); return e && years.has(b.year) ? [{ ...b, entity_id: e.id }] : []; });
-  // A trial balance replaces the one before it, as a whole.
-  for (const k of new Set(stored.map((b) => `${b.entity_id}|${b.year}`))) await tx.query("delete from erp_balances where entity_id = $1 and fiscal_year = $2", k.split("|").map(Number));
-  await each(stored, (json) => tx.query(`insert into erp_balances (import_id, entity_id, fiscal_year, account, partner, opening, closing) select ${id}, entity_id, year, account, partner, opening, closing
-    from jsonb_to_recordset($1::text::jsonb) as x(entity_id int, year int, account text, partner text, opening numeric, closing numeric)`, [json]));
-  // The journal takes the place of the movement a trial balance stood in with.
-  for (const k of new Set(docs.map((d) => `${d.company}|${d.year}`))) {
-    const [company, year] = k.split("|"), e = entities.find((x) => x.code === company);
-    await tx.query("delete from erp_reviews where company = $1 and fiscal_year = $2 and doc = $3", [company, Number(year), MOVEMENT]);
-    if (e) await tx.query("delete from journal_entries where entity_id = $1 and fiscal_year = $2 and erp_doc = $3 and import_id is not null", [e.id, Number(year), MOVEMENT]);
-  }
-  const done = await load(tx, [...await balanceDocs(tx, sums, docs), ...docs].map((d) => ({ ...d, importId: id })));
+  await storeCheck(tx, id, book.check ?? [], entities);
+  const done = await load(tx, (await withoutKnownOpenings(tx, docs)).map((d) => ({ ...d, importId: id })));
   await recheckIn(tx); // a mapping or a company in this file may settle what waited
-  done.otherLedger = other;
   await tx.query("update erp_imports set summary = $2::text::jsonb where id = $1", [id, JSON.stringify(done)]);
   return { ...done, id };
 }
@@ -358,7 +341,7 @@ export async function importFile(db: Database, fileName: string, bytes: Uint8Arr
   return db.transaction((tx) => take(tx, fileName, book, o));
 }
 /** Opens the books of a group from a file that names its companies. */
-export async function startFromErp(db: Database, fileName: string, bytes: Uint8Array, g: { name: string; currency: string; year: number; ledger?: string; /** Names the file uses: a key of PRESETS, or those of the interface. */ preset?: string | null }, then?: (tx: Queryable) => Promise<void>) {
+export async function startFromErp(db: Database, fileName: string, bytes: Uint8Array, g: { name: string; currency: string; year: number; /** Names the file uses: a key of PRESETS, or those of the interface. */ preset?: string | null }, then?: (tx: Queryable) => Promise<void>) {
   const preset = g.preset || null;
   if (preset && !PRESETS[preset]) throw new Error("열 이름의 예시를 찾을 수 없습니다.");
   const book = await readFile(fileName, bytes, { preset, columns: {}, tags: {} });
@@ -402,10 +385,10 @@ export function cancelImport(db: Database, id: number): Promise<void> {
   });
 }
 
-interface Booked extends Tagging { entry: number; line: number; entity: number; chart: string; account: string; target: string; amount: number; partner: boolean; role: Role | null; opening: boolean; /** The tag as the ERP sent it. */ sent: string | null }
+interface Booked extends Tagging { entry: number; line: number; entity: number; chart: string; account: string; target: string; amount: number; partner: boolean; partnerId: number | null; role: Role | null; opening: boolean; /** The tag as the ERP sent it. */ sent: string | null }
 /** Lines read from the ERP, in years that are open. */
 const bookedLines = (tx: Queryable, where: string, params: (string | number | boolean | null)[]) => tx.query<Booked>(
-  `select l.entry_id as entry, l.line_no as line, e.entity_id as entity, n.erp_chart as chart, l.erp_account as account, l.account_code as target, l.amount::float8 as amount, l.partner_id is not null as partner, a.role,
+  `select l.entry_id as entry, l.line_no as line, e.entity_id as entity, n.erp_chart as chart, l.erp_account as account, l.account_code as target, l.amount::float8 as amount, l.partner_id is not null as partner, l.partner_id as "partnerId", a.role,
           e.source = 'opening' as opening, l.erp_tag as sent, l.p2_code as code, l.p2_base::float8 as base, l.p2_rate::float8 as rate
    from journal_lines l join journal_entries e on e.id = l.entry_id join entities n on n.id = e.entity_id join accounts a on a.code = l.account_code join fiscal_years y on y.year = e.fiscal_year
    where e.import_id is not null and not y.closed and ${where} order by l.entry_id, l.line_no`, params);
@@ -417,7 +400,7 @@ async function settle(tx: Queryable, l: Booked) {
     [l.entry, l.line, l.target, l.code, l.base, l.rate, t?.tag ?? null, t?.amount ?? null, t?.issue ?? null]);
   await tx.query("delete from p2_adjustments where entry_id = $1 and line_no = $2", [l.entry, l.line]);
   for (const a of t?.adjustments ?? []) {
-    await tx.query("insert into p2_adjustments (entry_id, line_no, entity_id, item, amount, election, assumed) values ($1, $2, $3, $4, $5, $6, $7)", [l.entry, l.line, l.entity, a.item, a.amount, a.election ?? null, a.assumed ?? null]);
+    await tx.query("insert into p2_adjustments (entry_id, line_no, entity_id, item, amount, election, assumed) values ($1, $2, $3, $4, $5, $6, $7)", [l.entry, l.line, a.partner ? l.partnerId : l.entity, a.item, a.amount, a.election ?? null, a.assumed ?? null]);
   }
 }
 
@@ -426,7 +409,7 @@ export function decide(db: Database, o: { entryId: number; lineNo: number; taggi
   return db.transaction(async (tx) => {
     const lines = await bookedLines(tx, `((l.entry_id = $1 and l.line_no = $2) or ($3::boolean and l.p2_issue is not null and (e.entity_id, e.fiscal_year, l.erp_account)
       = (select y.entity_id, y.fiscal_year, x.erp_account from journal_lines x join journal_entries y on y.id = x.entry_id where x.entry_id = $1 and x.line_no = $2)))`, [o.entryId, o.lineNo, o.alike ?? false]);
-    if (!lines.length) throw new Error("ERP에서 가져온 전표 줄을 찾을 수 없습니다. 마감한 연도인지 확인해 주세요.");
+    if (!lines.length) throw new Error("ERP에서 가져온 줄을 찾을 수 없습니다. 마감한 연도인지 확인해 주세요.");
     if (!o.tagging.code) throw new Error("필라2 태그를 골라 주세요.");
     if (o.alike && lines.length > 1 && o.tagging.base !== null) throw new Error("태그 금액은 줄마다 다르므로 여러 줄에 한꺼번에 넣을 수 없습니다.");
     for (const l of lines) {
@@ -435,8 +418,7 @@ export function decide(db: Database, o: { entryId: number; lineNo: number; taggi
       await settle(tx, { ...l, ...o.tagging });
     }
     if (o.always) {
-      const c = p2Code(o.tagging.code)!;
-      if (c.base?.required || c.rate?.required) throw new Error("태그 금액이나 세율이 필요한 태그는 계정의 기본값으로 쓸 수 없습니다.");
+      if (needsFigures(o.tagging.code)) throw new Error("태그 금액이나 세율이 필요한 태그는 계정의 기본값으로 쓸 수 없습니다.");
       await tx.query("update erp_accounts set p2_code = $3 where chart = $1 and account = $2", [lines[0].chart, lines[0].account, o.tagging.code]);
     }
     return lines.length;
@@ -449,7 +431,7 @@ export async function mapAccounts(db: Database, rows: { chart: string; account: 
     const roles = (await context(tx)).roles;
     for (const r of rows) {
       const account = toKey(r.account);
-      if (r.code && !p2Code(r.code)) throw new Error(`인터페이스에 없는 필라2 태그입니다: ${r.code}`);
+      if (r.code && !isKnown(r.code)) throw new Error(`인터페이스에 없는 필라2 태그입니다: ${r.code}`);
       if (!account) throw new Error("ERP 계정 번호를 입력해 주세요.");
       const lines = await bookedLines(tx, "n.erp_chart = $1 and l.erp_account = $2", [r.chart, account]);
       if (!r.target && lines.length) throw new Error(`${account} 계정으로 가져온 전표가 있어 매핑을 비울 수 없습니다.`);
@@ -483,14 +465,14 @@ export function saveConnection(db: Database, next: Connection): Promise<{ lines:
     await tx.query("delete from erp_tags");
     for (const [value, code] of Object.entries(next.tags)) {
       if (!plain(value)) throw new Error("연결할 회사의 태그 값을 적어 주세요.");
-      if (!p2Code(code)) throw new Error(`${value}에 연결할 태그를 골라 주세요.`);
+      if (!isKnown(code)) throw new Error(`${value}에 연결할 태그를 골라 주세요.`);
       await tx.query("insert into erp_tags (value, code) values ($1, $2) on conflict (value) do update set code = excluded.code", [plain(value), code]);
     }
     const names = await loadConnection(tx);
     let lines = 0;
     for (const l of await bookedLines(tx, "l.erp_tag is not null", [])) {
       const code = tagOf(l.sent, names);
-      if (l.opening || code === l.code || tagOf(l.sent, before) !== l.code) continue;
+      if ((l.opening && l.role !== "tangible") || code === l.code || tagOf(l.sent, before) !== l.code) continue;
       await settle(tx, { ...l, code });
       lines++;
     }
@@ -501,7 +483,7 @@ export function saveConnection(db: Database, next: Connection): Promise<{ lines:
 export async function unknownTags(db: Queryable): Promise<{ value: string; lines: number }[]> {
   const names = await loadConnection(db);
   const sent = await db.query<{ value: string; lines: number }>("select l.erp_tag as value, count(*)::int as lines from journal_lines l where l.erp_tag is not null group by 1 order by 1");
-  return sent.filter((t) => !p2Code(tagOf(t.value, names)));
+  return sent.filter((t) => !isKnown(tagOf(t.value, names)));
 }
 export function nameCompany(db: Database, e: { id: number; code: string; partner: string; chart: string }): Promise<Summary> {
   return db.transaction(async (tx) => {
@@ -528,12 +510,18 @@ export const listOpenLines = (db: Queryable, year: number, entityId?: number) =>
    from journal_lines l join journal_entries j on j.id = l.entry_id join entities e on e.id = j.entity_id join accounts a on a.code = l.account_code
      left join entities p on p.id = l.partner_id left join erp_accounts m on m.chart = e.erp_chart and m.account = l.erp_account
    where l.p2_issue is not null and j.fiscal_year = $1 and ($2::int is null or e.id = $2) order by e.id, l.erp_account, j.entry_date, l.entry_id, l.line_no`, [year, entityId ?? null]);
+export interface SharedLine { entryId: number; entity: string; code: string; currency: string; erpAccount: string; erpName: string; role: Role | null; amount: number; p2Code: string }
+/** Amounts in the books that carry more than one tag, all of them settled. */
+export const listSharedLines = (db: Queryable, year: number, entityId?: number) => db.query<SharedLine>(
+  `select l.entry_id as "entryId", e.name as entity, e.code, e.currency, l.erp_account as "erpAccount", coalesce(m.name, '') as "erpName", a.role, l.amount::float8 as amount, l.p2_code as "p2Code"
+   from journal_lines l join journal_entries j on j.id = l.entry_id join entities e on e.id = j.entity_id join accounts a on a.code = l.account_code left join erp_accounts m on m.chart = e.erp_chart and m.account = l.erp_account
+   where l.p2_code like '% %' and l.p2_issue is null and j.fiscal_year = $1 and ($2::int is null or e.id = $2) order by e.id, l.erp_account, l.entry_id, l.line_no`, [year, entityId ?? null]);
 export interface Import { id: number; file: string; at: string; summary: Partial<Summary>; entries: number }
 export const listImports = (db: Queryable) => db.query<Import>(
   `select i.id, i.file_name as file, i.created_at::text as at, i.summary, (select count(*) from journal_entries j where j.import_id = i.id)::int as entries from erp_imports i order by i.id desc`);
 
 export interface Difference { entityId: number; account: string; name: string; erp: number; books: number }
-/** The trial balance of the ERP against the books made from its journal, for each company that sent one. */
+/** The trial balance the ERP makes by itself against the books made from the tagged one, for each company that sent both. */
 export async function reconcile(db: Queryable, year: number): Promise<{ entityId: number; accounts: number; differences: Difference[] }[]> {
   const rows = await db.query<Difference>(
     // An account nobody has mapped stands by itself under its own number.

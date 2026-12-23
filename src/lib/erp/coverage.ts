@@ -1,7 +1,7 @@
 /**
  * Where each input of the Taxing Rights Model and the GIR Model of github.com/matricist/oecd-pillar2-dx-model comes from.
- *   tag:   a journal line, by its account or its tag.
- *   data:  the company or the group, typed in or uploaded; no ledger holds it.
+ *   tag:   an amount of the trial balance, by its account or its tag.
+ *   data:  the company or the group, typed in or uploaded; no trial balance holds it.
  *   none:  nowhere yet, apart from an amount typed in as "필라2 조정" where `typed` says so.
  */
 import { ADJUSTMENTS, type ItemCode } from "../pillar2/items.ts";
@@ -13,10 +13,10 @@ export interface Input { input: string; what: string; source: Source; from: stri
 const row = (source: Source) => (input: string, what: string, from: string): Input => ({ input, what, source, from });
 const [ledger, data, none] = [row("tag"), row("data"), row("none")];
 
-/** Items no tag gives. A line cannot carry them, because they depend on other years, on owners or on the group. */
+/** Items no tag gives. An amount cannot carry them, because they depend on other years, on owners or on the group. */
 const UNTAGGED: Partial<Record<ItemCode, [Source, string]>> = {
   GIR2001: ["tag", "당기·이연법인세 계정, T04, T08"],
-  GIR2018: ["tag", "같은 나라 그룹사와의 거래 줄 (상대 그룹사). 태그는 필요 없음"],
+  GIR2018: ["tag", "같은 나라 그룹사와의 거래 (상대 그룹사). 태그는 필요 없음"],
   GIR2416: ["tag", "이연법인세 줄의 합 (D 태그)"],
 };
 const TYPED: ItemCode[] = ["GIR2016", "GIR2021", "GIR2022", "GIR2023", "GIR2024", "GIR2025", "GIR2026", "GIR2411", "GIR2412", "GIR2413", "GIR2414", "GIR2415", "GIR2507", "GIR2510", "GIR2511", "GIR2512", "GIR2513", "GIR2514", "GIR2515", "GIR2516"];
@@ -33,7 +33,7 @@ export const ITEM_INPUTS: Input[] = ADJUSTMENTS.map(({ code, name, article }) =>
 export const INPUTS: Input[] = [
   ledger("fanil", "회계상 순이익", "모든 손익 계정"),
   ledger("income-tax, defer-expense", "당기법인세비용과 이연법인세비용", "당기법인세·이연법인세 계정, D00, D10"),
-  ledger("payroll", "적격 인건비", "W01, I10, I12"),
+  ledger("payroll", "적격 인건비", "W01"),
   ledger("tangible", "적격 유형자산", "유형자산 계정, A01"),
   ledger("Def^hi, Def^lo", "이연법인세를 15%로 다시 계산한 차이", "D00, D10의 태그 세율"),
   ledger("transfer: GIR1701", "본점과 고정사업장 사이의 소득 (3.4)", "P01"),

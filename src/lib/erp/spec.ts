@@ -1,6 +1,6 @@
 /**
- * What the engine asks of an ERP: a ledger, line by line, and on some lines a tag that says what the line is for
- * Pillar Two. Nothing here belongs to one ERP. A company connects its own column names and tag values to these: see
+ * What the engine asks of an ERP: the trial balance of a year, with the amounts split by a tag that says what they are
+ * for Pillar Two. Nothing here belongs to one ERP. A company connects its own column names and tag values to these: see
  * connection.ts, and presets.ts for an example.
  */
 export interface Column {
@@ -12,7 +12,7 @@ export interface Column {
   required: boolean;
   note: string;
 }
-export type SheetKind = "companies" | "rates" | "accounts" | "balances" | "journals";
+export type SheetKind = "companies" | "rates" | "accounts" | "balances" | "check";
 export interface Sheet { kind: SheetKind; name: string; note: string; columns: Column[]; example: (string | number)[][] }
 
 const col = (key: string, field: string, label: string, type: Column["type"], required: boolean, note = ""): Column => ({ key, field, label, type, required, note });
@@ -23,29 +23,21 @@ const partner = col("partner", "counterparty", "상대 그룹사", "문자", fal
 const chart = col("chart", "chart", "계정과목표", "문자", false, "회사마다 계정 체계가 다르면 적습니다. 매핑을 따로 관리합니다");
 
 export const SHEETS: Sheet[] = [
-  { kind: "journals", name: "원장", note: "확정된 전표를 줄 단위로 모두 담습니다. 태그 세 열은 비워 두어도 됩니다.", columns: [
-    company, year, col("doc", "document", "전표번호", "문자", true, "회사코드, 회계연도와 함께 전표 하나를 가리킵니다"),
-    col("line", "line", "줄번호", "숫자", false),
-    col("date", "date", "전기일", "날짜", true, "YYYYMMDD 또는 YYYY-MM-DD"),
-    account, partner,
-    col("amount", "amount", "금액", "금액", true, "회사 통화. 차변 양수, 대변 음수"),
-    col("currency", "currency", "통화", "문자", true, "회사 통화와 같아야 합니다"),
-    col("text", "text", "적요", "문자", false),
-    col("reference", "reference", "참조번호", "문자", false, "이 도구가 돌려보낸 전표를 알아보는 데 씁니다"),
-    col("ledger", "ledger", "원장 구분", "문자", false, "회계기준별로 원장이 여럿일 때만. 연결재무제표의 회계기준으로 쓰는 원장 하나만 읽습니다"),
-    col("code", "tag", "필라2 태그", "문자", false, "이 줄이 필라2에서 무엇인지. 태그표의 값이나, 회사가 연결해 둔 자기 값"),
-    col("base", "tag_amount", "태그 금액", "금액", false, "일부 태그에만. 회사 통화, 이 줄의 금액과 같은 부호 규칙"),
-    col("rate", "tag_rate", "태그 세율", "숫자", false, "일부 태그에만. 23.1처럼 퍼센트"),
-  ], example: [["1000", 2025, "1900000012", 1, "20250331", "61100000", "", 2000000, "KRW", "3월 급여", "", "", "W01", "", ""], ["1000", 2025, "1900000012", 2, "20250331", "11000100", "", -2000000, "KRW", "3월 급여", "", "", "", "", ""]] },
-  { kind: "balances", name: "시산표", note: "기초잔액을 만들고, 들어온 전표가 빠짐없는지 확인합니다. 전표가 없는 회사는 시산표의 변동액으로 계산합니다.", columns: [
-    company, year, account, { ...partner, note: "종속기업 투자처럼 상대 회사가 있는 잔액이면 회사 ID" },
-    col("opening", "opening", "기초잔액", "금액", true, "회사 통화. 차변 양수, 대변 음수"),
-    col("closing", "closing", "기말잔액", "금액", true, "기초잔액과 그해 모든 기간의 합. 손익을 이익잉여금으로 마감하기 전 금액"),
+  { kind: "balances", name: "태그별 시산표", note: "한 해의 시산표를 태그로 나눈 것입니다. 태그가 필요한 금액만 줄을 나누고, 나머지 계정은 태그를 비운 한 줄로 모두 담습니다.", columns: [
+    company, year, account, { ...partner, note: "그룹 회사와의 거래나 잔액이면 상대 회사 ID. 연결 제거와 배당 처리에 씁니다" },
+    col("code", "tag", "필라2 태그", "문자", false, "이 금액이 필라2에서 무엇인지. 둘 이상이면 'I12 W01'처럼 띄어 씁니다. 태그표의 값이나, 회사가 연결해 둔 자기 값"),
+    col("opening", "opening", "기초잔액", "금액", false, "회사 통화. 차변 양수, 대변 음수. 손익 계정은 비웁니다"),
+    col("closing", "closing", "기말잔액", "금액", true, "기초잔액과 그해 금액의 합. 손익을 이익잉여금으로 마감하기 전 금액"),
+    col("base", "tag_amount", "태그 금액", "금액", false, "일부 태그에만. 회사 통화, 기말잔액과 같은 부호 규칙"),
+    col("rate", "tag_rate", "태그 세율", "숫자", false, "일부 태그에만. 23.1처럼 퍼센트. 세율이 다르면 줄을 나눕니다"),
     col("name", "account_name", "계정 이름", "문자", false, "계정 매핑을 고를 때 보여 줍니다"),
-  ], example: [["1000", 2025, "61100000", "", 0, 8000000000, "급여"]] },
+  ], example: [["1000", 2025, "61100000", "", "W01", "", 7200000000, "", "", "급여"], ["1000", 2025, "61100000", "", "I12 W01", "", 800000000, 500000000, "", "급여"], ["1000", 2025, "11000100", "", "", 9000000000, 1000000000, "", "", "보통예금"]] },
+  { kind: "check", name: "시산표", note: "선택. ERP가 원래 만드는 시산표입니다. 태그별 시산표를 뽑는 과정에서 빠지거나 두 번 들어간 금액이 없는지 계정마다 맞춰 봅니다. 계산에는 쓰지 않습니다.", columns: [
+    company, year, account, col("closing", "closing", "기말잔액", "금액", true, "손익을 이익잉여금으로 마감하기 전 금액"), col("name", "account_name", "계정 이름", "문자", false),
+  ], example: [["1000", 2025, "61100000", 8000000000, "급여"], ["1000", 2025, "11000100", 1000000000, "보통예금"]] },
   { kind: "companies", name: "회사", note: "처음 한 번, 그리고 회사나 지분이 바뀔 때 올립니다. 지배회사를 먼저 적지 않아도 됩니다.", columns: [
-    { ...company, note: "원장과 시산표의 회사코드와 같아야 합니다" },
-    col("partner", "company_id", "회사 ID", "문자", false, "원장의 상대 그룹사에 나오는 값. 비우면 회사코드를 씁니다"),
+    { ...company, note: "태그별 시산표의 회사코드와 같아야 합니다" },
+    col("partner", "company_id", "회사 ID", "문자", false, "태그별 시산표의 상대 그룹사에 나오는 값. 비우면 회사코드를 씁니다"),
     col("name", "company_name", "회사명", "문자", true),
     col("country", "country", "소재지국", "문자", true, "KR처럼 두 글자"),
     col("currency", "currency", "회사 통화", "문자", true, "KRW처럼 세 글자"),
@@ -65,7 +57,7 @@ export const SHEETS: Sheet[] = [
   { kind: "accounts", name: "계정매핑", note: "ERP 계정을 이 도구의 계정에 연결합니다. 화면에서 골라도 됩니다.", columns: [
     chart, account, col("name", "account_name", "계정 이름", "문자", false),
     col("target", "target", "이 도구의 계정", "문자", false, "양식의 '도구 계정' 시트에 있는 코드"),
-    col("code", "default_tag", "기본 필라2 태그", "문자", false, "원장에 태그가 없을 때 쓸 태그. 벌과금 계정의 I07처럼 계정만으로 정해질 때 씁니다"),
+    col("code", "default_tag", "기본 필라2 태그", "문자", false, "시산표에 태그가 없을 때 쓸 태그. 벌과금 계정의 I07처럼 계정만으로 정해질 때 씁니다"),
   ], example: [["", "61100000", "급여", "5110", ""], ["", "65900000", "벌과금", "5130", "I07"]] },
 ];
 export const sheetOf = (kind: SheetKind) => SHEETS.find((s) => s.kind === kind)!;
@@ -74,6 +66,5 @@ export const sheetOf = (kind: SheetKind) => SHEETS.find((s) => s.kind === kind)!
 export const POSTING_COLUMNS: [field: string, label: string][] = [
   ["company", "회사코드"], ["date", "전기일"], ["currency", "통화"], ["reference", "참조번호"], ["description", "전표 적요"], ["line", "줄번호"], ["account", "계정"], ["debit", "차변"], ["credit", "대변"],
 ];
-/** The reference a Pillar Two entry carries out and back. */
+/** The reference a Pillar Two entry carries out. */
 export const reference = (year: number, id: number) => `P2-${year}-${id}`;
-export const isReference = (s: string) => /^P2-\d{4}-\d+$/.test(s);
