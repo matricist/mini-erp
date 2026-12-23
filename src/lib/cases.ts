@@ -151,12 +151,8 @@ export const CASES: Case[] = [
     question: "The parent sells one more percent of a holding company. Why does the group pay more tax and not less?",
     facts: "Only Island Sub has Top-up Tax. The holding company above it has some owners from outside the group.",
     variants: [{ label: "Outside owners hold 20%", book: popeGroup(80) }, { label: "Outside owners hold 21%", book: popeGroup(79) }, { label: "21%, and the holding's jurisdiction has no IIR", book: popeGroup(79, false) }],
-    why: [
-      "As long as outside owners hold no more than 20%, the holding is an ordinary Intermediate Parent Entity and the parent goes first. The parent pays on its own 80%, and nobody is charged for the outside owners' part.",
-      "Once they hold more than 20%, the holding becomes a Partially-Owned Parent Entity. Now the holding goes first and pays on the whole of Island Sub, and the parent deducts what the holding has already paid.",
-      "That only works if the holding's jurisdiction has an IIR. If it doesn't, we are back to the parent paying on its own share.",
-    ],
-    look: ["One percent of the shares is enough to move the charge from 80% to 100% of the Top-up Tax. And because the holding is the one paying, its outside owners end up sharing the cost."],
+    why: ["If only the parent paid, the part of the Top-up Tax that belongs to outside owners would be lost. Once they hold more than 20%, the rules consider that too much to lose. So the holding, now a Partially-Owned Parent Entity, pays first and on its whole share."],
+    look: ["The change isn't gradual. Up to 20% the outside owners' part isn't charged at all, and one percent later all of it is."],
     sources: [rules("Articles 2.1.3, 2.1.4 and 2.3, and Article 10.1, Partially-Owned Parent Entity"), commentary("Chapter 2", "7 to 9 and 21")],
   },
   {
@@ -164,12 +160,8 @@ export const CASES: Case[] = [
     question: "Outside owners hold 18% of the holding in both variants. Why is it a Partially-Owned Parent Entity in one of them?",
     facts: "Holding A owns Island Sub, the only company with Top-up Tax, and 80% of Company B. In the second variant Company B also holds 10% of Holding A. To see that interest in the chart, point at Holding A or tap it.",
     variants: [{ label: "No shares held back", book: crossGroup(false) }, { label: "Company B holds 10% of Holding A", book: crossGroup(true) }],
-    why: [
-      "The 20% limit counts what outside owners hold indirectly as well as directly. They also own 20% of Company B, and through Company B they own a little more of Holding A.",
-      "If you go around once, that adds 20% of 10% and brings them to exactly 20%, which is still within the limit. But Company B's stake in Holding A leads back to Company B, and so on. If you follow the circle all the way, you get 20% / (1 − 80% × 10%) = 21.7%.",
-      "That puts Holding A over the limit, so it pays the whole Top-up Tax, where the parent would have paid 82% of it.",
-    ],
-    look: ["We found nothing in the Commentary about companies that own each other. Following the circle all the way is how the model behind this engine reads the rule. If you stopped after the first round, only the parent would pay."],
+    why: ["The 20% limit also counts what outside owners hold indirectly, and they own 20% of Company B. One round through Company B adds 20% × 10%, which makes exactly 20% and is still within the limit. But Company B's stake leads back to Company B itself. If you follow the circle all the way, you get 20% / (1 − 80% × 10%) = 21.7%, which is over the limit."],
+    look: ["We found nothing in the Commentary about companies that own each other. Following the circle all the way is how the model behind this engine reads the rule. If you stopped after one round, only the parent would pay."],
     sources: [rules("Article 10.1, Partially-Owned Parent Entity, paragraph (b)"), "OECD Pillar Two DX model, Taxing Rights Model, Ownership Interest"],
   },
   {
@@ -180,13 +172,9 @@ export const CASES: Case[] = [
       { label: "The holding owns all 80%", book: directGroup(0) }, { label: "The holding owns 79%, the parent 1%", book: directGroup(1) },
       { label: "The same, but no tangible assets in a UTPR jurisdiction", book: directGroup(1, false) },
     ],
-    why: [
-      "When everything the parent owns in Island Sub is held through Parent Entities that apply a Qualified IIR, Article 2.5.2 sets the UTPR amount to zero. Nobody is charged for the outside owners' part.",
-      "As soon as the parent holds 1% directly, that no longer applies. Article 2.5.3 starts from the full Top-up Tax and deducts only what the IIR has charged. That leaves the UTPR with the parent's 1% and also the outside owners' 20%.",
-      "The Commentary knows that this can lead to more tax, and accepts it to keep the rule simple.",
-    ],
+    why: ["When IIRs cover everything the parent owns, the UTPR stays out completely (Article 2.5.2). When even 1% is outside, it collects whatever the IIRs have left, and that includes the outside owners' part (Article 2.5.3). The Commentary knows that this can cost more than an IIR at the parent would, and accepts it because it keeps the UTPR simple."],
     look: [
-      "A 1% stake like this may just be left over from an old transaction, yet it raises the tax by a quarter.",
+      "A 1% stake may just be left over from an old transaction, so it is easy to overlook.",
       "The third variant runs into a gap in the rules. Half of the UTPR key depends on tangible assets, so if no UTPR jurisdiction has any, you are dividing zero by zero. The rules don't say what to do then. The engine treats that half as zero, which leaves half of the UTPR amount with nobody.",
     ],
     sources: [rules("Articles 2.5.2, 2.5.3 and 2.6.1"), commentary("Chapter 2", "72 to 78 and 83")],
@@ -198,12 +186,8 @@ export const CASES: Case[] = [
     variants: [
       { label: "31% held, taxed at 5%", book: mocGroup(31, [5, 25]) }, { label: "30% held, taxed at 5%", book: mocGroup(30, [5, 25]) }, { label: "30% held, taxed at 25%", book: mocGroup(30, [25, 5]) },
     ],
-    why: [
-      "If the parent owns 30% or less of a company it controls, that company is a Minority-Owned Constituent Entity. It gets an ETR of its own and drops out of the jurisdiction's average.",
-      "At 31% the two companies average out at 15%, so there is no Top-up Tax. At 30% the company taxed at 5% is on its own and has a Top-up Tax of 10 million. The parent pays its 30% of that.",
-      "In the third variant it is the wholly owned company that has the low tax. It has lost the help of the other one, and the parent pays the full 10 million.",
-    ],
-    look: ["The rule is meant to protect outside owners from the low tax of other companies. What it costs the parent depends on which company has the low tax: 3 million in one case, 10 million in the other."],
+    why: ["When the parent owns so little, most of the company belongs to outside owners. If it stayed in the jurisdiction's average, they could end up paying for the low tax of companies they don't own. So at 30% or less, the rules calculate it on its own."],
+    look: ["The separation also works against the parent. If the partly owned company was the one with the high tax, the wholly owned one loses that protection, and the parent pays for all of it."],
     sources: [rules("Article 5.6.2 and Article 10.1, Minority-Owned Constituent Entity"), commentary("Chapter 5", "97, 102 and 106")],
   },
   {
@@ -214,15 +198,10 @@ export const CASES: Case[] = [
       { label: "50%, controlled and consolidated", book: jvGroup(50, { by: "P" }) }, { label: "50%, equity method", book: jvGroup(50, { equity: true }) },
       { label: "49%, equity method", book: jvGroup(49, { equity: true }) }, { label: "50%, equity method, but not a Joint Venture by definition", book: jvGroup(50, { equity: true, kind: "NOT_JV" }) },
     ],
-    why: [
-      "If the company is consolidated line by line, it is a Constituent Entity like any other. The two companies average out at 15%, so there is no Top-up Tax.",
-      "Under the equity method, a stake of 50% or more makes it a Joint Venture, which is calculated as if it were a group of its own. The other company's 25% no longer helps, and the parent pays its half of the 10 million.",
-      "With a stake of 49%, the rules don't reach the company at all.",
-      "The definition also leaves out some companies held at 50%, such as Excluded Entities.",
-    ],
-    look: ["You can avoid the tax here by having more control, or by owning one percent less. Only the case in between is charged."],
-    engine: "The books don't tell the engine whether paragraph (a), (c) or (d) applies. If one does, enter the kind NOT_JV in the sheet Control. The engine recognises an Excluded Entity without it.",
-    sources: [rules("Article 6.4.1 and Article 10.1, Joint Venture"), commentary("Chapter 6", "85 to 91")],
+    why: ["A company under the equity method isn't a Constituent Entity. Without a special rule, two groups could own half of it each and neither would be charged. So the rules bring it in from 50%, but calculate it apart from the rest of the group."],
+    look: ["That makes the middle the worst place to be. With control, the company would share an average with its neighbour. With one percent less, it would be outside the rules."],
+    engine: "Paragraphs (a) to (d) of the definition leave out some companies held at 50%. The engine recognises an Excluded Entity, but it can't tell from the books whether (a), (c) or (d) applies. If one does, enter the kind NOT_JV in the sheet Control.",
+    sources: [rules("Article 6.4.1 and Article 10.1, Joint Venture"), commentary("Chapter 6", "83 to 91")],
   },
   {
     id: "low-tax-at-home", part: "Structure", title: "The parent itself has low tax",
@@ -233,13 +212,9 @@ export const CASES: Case[] = [
       { label: "Transitional UTPR Safe Harbour elected", book: homeGroup(utprHarbour) },
       { label: "Assumed: Korea already has a QDMTT", book: homeGroup({ countries: { KR: { qdmtt: "yes" } } }) },
     ],
-    why: [
-      "Under the Model Rules, the IIR only looks at companies in other jurisdictions. It never reaches the parent's own income, so that Top-up Tax goes to the UTPR.",
-      "The UTPR jurisdictions, here Germany and Korea, share it according to employees and tangible assets.",
-      "There are two ways out. The Transitional UTPR Safe Harbour sets the amount to zero for years beginning by the end of 2025, as long as the nominal rate is at least 20%. A QDMTT doesn't remove the tax, but keeps all of it in Korea.",
-    ],
+    why: ["Under the Model Rules an IIR only looks abroad, so it misses the parent's own low tax. That is where the UTPR comes in. The safe harbour holds it back for a while, so that parent jurisdictions have time to adopt rules of their own. With a QDMTT, the tax simply stays at home."],
     look: ["The safe harbour asks about the nominal rate, not the effective one. So the parent here, with a nominal rate of 24%, passes however little tax it really pays."],
-    sources: [rules("Articles 2.1.6, 2.5.1 and 2.6.1"), commentary("Chapter 2", "76 and 86"), commentary("Annex A, Chapter 4", "4 and 5")],
+    sources: [rules("Articles 2.1.6, 2.5.1 and 2.6.1"), commentary("Chapter 2", "76 and 86"), commentary("Annex A, Chapter 4", "3 to 5")],
   },
   {
     id: "out-and-back-again", part: "Structure", title: "Korea, Japan and Korea again",
@@ -252,12 +227,7 @@ export const CASES: Case[] = [
       { label: "Through Japan, with the Transitional UTPR Safe Harbour", book: returnGroup(true, utprHarbour) },
       { label: "Through Japan, assumed: Korea already has a QDMTT", book: returnGroup(true, { countries: { KR: { qdmtt: "yes" } } }) },
     ],
-    why: [
-      "Article 2.1.6 limits an IIR to companies outside the Parent Entity's own jurisdiction, so the Korean parent pays nothing for Korea Sub. If it holds Korea Sub directly, the tax goes to the UTPR, and Korea is the only one here that has one.",
-      "Seen from Japan, however, Korea Sub is a foreign company. Japan Holding is an Intermediate Parent Entity, and since nobody above it is charged for Korea Sub, it pays the whole 10 million under its IIR.",
-      "The Transitional UTPR Safe Harbour only switches off the UTPR. It helps when the parent holds Korea Sub directly, but not when Japan charges the tax under the IIR.",
-      "If Korea had a QDMTT, it would come before both, and the tax would simply stay in Korea.",
-    ],
+    why: ["An IIR only looks abroad (Article 2.1.6). Seen from Korea, Korea Sub is at home. Seen from Japan, it is abroad, so Japan Holding pays where the parent can't be charged. And because that is an IIR, a safe harbour for the UTPR doesn't help."],
     look: [
       "Article 2.1.3(a) switches off the Intermediate Parent Entity if the parent \"is required to apply a Qualified IIR for that Fiscal Year\", but it doesn't say for which company. If you take that literally, the Korean IIR would switch off the Japanese one here too. The 10 million would then go to the UTPR, or to nobody under the safe harbour.",
       "The engine looks at each company separately, and gives the parent priority only where the parent itself is charged. That fits the purpose given in the Commentary, which is to prevent double taxation, and there is none here. Still, Article 2.5.2 says \"with respect to that Low-Taxed Constituent Entity\" and Article 2.1.3 doesn't, and we found no example in the Commentary that settles the question.",
@@ -271,12 +241,7 @@ export const CASES: Case[] = [
     variants: [
       { label: "No tag", book: dividendGroup() }, { label: "T02", book: dividendGroup("T02") }, { label: "T02 and T03", book: dividendGroup("T02 T03") }, { label: "T02 and T03, 8 million to move", book: dividendGroup("T02 T03", 8) },
     ],
-    why: [
-      "Both tags are true. T02 says that the tax is on excluded income, and T03 says that it is on a distribution from a group company.",
-      "When both are there, T03 wins. The tax is counted for the company that paid the dividend, because that is where the income was taxed when it was earned. This lifts Manila Sub from 5% to 17%, and no Top-up Tax is left.",
-      "If you only use T02, the tax isn't counted anywhere, and the group owes 10 million of Top-up Tax.",
-      "You can also move just part of the tax with a tag amount. T02 then takes out the rest.",
-    ],
+    why: ["The dividend is excluded because the income behind it already counted in Manila Sub. The withholding tax is one more tax on that same income, so it belongs there too. That is why T03 beats T02."],
     look: ["The tax goes to the company that paid the dividend, which isn't always the one that earned the income. In a chain of holdings it can get stuck at a holding company, where it helps nobody. The Commentary accepts this, because tracing the income would be too complex."],
     sources: [rules("Articles 3.2.1(b), 4.1.3(a) and 4.3.2(e)"), commentary("Chapter 4", "7 to 11, 60 and 61")],
   },
@@ -287,12 +252,9 @@ export const CASES: Case[] = [
     variants: [
       { label: "T02 and T03", book: dividendGroup("T02 T03") }, { label: "T03 and T05", book: dividendGroup("T03 T05") }, { label: "T02 and T05", book: dividendGroup("T02 T05") }, { label: "T02, T03 and T05", book: dividendGroup("T02 T03 T05") },
     ],
-    why: [
-      "It works like rock, paper, scissors: T03 beats T02, T05 beats T03, and T02 beats T05. With all three on one amount there is no winner, so the engine sends it to review. Until somebody decides, the amount stays in the parent's taxes.",
-      "T02 normally beats T05 because tax on excluded income never counts, even if it is paid later. But that reason doesn't hold here, because this income did count, in the company that paid the dividend.",
-    ],
+    why: ["Each rule makes sense on its own. T03 beats T02 because tax on a group dividend follows the income behind it. T05 beats T03 because a tax that may never be paid shouldn't count yet. T02 beats T05 because tax on excluded income doesn't count even once it is paid. Put together, they go round in a circle, so the engine sends the amount to review."],
     look: [
-      "We think T05 should decide. The tax would count nowhere while it is in dispute, and then for Manila Sub once it is paid. For the year of the dispute, you get this result by leaving out T02.",
+      "We think T05 should decide. The reason for T02 doesn't hold here, because the income did count, in Manila Sub. The tax would then count nowhere while it is in dispute, and for Manila Sub once it is paid. For the year of the dispute, you get this result by leaving out T02.",
       "The Commentary adds a disputed tax back in the year it is paid. We found nothing on what happens if the tax would by then belong to another company.",
     ],
     engine: "Tag T07 is for the later payment. It adds the tax to the company that pays it, and can't yet move it to the company that paid the dividend.",
@@ -306,12 +268,8 @@ export const CASES: Case[] = [
       { label: "No income moved", book: branchGroup(false, false, false) }, { label: "Income moved (P01)", book: branchGroup(true, false, false) },
       { label: "Income and local tax moved (T21)", book: branchGroup(true, true, false) }, { label: "Income and both taxes moved", book: branchGroup(true, true, true) },
     ],
-    why: [
-      "The rules treat a Permanent Establishment as a Constituent Entity of its own. P01 moves its income to its own jurisdiction, and T21 does the same for the taxes on that income.",
-      "If you move only the income, the branch looks untaxed and has a Top-up Tax of 15 million. Add its local tax and it reaches 12%. Add the tax paid at home as well and it reaches 20%.",
-      "Income and tax are separate rows, so each needs its own tag.",
-    ],
-    look: ["Without any tags, everything looks fine. The ETR is 20%, no tax is due, and there is nothing to review. But a whole jurisdiction is missing from the return, and the engine has no way of knowing."],
+    why: ["An ETR only means something if the taxes sit with the income they were paid on. The branch is a Constituent Entity of its own, but these books don't show it separately. So its income (P01) and each of its taxes (T21) have to be moved."],
+    look: ["Without any tags, everything looks fine, and there is nothing to review. But a whole jurisdiction is missing from the return, and the engine has no way of knowing."],
     sources: [rules("Articles 1.3.2, 3.4.1 and 4.3.2(a)"), commentary("Chapter 3", "191 to 193"), commentary("Chapter 4", "46 to 50")],
   },
   {
@@ -321,25 +279,18 @@ export const CASES: Case[] = [
     variants: [
       { label: "No tag", book: gainGroup({}) }, { label: "I05 only", book: gainGroup({ tag: "I05", base: -40 }) }, { label: "I03 and I05", book: gainGroup({ tag: "I03 I05", base: -40 }, "T02") },
     ],
-    why: [
-      "I05 takes the gain of a reorganisation out of income, except for the taxed part, the Non-qualifying Gain. So 40 million stay in, and the ETR drops below 15%.",
-      "But shares are different. Unless they are Portfolio Shareholdings, Article 6.3 doesn't cover them. The gain is an Excluded Equity Gain, so I03 wins and all 100 million leave income.",
-      "The 2 million of tax are then tax on excluded income, which is why they carry T02.",
-    ],
+    why: ["In a reorganisation, a gain only counts as far as it is taxed (I05). Gains on shares of 10% or more never count, taxed or not, since many jurisdictions don't tax them fully (I03). Article 6.3 leaves such shares to that second rule, so I03 wins, and the tax on the gain goes out with it (T02)."],
     look: ["Within the same transfer, a taxed gain on a machine stays in income, but a taxed gain on shares doesn't. So you have to split the price between the assets, even if you don't need that for tax or for the accounts."],
-    sources: [rules("Articles 3.2.1(c), 3.2.1(e), 6.3.2 and 6.3.3"), commentary("Chapter 3", "53 and 65"), commentary("Chapter 6", "76 and 77")],
+    sources: [rules("Articles 3.2.1(c), 3.2.1(e), 6.3.2 and 6.3.3"), commentary("Chapter 3", "53, 54 and 65"), commentary("Chapter 6", "76 and 77")],
   },
   {
     id: "a-loss-at-nine-percent", part: "Tags", title: "An old loss where the tax rate is 9%",
     question: "The deferred tax and its rate are the same in every variant. What does it matter that it comes from a loss?",
     facts: "Budapest Sub earns 100 million, but uses up an old loss of the same size and so pays no current tax. The deferred tax asset for that loss, 9 million at a rate of 9%, reverses.",
     variants: [{ label: "D00 at 9%", book: lossAssetGroup("D00") }, { label: "D10 at 9%", book: lossAssetGroup("D10") }, { label: "D00 and D10", book: lossAssetGroup("D00 D10") }, { label: "No tag", book: lossAssetGroup() }],
-    why: [
-      "Deferred tax recorded above 15% is always cut to 15%. Below 15% it normally stays as it is, but there is an exception for a GloBE Loss. It may be raised to 15%, so that a loss of 100 really covers an income of 100.",
-      "With D00 the 9 million stay as they are, and 6 million of Top-up Tax are due. With D10 the tax becomes 15 million and nothing is due. If both tags are there, D10 wins.",
-    ],
+    why: ["A loss of 100 should cover an income of 100. A deferred tax asset recorded at 9% can't do that, so the rules let you raise it to 15%, but only if it comes from a GloBE Loss. D10 is how the engine knows."],
     look: [
-      "In a jurisdiction that taxes above 15%, both tags give the same result, so you wouldn't notice a wrong one. At 9%, the mistake costs you 6% of the loss.",
+      "In a jurisdiction that taxes above 15%, both tags give the same result, so you wouldn't notice a wrong one.",
       "The increase has to be made in the year of the loss, not when the loss is used. So D10 is only right here if the return for that year already raised the asset.",
     ],
     engine: "The engine only sees one year, so it can't check whether the asset was raised when the loss arose.",
@@ -352,12 +303,9 @@ export const CASES: Case[] = [
     variants: [
       { label: "I12 and W01, no election", book: optionGroup("I12 W01", false) }, { label: "I12 and W01, with the election", book: optionGroup("I12 W01", true) }, { label: "I12 only, with the election", book: optionGroup("I12", true) },
     ],
-    why: [
-      "The two tags don't compete, because they change different things. I12 swaps the expense in the accounts for the amount deducted for tax, provided that the election of Article 3.2.2 is made. W01 counts the expense as payroll for the Substance-based Income Exclusion.",
-      "Payroll keeps using the 100 million from the accounts, even with the election. The Commentary says so.",
-      "Without W01, the engine doesn't know where the employees work. It sends the amount to review, and until that is settled you don't get the exclusion for it.",
-    ],
-    look: ["The election takes another 60 million out of income, although nobody ever paid that money, and the Top-up Tax falls to about an eighth. But it covers a whole jurisdiction for five years, so you are also bound by it if the share price falls."],
+    why: ["If the share price rises, the deduction for tax grows beyond the expense in the accounts and pulls the ETR down. The election corrects this by using the amount deducted for tax (I12). W01 is a separate matter: the expense is also payroll for the Substance-based Income Exclusion, always at the amount in the accounts."],
+    look: ["The election covers a whole jurisdiction for five years, so you are also bound by it if the share price falls."],
+    engine: "Without W01, the engine doesn't know where the employees work. It sends the amount to review and leaves out the exclusion for it.",
     sources: [rules("Articles 3.2.2 and 5.3.3"), commentary("Chapter 3", "87 to 92"), commentary("Chapter 5", "34")],
   },
   {
@@ -365,11 +313,7 @@ export const CASES: Case[] = [
     question: "The company has a loss and no income. How can it owe Top-up Tax?",
     facts: "Belgrade Lab makes a loss of 100 million. Its tax law lets it deduct more for research than it spent, so its loss for tax can be as high as 150 million. The deferred tax asset is recorded at 15%.",
     variants: [{ label: "Tax loss of 100 million", book: lossGroup(15) }, { label: "Tax loss of 150 million", book: lossGroup(22.5) }, { label: "Tax loss of 150 million, carry-forward elected", book: lossGroup(22.5, true) }],
-    why: [
-      "You would expect a loss of 100 million to give a deferred tax asset of 15 million. The extra deduction makes it 22.5 million, and that would later shelter income that no real loss stands behind.",
-      "So Article 4.1.5 charges the difference of 7.5 million right away, as Additional Current Top-up Tax.",
-      "With the election, nothing is due this year. The 7.5 million are carried forward instead, and reduce the Covered Taxes of a later year with income.",
-    ],
+    why: ["A tax loss that is larger than the real one would later shelter income that no real loss stands behind. Tracking that over the years would be complicated, so Article 4.1.5 charges the excess right away. The election lets you carry it forward instead."],
     look: ["The election works like a loan without interest. You pay later, or never if the jurisdiction has no income again. Just remember that the carry-forward stays with the group, even after it has sold every company there."],
     engine: "The engine doesn't keep anything for next year. Your ERP has to store the balance C01 and hand it back.",
     sources: [rules("Articles 4.1.5 and 5.4.3"), commentary("Chapter 4", "19 to 21.8"), commentary("Chapter 5", "69 and 71")],
