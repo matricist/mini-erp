@@ -1,0 +1,165 @@
+[
+ {
+  "what": "SG01: 매핑표에 없는 계정",
+  "where": "held",
+  "words": [
+   "SG01",
+   "999999"
+  ]
+ },
+ {
+  "what": "PH01: 그룹에 없는 관계사 번호",
+  "where": "held",
+  "words": [
+   "PH01",
+   "IC-7777"
+  ]
+ },
+ {
+  "what": "CN01: 매출원가 한 줄 누락",
+  "where": "held",
+  "words": [
+   "CN01",
+   "differ by"
+  ]
+ },
+ {
+  "what": "US01: 읽을 수 없는 숫자 12.345.678,90",
+  "where": "held",
+  "words": [
+   "US01",
+   "not a number"
+  ]
+ },
+ {
+  "what": "DE01: 다른 연도(2024)의 줄",
+  "where": "held",
+  "words": [
+   "DE01",
+   "2024"
+  ]
+ },
+ {
+  "what": "2100: 함께 쓸 수 없는 태그 I07과 I15",
+  "where": "open",
+  "words": [
+   "2100",
+   "I07",
+   "I15"
+  ]
+ },
+ {
+  "what": "2100: 퇴직급여의 태그 금액 누락",
+  "where": "open",
+  "words": [
+   "2100",
+   "I10"
+  ]
+ },
+ {
+  "what": "2100: 주식보상 태그 금액의 부호가 반대",
+  "where": "open",
+  "words": [
+   "2100",
+   "I12"
+  ]
+ },
+ {
+  "what": "2200: 연결되지 않은 태그 값(오타)",
+  "where": "open",
+  "words": [
+   "2200",
+   "불확실세엑"
+  ]
+ },
+ {
+  "what": "2200: 판관비 계정에 법인세 태그 T05",
+  "where": "open",
+  "words": [
+   "2200",
+   "T05"
+  ]
+ },
+ {
+  "what": "VN01: 세율 10%를 0.1로 입력",
+  "where": "open",
+  "words": [
+   "VN01",
+   "rate"
+  ]
+ },
+ {
+  "what": "HU01: 이연법인세에 태그 없음",
+  "where": "open",
+  "words": [
+   "HU01",
+   "No tag"
+  ]
+ },
+ {
+  "what": "1000: 외부 배당에 태그 없음",
+  "where": "open",
+  "words": [
+   "1000",
+   "No tag"
+  ]
+ },
+ {
+  "what": "VN02: 급여에 태그 없음",
+  "where": "open",
+  "words": [
+   "VN02",
+   "No tag"
+  ]
+ },
+ {
+  "what": "IN01: 두 계정의 금액이 서로 바뀜 (차대변은 맞음)",
+  "where": "differences",
+  "words": [
+   "모의인디아"
+  ]
+ },
+ {
+  "what": "지분구조: 2200의 지분 합계가 115%",
+  "where": "faults",
+  "words": [
+   "모의화학",
+   "115"
+  ]
+ },
+ {
+  "what": "지배구조: 국가 코드가 세 글자(CYM)",
+  "where": "faults",
+  "words": [
+   "CYM"
+  ]
+ },
+ {
+  "what": "환율: INR 누락",
+  "where": "faults",
+  "words": [
+   "INR"
+  ]
+ },
+ {
+  "what": "선택: 없는 선택 규정 3.2.9",
+  "where": "faults",
+  "words": [
+   "3.2.9"
+  ]
+ },
+ {
+  "what": "관리항목: 없는 코드 M99",
+  "where": "faults",
+  "words": [
+   "M99"
+  ]
+ },
+ {
+  "what": "관리항목: 없는 회사 FR01",
+  "where": "faults",
+  "words": [
+   "FR01"
+  ]
+ }
+]

@@ -4,3 +4,4 @@ out/
 .vercel/
 *.tsbuildinfo
 .env*
+__pycache__/
