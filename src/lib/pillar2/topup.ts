@@ -15,8 +15,9 @@ export interface TopupInput {
   globeIncome: number[];
   coveredTax: number[];
   sbie: number[];
+  /** Top-up Tax that does not follow from the income of the year: recalculated earlier years (5.4.1), and Article 7.6. */
   acttPrior?: number[];
-  /** Entities under an applied Transitional CbCR Safe Harbour. */
+  /** Entities outside the calculation: under an applied safe harbour. */
   safeHarbour?: boolean[];
   /** Group amounts by group key. */
   group?: Record<string, { incomeAdj?: number; taxAdj?: number; qdmtt?: number; entePrior?: number; enteElected?: boolean }>;
@@ -103,6 +104,10 @@ export interface UtprInput {
   initialPhase?: boolean;
   /** Jurisdiction of creation of a Stateless Flow-through Entity. */
   created?: (string | null)[];
+  /** UTPR Top-up Tax of earlier years that a jurisdiction has not collected yet (Articles 2.4.2 and 2.6.3). */
+  uncollected?: Record<string, number>;
+  /** Additional cash tax expense of the year; the whole amount due where it is not given. */
+  collected?: Record<string, number>;
 }
 
 export function utpr(s: Structure, topupTax: number[], input: UtprInput) {
@@ -122,14 +127,16 @@ export function utpr(s: Structure, topupTax: number[], input: UtprInput) {
     data[j][0] += input.employees[i];
     data[j][1] += input.tangible[i];
   });
-  const emp = sum(Object.values(data).map((d) => d[0]));
-  const tan = sum(Object.values(data).map((d) => d[1]));
-  const byJurisdiction = Object.fromEntries(
-    Object.entries(data).map(([j, [e, t]]) => [j, total * 0.5 * (e * inverseOrZero(emp) + t * inverseOrZero(tan))]),
-  );
-  /** What each jurisdiction is allotted, and by what. */
-  const attribution = Object.entries(data).map(([jurisdiction, [employees, tangible]]) => ({
-    jurisdiction, employees, tangible, share: 0.5 * (employees * inverseOrZero(emp) + tangible * inverseOrZero(tan)), tax: byJurisdiction[jurisdiction],
-  }));
+  // A jurisdiction still collecting for earlier years takes no share, unless that is true of all (Articles 2.6.3 and 2.6.4).
+  const waiting = (j: string) => (input.uncollected?.[j] ?? 0) > 0, all = Object.keys(data).every(waiting);
+  const sharing = Object.entries(data).filter(([j]) => all || !waiting(j)).map(([, d]) => d);
+  const emp = sum(sharing.map((d) => d[0])), tan = sum(sharing.map((d) => d[1]));
+  /** What each jurisdiction is allotted, by what, and what stays to be collected. */
+  const attribution = Object.entries(data).map(([jurisdiction, [employees, tangible]]) => {
+    const share = !all && waiting(jurisdiction) ? 0 : 0.5 * (employees * inverseOrZero(emp) + tangible * inverseOrZero(tan));
+    const tax = total * share, before = input.uncollected?.[jurisdiction] ?? 0, cash = input.collected?.[jurisdiction] ?? before + tax;
+    return { jurisdiction, employees, tangible, share, tax, before, cash, after: Math.max(before + tax - cash, 0) };
+  });
+  const byJurisdiction = Object.fromEntries(attribution.map((a) => [a.jurisdiction, a.tax]));
   return { byEntity, total, byJurisdiction, attribution };
 }

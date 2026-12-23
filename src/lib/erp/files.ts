@@ -1,45 +1,68 @@
-/** The files the interface hands out: the template with the codes, and the entries that go back to the ERP. */
-import type { Account } from "../consolidation/engine.ts";
-import type { Posting } from "../../db/erp.ts";
+/** The files that go out: the template, the input as it stands, and the entries for the ERP. */
+import { ACCOUNTS, CATEGORIES } from "../accounts.ts";
+import { ELECTION_KEYS, ELECTIONS } from "../pillar2/elections.ts";
 import { type Line, type Page, workbook } from "../workbook.ts";
 import { P2_CODES } from "./codes.ts";
-import { POSTING_COLUMNS, SHEETS } from "./spec.ts";
+import { ENTRIES } from "./entries.ts";
+import { SETTINGS } from "./info.ts";
+import type { Next } from "../run.ts";
+import type { Book } from "./read.ts";
+import { POSTING_COLUMNS, type Sheet, SHEETS } from "./spec.ts";
 
+type Cells = (string | number | null)[];
+const isManaged = (s: Sheet, cells: Cells) => /^M\d/i.test(String(cells[s.columns.findIndex((c) => c.key === "item")] ?? "").trim());
+/** Managed items get a sheet of their own beside the balances brought forward, in the same form. */
+function pagesOf(s: Sheet, rows: Cells[]): Page[] {
+  const page = (name: string, list: Cells[]): Page => ({ name, raw: true, widths: s.columns.map((c) => Math.max(12, Math.min(34, c.label.length + 4))), sticky: 2, lines: [
+    { cells: s.columns.map((c) => c.field), style: "head" }, { cells: s.columns.map((c) => c.label), style: "note" }, ...list.map((cells): Line => ({ cells }))] });
+  return s.kind === "entries" ? [page("Brought forward", rows.filter((r) => !isManaged(s, r))), page("Managed items", rows.filter((r) => isManaged(s, r)))] : [page(s.name, rows)];
+}
+/** The input as a workbook that can be opened again. */
+export const bookPages = (b: Book): Page[] => SHEETS.flatMap((s) => (b[s.kind]?.length ? pagesOf(s, b[s.kind]!.map((r) => s.columns.map((c) => r.cells[c.key] ?? null))) : []));
+export const bookFile = (b: Book) => workbook(bookPages(b));
+
+const list = (name: string, widths: number[], head: string[], rows: (string | null | undefined)[][]): Page => ({ name, widths, sticky: 1, lines: [{ cells: head, style: "head" }, ...rows.map((cells): Line => ({ cells }))] });
 /** example: with the example rows, so that the file can be read; without, ready to be filled in. */
-export function templatePages(accounts: Account[], example = false): Page[] {
-  const wide = (label: string) => Math.max(12, Math.min(30, label.length * 2 + 2));
+export function templatePages(example = false): Page[] {
+  const need = (x?: { what: string; required: boolean }) => x && `${x.required ? "Required" : "Optional"}. ${x.what}`;
   return [
-    { name: "읽어 주세요", widths: [18, 100], lines: [
-      { cells: ["필라2 연동 파일 양식"], style: "title" }, { cells: [] },
-      ...SHEETS.map((s): Line => ({ cells: [s.name, s.note] })), { cells: [] },
-      ...["첫 줄의 열 이름이 회사 파일과 다르면 앱의 이름 연결에서 회사의 열 이름을 연결할 수 있습니다. 열의 순서는 상관없고, 둘째 줄의 설명은 지워도 됩니다.", "쓰지 않는 시트는 비워 두거나 지웁니다. 시트마다 CSV 파일 하나로 나눠 올려도 됩니다.",
-        "금액은 회사 통화로, 차변은 양수, 대변은 음수로 적습니다. 천 단위 쉼표와 뒤에 붙은 빼기 부호는 읽습니다. 소수점은 마침표만 씁니다.",
-        "태그는 몰라도 됩니다. 비워 두면 필요한 줄만 회계의 검토 필요 목록에 나옵니다.", "인터페이스에 맞지 않는 시산표는 장부에 넣지 않고 이유와 함께 회계의 검토 필요 목록에 올립니다."].map((x): Line => ({ cells: ["", x] })),
+    { name: "Read me", widths: [30, 110], lines: [
+      { cells: ["Input of the Pillar 2 engine"], style: "title" }, { cells: [] }, ...SHEETS.map((s): Line => ({ cells: [s.name, s.note] })), { cells: [] },
+      ...["Every sheet can also be a CSV file of its own. Sheets that are not used can stay empty or be deleted.",
+        "The first row holds the headings. Their order does not matter, and the second row can be deleted. Headings of your own can be connected in the sheet Names.",
+        "Amounts of the trial balance are in the currency of the company, debit positive and credit negative. Commas between thousands and a minus behind the number are understood; the decimal sign is a point.",
+        "Rows without a tag that need one are listed for review. A trial balance that does not fit is left out of the calculation and listed with the reason."].map((x): Line => ({ cells: ["", x] })),
     ] },
-    ...SHEETS.map((s): Page => ({ name: s.name, raw: true, widths: s.columns.map((c) => wide(c.label)), sticky: 2, lines: [
-      { cells: s.columns.map((c) => c.field), style: "head" }, { cells: s.columns.map((c) => c.label), style: "note" }, ...(example ? s.example.map((cells): Line => ({ cells })) : []),
-    ] })),
-    { name: "열 설명", widths: [12, 16, 24, 10, 8, 80], sticky: 1, lines: [{ cells: ["시트", "열", "이름", "형식", "필수", "설명"], style: "head" },
-      ...SHEETS.flatMap((s) => s.columns.map((c): Line => ({ cells: [s.name, c.field, c.label, c.type, c.required ? "필수" : "", c.note] })))] },
-    { name: "필라2 태그", widths: [8, 32, 18, 90, 50, 50], sticky: 1, lines: [{ cells: ["태그", "이름", "모델규정", "뜻", "태그 금액", "태그 세율"], style: "head" },
-      ...P2_CODES.map((c): Line => ({ cells: [c.code, c.name, c.article, c.meaning, c.base && `${c.base.required ? "필수" : "선택"}. ${c.base.what}`, c.rate && `${c.rate.required ? "필수" : "선택"}. ${c.rate.what}`] }))] },
-    { name: "도구 계정", widths: [10, 30, 12], sticky: 1, lines: [{ cells: ["target", "이름", "구분"], style: "head" },
-      ...accounts.filter((a) => !["goodwill", "cta", "nci", "equity_income"].includes(a.role ?? "")).map((a): Line => ({ cells: [a.code, a.name, { asset: "자산", liability: "부채", equity: "자본", revenue: "수익", expense: "비용" }[a.category]] }))] },
+    ...SHEETS.flatMap((s) => pagesOf(s, example ? s.example : [])),
+    list("Columns", [26, 20, 34, 10, 10, 90], ["Sheet", "Heading", "Name", "Type", "Required", "Note"], SHEETS.flatMap((s) => s.columns.map((c) => [s.name, c.field, c.label, c.type, c.required ? "yes" : "", [c.note, c.options?.map(([v, l]) => `${v} ${l}`).join("; ")].filter(Boolean).join(". ")]))),
+    list("Fields", [22, 60, 18, 30, 60, 44], ["Field", "Setting", "Part", "While empty", "Note", "XML element"], SETTINGS.map((x) => [x.field, x.label, x.part, x.required ? "Required" : x.otherwise, [x.note, x.options?.map(([v, l]) => `${v} ${l}`).join("; ")].filter(Boolean).join(". "), x.element])),
+    list("Tags", [8, 44, 16, 90, 60, 50], ["Tag", "Name", "Article", "Meaning", "Tag amount", "Tag rate"], P2_CODES.map((c) => [c.code, c.name, c.article, c.meaning, need(c.base), need(c.rate)])),
+    list("Items", [10, 14, 70, 16, 12, 34, 40, 80, 70], ["Item", "Changes the tax", "Name", "Article", "Given for", "Year", "Counterparty", "XML element", "Note"],
+      ENTRIES.map((e) => [e.code, e.effect === "tax" ? "yes" : "no", e.name, e.article, e.of === "company" ? "company" : "jurisdiction", e.year, e.partner, e.element, e.note])),
+    list("Election codes", [12, 14, 60, 14, 14, 90], ["Election", "Article", "Name", "Given for", "Term", "Note"],
+      ELECTION_KEYS.map((k) => { const e = ELECTIONS[k]; return [k, e.article, e.name, e.scope, { five: "five years", annual: "one year", once: "first return" }[e.term], e.note]; })),
+    list("Engine accounts", [10, 40, 12], ["target", "Name", "Kind"], ACCOUNTS.map((a) => [a.code, a.name, CATEGORIES[a.category]])),
   ];
 }
-export const template = (accounts: Account[], example = false) => workbook(templatePages(accounts, example));
+export const template = (example = false) => workbook(templatePages(example));
 
+export interface Posting { company: string; date: string; currency: string; reference: string; description: string; lines: { account: string; amount: number }[] }
 /** One row for each line of the entries. */
-export function postingRows(list: Posting[]): (string | number)[][] {
-  return list.flatMap((p) => p.lines.map((l, i) => [p.company, p.date, p.currency, p.reference, p.description, i + 1, l.account!, l.amount > 0 ? l.amount : "", l.amount < 0 ? -l.amount : ""]));
+export const postingRows = (entries: Posting[]): (string | number)[][] =>
+  entries.flatMap((p) => p.lines.map((l, i) => [p.company, p.date, p.currency, p.reference, p.description, i + 1, l.account, l.amount > 0 ? l.amount : "", l.amount < 0 ? -l.amount : ""]));
+export const postingPage = (entries: Posting[]): Page => ({ name: "Top-up tax entries", raw: true, widths: POSTING_COLUMNS.map(([, l]) => Math.max(14, l.length * 2)), sticky: 2, lines: [
+  { cells: POSTING_COLUMNS.map(([f]) => f), style: "head" }, { cells: POSTING_COLUMNS.map(([, l]) => l), style: "note" },
+  // Numbers of accounts and companies stay texts, so that zeros in front survive.
+  ...postingRows(entries).map((cells): Line => ({ cells }))] });
+
+/** What the ERP keeps from this year. The first two sheets have the form of the input, so they can be put into next year's. */
+export function nextPages(n: Next): Page[] {
+  const sheet = (kind: "entries" | "countries", rows: Record<string, string | number | null>[]) => { const s = SHEETS.find((x) => x.kind === kind)!; return pagesOf(s, rows.map((r) => s.columns.map((c) => r[c.key] ?? null)))[0]; };
+  return [
+    sheet("entries", n.balances.map((b) => ({ item: b.item, company: b.company || null, country: b.company ? null : b.jurisdiction, value: b.amount }))),
+    sheet("countries", n.countries.map((c) => ({ country: c.jurisdiction, onceOut: c.onceOut ? "yes" : "no", revenue1: c.revenue1, income1: c.income1, fanil1: c.fanil1, revenue2: c.revenue2, income2: c.income2, fanil2: c.fanil2 }))),
+    list("Movements", [8, 60, 14, 14, 24], ["Item", "Name", "Jurisdiction", "Company", "Amount"], []),
+    list("Records", [22, 14, 30, 10, 46, 46], ["Section", "Jurisdiction", "Subgroup", "Type", "DocRefId", "CorrDocRefId"], [["MessageSpec", "", "", "", n.messageRefId, ""], ...n.records.map((r) => [r.section, r.jurisdiction, r.subgroup, r.type, r.docRefId, r.corrDocRefId])]),
+  ].map((p) => (p.name === "Movements" ? { ...p, lines: [p.lines[0], ...n.movements.map((m): Line => ({ cells: [m.item, m.name, m.jurisdiction, m.company, m.amount] }))] } : p));
 }
-export function postingWorkbook(list: Posting[]) {
-  return workbook([
-    { name: "전표", raw: true, widths: POSTING_COLUMNS.map(([, l]) => Math.max(12, l.length * 2)), sticky: 2, lines: [
-      { cells: POSTING_COLUMNS.map(([f]) => f), style: "head" }, { cells: POSTING_COLUMNS.map(([, l]) => l), style: "note" },
-      // Numbers of accounts and companies stay texts, so that zeros in front survive.
-      ...postingRows(list).map((cells): Line => ({ cells }))] },
-    { name: "읽어 주세요", widths: [110], lines: ["필라2 추가세액 전표입니다. 각 회사가 자기 장부에 올립니다.", "올린 뒤에 뽑은 시산표를 다시 가져와도 됩니다. 필라2 법인세비용이 이 전표와 같으면 알아보고 두 번 세지 않습니다.",
-      "ERP의 전표 업로드 양식이나 API에 맞춰 옮겨 주세요."].map((x): Line => ({ cells: [x] })) },
-  ]);
-}
+export const nextFile = (n: Next) => workbook(nextPages(n));
