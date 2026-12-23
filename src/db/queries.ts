@@ -137,7 +137,8 @@ export function consolidation(d: YearData) {
     companies: d.entities, holdings: d.holdings, accounts: d.accounts,
     rates: Object.fromEntries(d.rates.map((r) => [r.currency, r])),
     historical: Object.fromEntries(d.historical.map((h) => [`${h.id}|${h.account}`, h.amount])),
-    balances: d.lines.map(({ entityId, account, partnerId, amount, opening }) => ({ entityId, account, partnerId, amount, opening })),
+    // Income of a permanent establishment in the books of its main entity names the establishment, but is no transaction with it.
+    balances: d.lines.map(({ entityId, account, partnerId, amount, opening, p2Tag }) => ({ entityId, account, partnerId: p2Tag === "pe_income" ? null : partnerId, amount, opening })),
     inventory: d.inventory,
   });
 }
@@ -243,7 +244,11 @@ export function pillar2(d: YearData) {
   }));
   const top = topUp(structure, {
     globeIncome: income, law,
-    coveredTax: item("covered").map((x, i) => (structure.groupKey[i] && loss[structure.groupKey[i]] ? x - base.get(d.entities[i].id)!.deferred : x)),
+    // Article 7.4.3: of the taxes of an Investment Entity, those on the group's share of its income. Taxes allocated to it under 4.3 count in full.
+    coveredTax: d.entities.map((e, i) => {
+      const g = base.get(e.id)!, own = g.covered - g.allocated - (structure.groupKey[i] && loss[structure.groupKey[i]] ? g.deferred : 0);
+      return own * structure.alpha[i] + g.allocated;
+    }),
     sbie: item("sbie").map((x, i) => (structure.jur[i] && electedIn(d, "5.3.1", { jurisdiction: structure.jur[i] }) ? 0 : x)),
     safeHarbour: structure.jur.map((_, i) => safe.has(i)),
     group: Object.fromEntries(keys.map((key) => [key, {

@@ -134,6 +134,7 @@ npm test
 - **필라2 계산:** [oecd-pillar2-dx-model](https://github.com/matricist/oecd-pillar2-dx-model)을 TypeScript로 옮긴 것입니다. OECD 공표 사례를 포함한 178개 지분 구조와 25개 법인 예제에서 원래 Python 모델과 결과가 같은지 확인합니다. 모델이 바뀌면 두 저장소를 나란히 두고 `npm run fixtures`로 기준값을 다시 만듭니다.
 - **연결:** 손으로 계산한 사례와 무작위 그룹 300개로 확인합니다. 모든 조정분개의 차대변이 맞고, 자산에서 부채를 뺀 금액이 지배기업 지분과 비지배지분의 합과 같아야 합니다.
 - **연동:** 맞지 않는 전표가 이유와 함께 걸러지는지, 회사의 열 이름과 태그 값을 연결하면 같은 결과가 나오는지, 같은 파일을 다시 올려도 바뀌지 않는지, 돌려보낸 전표가 다시 들어와도 두 번 세지 않는지 확인합니다.
+- **전체 경로:** 가상의 다국적 그룹(18개 회사, 10개 국가, 9개 통화, 전표 약 2,200건)의 원장을 파일로 올려 추가세액까지 계산하고, 같은 거래를 따로 계산한 결과와 비교합니다. 태그 50종을 모두 씁니다. 소득, 대상조세, 추가세액, 세이프하버와 연결 합계는 이 저장소의 코드를 쓰지 않고 계산했습니다. 지분율에 따른 과세권 배분은 oecd-pillar2-dx-model에 의존하므로 독립된 검증이 아닙니다. 실제 회사의 원장으로 확인한 것도 아닙니다.
 - **신고서:** 세이프하버, 결손, 소득산입보완규칙, 제외기업 등 여러 상황에서 OECD 스키마를 통과하는지, 합계가 그 아래 항목의 합과 맞는지, 엑셀에 XML의 값이 빠짐없이 있는지 확인합니다.
 
 국가별 제도는 2025년에 시작하는 회계연도 기준으로 [OECD 중앙기록부](https://www.oecd.org/en/topics/sub-issues/global-minimum-tax/central-record-of-legislation-with-transitional-qualified-status.html)와 [Pillar Two Portal](https://www.pillartwoportal.com/wiki/jurisdictions)에서 확인했습니다. 필리핀은 두 곳에 없어 제도가 없는 것으로 두었습니다.
