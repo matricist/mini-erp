@@ -16,9 +16,10 @@ export function Chart() {
   const nodes = select(d.entities, (id) => !hidden.has(code.get(id)!)), skipped = new Map(nodes.map((n) => [n.id, n.skipped])), { placed, columns, levels } = layout(nodes), at = new Map(placed.map((p) => [p.id, p])), index = new Map(d.entities.map((e, i) => [e.id, i]));
   const ratio = (holder: number, investee: number) => d.holdings.filter((h) => h.holderId === holder && h.investeeId === investee).reduce((a, h) => a + h.ratio, 0);
   const x = (c: number) => c * (W + GX), y = (l: number) => l * (H + GY), short = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+  const told = (i: number) => `${d.entities[i].name}, ${countryName(d, d.entities[i].jurisdiction)}, ${status(r, i).join(", ") || "Constituent Entity"}`;
   return <>
     <div className="chart">
-      <svg width={x(columns) - GX + 2} height={y(levels) - GY + 2} role="img" aria-label="Control chart. The same information is in the table below.">
+      <svg width={x(columns) - GX + 2} height={y(levels) - GY + 2} role="img" aria-label={`Control chart. ${placed.map((p) => told(index.get(p.id)!)).join(". ")}.`}>
         <g transform="translate(1 1)">
           {placed.map((p) => {
             const up = p.parent === null ? undefined : at.get(p.parent);
@@ -30,9 +31,9 @@ export function Chart() {
             const i = index.get(p.id)!, e = d.entities[i], st = status(r, i), associate = e.equityMethod;
             return (
               <g key={p.id} transform={`translate(${x(p.column)} ${y(p.level)})`}>
-                <title>{`${e.name} (${e.code}), ${e.jurisdiction}${st.length ? `, ${st.join(", ")}` : ""}`}</title>
+                <title>{`${told(i)} (${e.code})`}</title>
                 <rect width={W} height={H} rx="6" fill={s.groupUpe[i] ? "var(--accent-soft)" : "var(--card)"} stroke={s.groupUpe[i] ? "var(--accent)" : "var(--rule)"} strokeDasharray={associate ? "5 4" : undefined} />
-                <text className="t" x="12" y="23">{short(e.name, 23)}</text><text className="s" x="12" y="42">{e.code} · {e.jurisdiction} · {e.currency}</text><text className="s" x="12" y="61">{short(st.join(", ") || "Constituent Entity", 28)}</text>
+                <text className="t" x="12" y="23">{short(e.name, 23)}</text><text className="s" x="12" y="42">{short(countryName(d, e.jurisdiction), 20)} · {e.currency}</text><text className="s" x="12" y="61">{short(st.join(", ") || "Constituent Entity", 28)}</text>
               </g>
             );
           })}
@@ -43,17 +44,18 @@ export function Chart() {
   </>;
 }
 
-/** Who owns each company, and what it is for the rules. */
-export function Interests() {
+/** Who owns each company. Codes and status are for the page of the input, where the chart can leave companies out. */
+export function Interests({ full }: { full?: boolean }) {
   const r = useResult()!, { data: d, result: { structure: s } } = r, name = (id: number) => d.entities.find((e) => e.id === id)!.name;
   const outside = (i: number) => Math.max(0, 1 - d.holdings.filter((h) => h.investeeId === d.entities[i].id).reduce((a, h) => a + h.ratio, 0));
+  const reduced = s.alpha.some((a) => a < 1 - 1e-9);
   return <>
-    <div className="scroll"><table><thead><tr><th>Company</th><th>Jurisdiction</th><th>Status</th><th>Direct owners</th><th className="n">Outside owners, direct</th><th className="n">Held by the UPE in total</th><th className="n">Share in the calculation</th></tr></thead><tbody>
-      {d.entities.map((e, i) => <tr key={e.id}><td className="name">{e.code} {e.name}</td><td>{e.jurisdiction}</td><td>{status(r, i).join(", ") || "Constituent Entity"}</td>
-        <td>{d.holdings.filter((h) => h.investeeId === e.id).map((h, k) => <div key={k}>{name(h.holderId)} {percent(h.ratio, 1)}</div>)}</td>
-        <td className="n">{s.groupUpe[i] ? "–" : percent(outside(i), 1)}</td><td className="n">{s.groupUpe[i] ? "–" : percent(s.upeOwnership[i], 1)}</td><td className="n">{percent(s.alpha[i], 1)}</td></tr>)}
+    <div className="scroll"><table><thead><tr><th>Company</th><th>Direct owners</th><th className="n">UPE's total interest</th>{reduced && <th className="n">Share in the calculation</th>}</tr></thead><tbody>
+      {d.entities.map((e, i) => <tr key={e.id}><td>{full && `${e.code} `}{e.name}{full && <div className="soft small">{status(r, i).join(", ") || "Constituent Entity"}</div>}</td>
+        <td>{s.groupUpe[i] ? "–" : <>{d.holdings.filter((h) => h.investeeId === e.id).map((h, k) => <div key={k}>{name(h.holderId)} {percent(h.ratio, 1)}</div>)}{outside(i) > 1e-9 && <div>Outside owners {percent(outside(i), 1)}</div>}</>}</td>
+        <td className="n">{s.groupUpe[i] ? "–" : percent(s.upeOwnership[i], 1)}</td>{reduced && <td className="n">{percent(s.alpha[i], 1)}</td>}</tr>)}
     </tbody></table></div>
-    <p className="soft small">The share in the calculation is below 100% only for Investment Entities, where the part of outside owners is left out (Article 7.4).</p>
+    {reduced && <p className="soft small">The share in the calculation is below 100% only for Investment Entities, where the part of outside owners is left out (Article 7.4).</p>}
   </>;
 }
 
@@ -81,7 +83,7 @@ export function StructurePage() {
     </details>
     {nodes.length === 0 ? <p className="note">No company is chosen.</p> : <Chart />}
     <h2>Interests and status</h2>
-    <Interests />
+    <Interests full />
     {dated.length > 0 && <><h2>Changes during the year</h2>
       <p className="soft">They are reported in the return as ownership changes. They do not split the calculation.</p>
       <div className="scroll"><table><thead><tr><th>Holder</th><th>Company held</th><th className="n">Interest</th><th>From</th><th>Until</th></tr></thead><tbody>
