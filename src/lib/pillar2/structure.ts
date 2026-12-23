@@ -53,13 +53,13 @@ function closure(C0: Matrix): boolean[][] {
 function validate({ entities, X0, C0 }: StructureInput) {
   entities.forEach((e, j) => {
     const held = X0.reduce((s, row) => s + row[j], 0);
-    if (held > 1 + EPS) throw new Error(`${e.id}: 지분율 합계가 100%를 넘습니다.`);
+    if (held > 1 + EPS) throw new Error(`${e.id}: the interests add up to more than 100%.`);
     const controllers = C0.filter((row) => row[j] > 0.5).length;
-    if (controllers > 1) throw new Error(`${e.id}: 직접 지배기업이 둘 이상입니다.`);
-    if (e.upe && controllers) throw new Error(`${e.id}: 최종모기업에 지배기업이 있습니다.`);
-    if (!e.jurisdiction && !e.peD) throw new Error(`${e.id}: 소재지국이 없습니다.`);
+    if (controllers > 1) throw new Error(`${e.id}: more than one company controls it directly.`);
+    if (e.upe && controllers) throw new Error(`${e.id}: the Ultimate Parent Entity has a controller.`);
+    if (!e.jurisdiction && !e.peD) throw new Error(`${e.id}: no jurisdiction.`);
   });
-  if (closure(C0).some((row, i) => row[i])) throw new Error("지배 관계가 순환합니다.");
+  if (closure(C0).some((row, i) => row[i])) throw new Error("The control relations form a circle.");
 }
 
 /** Interests with the Parent Entities marked in S absorbing, column by column. */

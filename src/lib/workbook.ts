@@ -1,5 +1,5 @@
-/** Excel files in one look, shared by the return, the template and the entries that go back to the ERP. */
-import writeExcelFile, { type SheetData } from "write-excel-file/node";
+/** Excel files in one look, shared by the return, the template, the saved input and the entries that go back to the ERP. */
+import writeExcelFile, { type SheetData } from "write-excel-file/universal-single-thread";
 
 export type Value = string | number | null | undefined;
 /** head and section span the row; note wraps; total is bold. */
@@ -11,8 +11,8 @@ const STYLES = {
   section: { fontWeight: "bold", backgroundColor: "#f0f2ef" }, total: { fontWeight: "bold" }, note: { textColor: "#5b6861" },
 } as const;
 
-export function workbook(pages: Page[]): Promise<Buffer> {
-  return writeExcelFile(pages.map((p) => ({
+export async function workbook(pages: Page[]): Promise<Uint8Array> {
+  const blob = await writeExcelFile(pages.map((p) => ({
     sheet: p.name, columns: p.widths.map((width) => ({ width })), stickyRowsCount: p.sticky,
     data: p.lines.map((l) => {
       const style = l.style ? STYLES[l.style] : {}, wide = l.style === "section" ? p.widths.length : l.cells.length;
@@ -22,9 +22,7 @@ export function workbook(pages: Page[]): Promise<Buffer> {
         return typeof v === "number" ? { value: v, type: Number, format: p.raw ? undefined : l.percent?.includes(i) ? "0.00%" : Number.isInteger(v) ? "#,##0" : "#,##0.########", ...style } : { value: v, type: String, ...style };
       });
     }) as SheetData,
-  }))).toBuffer();
+  }))).toBlob();
+  return new Uint8Array(await blob.arrayBuffer());
 }
 export const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-export const download = (body: Buffer, name: string) => new Response(new Uint8Array(body), {
-  headers: { "content-type": XLSX, "content-disposition": `attachment; filename="${name.replace(/[^\x20-\x7e]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name)}`, "cache-control": "no-store" },
-});

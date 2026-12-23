@@ -1,6 +1,6 @@
 {
-  "name": "mini-erp",
-  "version": "0.1.0",
+  "name": "pillar2-engine",
+  "version": "0.2.0",
   "private": true,
   "license": "CC-BY-NC-4.0",
   "type": "module",
@@ -8,22 +8,18 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "gir": "node src/cli.ts",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "db:migrate": "node scripts/migrate.ts",
     "fixtures": "python3 tests/fixtures/generate.py ../oecd-pillar2-dx-model && python3 tests/fixtures/realistic.py ../oecd-pillar2-dx-model",
-    "sample": "node scripts/erp-sample.ts",
+    "sample": "node scripts/sample.ts",
     "spec": "node scripts/spec.ts"
   },
   "dependencies": {
-    "@electric-sql/pglite": "^0.6.4",
-    "csv-parse": "^7.0.3",
     "libxml2-wasm": "^0.7.2",
-    "next": "^16.5.3",
-    "postgres": "^4.3.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "read-excel-file": "^9.3.32",
@@ -33,7 +29,10 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
     "typescript": "^5.9.3",
+    "vite": "^8.4.5",
     "vitest": "^5.1.2"
-  }
+  },
+  "description": "A Pillar Two engine for one Reporting Fiscal Year: trial balance and group structure in, Top-up Tax and GloBE Information Return out."
 }

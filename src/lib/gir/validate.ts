@@ -1,15 +1,14 @@
 /** Checks a return against the OECD's own schema, GLOBEXML v1.0. */
-import { readFileSync } from "node:fs";
-import path from "node:path";
+import { FILES, MAIN, schemas } from "./schema.ts";
 
-const FOLDER = path.join(process.cwd(), "schemas", "gir-1.0"), MAIN = "GLOBEXML_v1.0.xsd";
 type Check = (xml: string) => string[];
 let ready: Promise<Check> | undefined;
 
 async function open(): Promise<Check> {
   const { XmlBufferInputProvider, XmlDocument, XmlLibError, XsdValidator, xmlRegisterInputProvider } = await import("libxml2-wasm");
-  xmlRegisterInputProvider(new XmlBufferInputProvider(Object.fromEntries([MAIN, "isoglobetypes_v1.1.xsd", "oecdglobetypes_v5.0.xsd"].map((f) => [f, readFileSync(path.join(FOLDER, f))]))));
-  const schema = XmlDocument.fromBuffer(readFileSync(path.join(FOLDER, MAIN)), { url: MAIN });
+  const files = await schemas(), bytes = (name: (typeof FILES)[number]) => new TextEncoder().encode(files[name]);
+  xmlRegisterInputProvider(new XmlBufferInputProvider(Object.fromEntries(FILES.map((f) => [f, bytes(f)]))));
+  const schema = XmlDocument.fromBuffer(bytes(MAIN), { url: MAIN });
   const validator = XsdValidator.fromDoc(schema);
   return (xml) => {
     let doc;
@@ -19,7 +18,7 @@ async function open(): Promise<Check> {
       return [];
     } catch (e) {
       if (!(e instanceof XmlLibError)) throw e;
-      return e.details.map((x) => `${x.line}행: ${x.message.replace(/\{[^}]*\}/g, "").trim()}`);
+      return e.details.map((x) => `Line ${x.line}: ${x.message.replace(/\{[^}]*\}/g, "").trim()}`);
     } finally {
       doc?.dispose();
     }
