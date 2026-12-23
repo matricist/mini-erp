@@ -13,7 +13,7 @@ const words = (s: string) => s.replace(/[\s()·,/-]/g, "");
 export default async function Accounts({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
   const all = await listAccounts(await database()), open = all.filter((a) => a.target === null), show = (await searchParams).show ?? (open.length ? "open" : "all");
   const accounts = (await yearData()).accounts.filter((a) => !ALONE.includes(a.role ?? "")), list = show === "open" ? open : all, charts = all.some((a) => a.chart);
-  const codes = P2_CODES.filter((c) => c.code !== "N00" && !c.base?.required && !c.rate?.required);
+  const codes = P2_CODES.filter((c) => !c.base?.required && !c.rate?.required);
   /** An account of the same or a similar name. Only a proposal: nothing is mapped before it is saved. */
   const guess = (a: ErpAccount) => (a.name ? accounts.find((x) => words(x.name) === words(a.name)) ?? accounts.find((x) => words(x.name).includes(words(a.name)) || words(a.name).includes(words(x.name))) : undefined);
   return (

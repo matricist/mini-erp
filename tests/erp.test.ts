@@ -141,7 +141,7 @@ describe("a database where the system judged dividends by itself", () => {
         update journal_entries set status = 'posted' where id = ${i + 1};`);
     }
     await db.exec("update fiscal_years set closed = true where year = 2024");
-    expect(await migrate(db)).toEqual(["0014_holding_choice.sql", "0015_connection.sql"]);
+    expect(await migrate(db)).toEqual(["0014_holding_choice.sql", "0015_connection.sql", "0016_fewer_tags.sql"]);
     expect(await db.query("select pillar2_open as open from business_events order by id")).toEqual([{ open: false }, { open: true }, { open: true }]);
     expect((await db.query<{ tag: string | null }>("select p2_tag as tag from journal_lines where line_no = 2 order by entry_id")).map((l) => l.tag)).toEqual(["by_holding", null, null]);
     expect(pillar2(await loadYear(db, 2024)).base.get(1)!.items.GIR2002).toBe(-100);
@@ -245,10 +245,28 @@ describe("one document after another", () => {
   it("applies one answer to all lines alike, and to files to come", async () => {
     await put(db, ...pay("950", { code: "" }), ...pay("951", { code: "" }));
     const [l] = (await erp.listOpenLines(db, Y)).filter((x) => x.doc === "950");
-    expect(await erp.decide(db, { entryId: l.entryId, lineNo: l.lineNo, tagging: { code: "W02", base: null, rate: null }, alike: true, always: true })).toBeGreaterThanOrEqual(2);
+    expect(await erp.decide(db, { entryId: l.entryId, lineNo: l.lineNo, tagging: { code: "N00", base: null, rate: null }, alike: true, always: true })).toBeGreaterThanOrEqual(2);
     await put(db, ...pay("952", { code: "" }));
     expect((await erp.listOpenLines(db, Y)).filter((x) => x.doc.startsWith("95"))).toEqual([]);
     await expect(erp.decide(db, { entryId: l.entryId, lineNo: l.lineNo, tagging: { code: "D00", base: null, rate: 20 } })).rejects.toThrow("이 계정에 쓸 수 없는");
+  });
+});
+
+describe("a database with tags that changed nothing", () => {
+  it("reads them as N00, with the same result", async () => {
+    const db = await open();
+    await seedErp(db);
+    // As it stood before: the tags of then on a dividend, a tax and a payroll line, in a closed year as well.
+    await db.exec(`update journal_lines set p2_code = 'W02', erp_tag = 'W02', p2_tag = 'not_eligible_payroll' where (entry_id, line_no) = (select entry_id, line_no from journal_lines where p2_code = 'W01' order by 1, 2 limit 1);
+      update journal_lines set p2_code = 'T01', erp_tag = 'T01' where p2_tag is null and p2_code is null and account_code = '5910'; update erp_accounts set p2_code = 'W02' where account = '61100000'; insert into erp_tags values ('DIV', 'I01');
+      delete from erp_migrations where name like '0016%'; update fiscal_years set closed = true;`);
+    const before = pillar2(await loadWithCarry(db, Y)).payable;
+    expect(await migrate(db)).toEqual(["0016_fewer_tags.sql"]);
+    expect((await db.query<{ code: string }>("select distinct p2_code as code from journal_lines where p2_code is not null union select p2_code from erp_accounts where p2_code is not null")).every((x) => P2_CODES.some((c) => c.code === x.code) || x.code === "W09")).toBe(true);
+    expect(pillar2(await loadWithCarry(db, Y)).payable).toEqual(before);
+    expect((await erp.loadConnection(db)).tags).toEqual({ DIV: "N00", T01: "N00", W02: "N00" });
+    expect((await erp.unknownTags(db)).map((x) => x.value)).toEqual(["W09"]);
+    await db.close();
   });
 });
 
@@ -268,9 +286,9 @@ describe("a company with names of its own", () => {
     expect(await erp.unknownTags(db)).toEqual([{ value: "해외", lines: 2 }]);
     const chosen = (await erp.listOpenLines(db, Y)).find((l) => l.doc === "K4")!;
     await erp.decide(db, { entryId: chosen.entryId, lineNo: chosen.lineNo, tagging: { code: "W01", base: null, rate: null } });
-    expect(await erp.saveConnection(db, { preset: null, columns, tags: { 국내: "W01", 해외: "W02" } })).toEqual({ lines: 1 });
+    expect(await erp.saveConnection(db, { preset: null, columns, tags: { 국내: "W01", 해외: "N00" } })).toEqual({ lines: 1 });
     // What a person has chosen stays.
-    expect(await tags()).toEqual(["W02", "W01", "W01", "W01"]);
+    expect(await tags()).toEqual(["N00", "W01", "W01", "W01"]);
     expect(await erp.unknownTags(db)).toEqual([]);
     expect((await send(...doc("K1", "해외"))).same).toBe(1);
     await expect(send(...doc("K8", "", "A"), ...doc("K9", "", "B"))).rejects.toThrow("원장이 여럿");
@@ -339,11 +357,20 @@ describe("the codes", () => {
   });
   it.each<[string | null, Role, { base?: number; rate?: number; partner?: boolean }]>([
     [null, "payroll", {}], [null, "dividend_income", {}], [null, "deferred_tax", {}], [null, "oci", {}], [null, "current_tax", { partner: true }], ["W01", "sales", {}], ["X99", "expense", {}],
-    ["T03", "current_tax", {}], ["I10", "payroll", {}], ["D00", "deferred_tax", {}], ["D00", "deferred_tax", { rate: 230 }], ["I02", "dividend_income", { base: -500 }], ["T21", "current_tax", {}], ["T23", "current_tax", { partner: true, base: 101 }], ["P01", "sales", {}],
+    ["T03", "current_tax", {}], ["I10", "payroll", {}], ["D00", "deferred_tax", {}], ["D00", "deferred_tax", { rate: 230 }], ["D00", "deferred_tax", { rate: 0.231 }], ["I10", "payroll", { base: -70 }], ["I12", "payroll", { base: -70 }], ["I13", "cogs", { base: -90, partner: true }], ["I02", "dividend_income", { base: -500 }], ["T21", "current_tax", {}], ["T23", "current_tax", { partner: true, base: 101 }], ["P01", "sales", {}],
   ])("%s on %s is for accounting to look at", (code, role, more) => expect(go(code, role, 100, more).issue).toBe(true));
   it("leaves alone what needs no code", () => {
     for (const role of ["sales", "expense", "cash", "current_tax", "tangible"] as Role[]) expect(go(null, role, 100)).toMatchObject({ issue: false, items: {} });
     expect(go(null, "dividend_income", -100, { partner: true }).tag).toBe("excluded_dividend");
+  });
+  it("leave a line as the books have it with N00, and change something with any other", () => {
+    expect([go("N00", "dividend_income", -100), go("N00", "dividend_income", -100, { partner: true })].map((x) => [x.tag, x.items, x.issue])).toEqual(Array(2).fill(["included_dividend", {}, false]));
+    expect([go("N00", "current_tax", 100, { partner: true }), go("N00", "payroll", 100)].map((x) => [x.tag, x.items, x.issue])).toEqual([["covered_tax", {}, false], ["not_eligible_payroll", {}, false]]);
+    for (const c of P2_CODES.filter((x) => x.code !== "N00")) for (const role of c.roles) {
+      const more = { partner: true, base: c.base?.required ? 40 : undefined, rate: c.rate ? 30 : undefined }, own = go(c.code, role, 100, more), none = treat({ code: "N00", role, amount: 100, base: null, rate: null, partner: true });
+      expect(own.issue, c.code).toBe(false);
+      expect([own.tag, own.amount, own.items], `${c.code} on ${role}`).not.toEqual([none.tag, none.amount, {}]);
+    }
   });
   it("are each defined once, on known items", () => {
     expect(new Set(P2_CODES.map((c) => c.code)).size).toBe(P2_CODES.length);
@@ -376,7 +403,7 @@ describe("a database of the version with taxes of sole proprietors", () => {
   };
   it("goes on where nobody used them", async () => {
     const db = await before();
-    expect(await migrate(db)).toEqual(["0013_erp_interface.sql", "0014_holding_choice.sql", "0015_connection.sql"]);
+    expect(await migrate(db)).toEqual(["0013_erp_interface.sql", "0014_holding_choice.sql", "0015_connection.sql", "0016_fewer_tags.sql"]);
     await db.close();
   });
   it("is left whole when the change fails halfway", async () => {
