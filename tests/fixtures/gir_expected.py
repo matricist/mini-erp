@@ -35,7 +35,8 @@ BASIS = {"establishment": "GIR2301", "transparent": "GIR2302", "cfc": "GIR2303",
 TAX_BASIS = {("E", "B"): "establishment", ("U", "H"): "transparent", ("H", "F"): "cfc", ("H", "I"): "hybrid", ("E", "V"): "payer", ("S", "F"): "payer", ("B", "E"): "to_main"}
 OVERALL = lambda item: "GIR27%02d" % (int(item[5:]) + (item != "GIR2401"))        # the list of the group has the loss asset in second place
 pos = lambda x: max(x, 0.)
-NET = lambda s: (lambda v: [pos(v), min(v, 0.)])(sum(s.get("GIR2001", [0.])))     # the net tax expense is one amount for a company
+# The net tax expense is one amount for a company, and a fine taken back within the year is on the same row of a trial balance as the fines.
+NET = lambda s: {i: [pos(sum(v)), min(sum(v), 0.)] if i in ("GIR2001", "GIR2007") else v for i, v in s.items()}
 
 
 def flat(c):
@@ -48,17 +49,21 @@ def flat(c):
 
     won = {g[0]: r.RATES[g[3]][0] for g in r.GROUP}
     country, name = {g[0]: g[2] for g in r.GROUP}, {g[0]: g[1] for g in r.GROUP}
-    base, tax_of, sides = r.pillar_two(c, None), {}, {}
+    base, sides = r.pillar_two(c, None), {k: {} for k in r.CODES}
     # ---- additions and reductions apart
     for k in r.CODES:
-        single = {}
         for f in c[k].facts:
             alone = {x: r.Company(x) for x in r.CODES}
             alone[k].facts = [f]
-            for item, v in r.pillar_two(alone, None)[k]["items"].items():
-                s = single.setdefault(item, [0., 0.])
-                s[v < 0] += v
-        sides[k] = single
+            for x, b in r.pillar_two(alone, None).items():
+                for item, v in b["items"].items():
+                    sides[x].setdefault(item, [0., 0.])[v < 0] += v
+    shifted = dict.fromkeys(r.CODES, 0.)                                    # 3.4: income in the books of the main entity
+    for k in r.CODES:
+        for f in c[k].facts:
+            if f["kind"] == "of_establishment":
+                shifted[k] -= f["amount"] * won[k]
+                shifted[f["to"]] += f["amount"] * won[k]
     current, expense, recast = {}, {}, {}
     for k in r.CODES:
         booked = lambda *names: sum(l["amount"] for d in c[k].docs for l in d["lines"] if l["account"] in names) * won[k]
@@ -162,7 +167,7 @@ def flat(c):
             put((b["covered"] - b["moved"]) * part[k] + b["moved"], *at, "AdjustedCoveredTax", "Total")
             put(b["deferred"], *at, "DeferTaxAdjustAmt", "Total")
             put(expense[k], *at, "DeferTaxAdjustAmt", "DeferTaxExpense")
-            both = {**sides[k], "GIR2001": NET(sides[k])}
+            both = NET(sides[k])
             if b["deferred"]:
                 both["GIR2416"] = [pos(b["deferred"]), min(b["deferred"], 0)]
             for item, (up, down) in both.items():
@@ -182,7 +187,7 @@ def flat(c):
         own = "GIR204" in RULES.get(j, [])
         at = (u, "Overall")
         put(total(lambda k: base[k]["fanil"]), *at, "FANIL")
-        put(total(lambda k: base[k]["fanil"] + (0 if k not in "EB" else (1 if k == "B" else -1) * 3e9)), *at, "AdjustedFANIL")
+        put(total(lambda k: base[k]["fanil"] + shifted[k]), *at, "AdjustedFANIL")
         put(income, *at, "NetGlobeIncome", "Total")
         put(total(lambda k: current[k] + expense[k]), *at, "IncomeTaxExpense")
         if income > 0:
@@ -192,8 +197,8 @@ def flat(c):
         put(total(lambda k: (current[k] + base[k]["moved"]) * part[k] + base[k]["moved"] * (1 - part[k])), *at, "AdjustedCoveredTax", "AggregrateCurrentTax")
         sums = {}
         for k in ks:
-            for item, s in sides[k].items():
-                for x, v in enumerate(NET(sides[k]) if item == "GIR2001" else s):
+            for item, s in NET(sides[k]).items():
+                for x, v in enumerate(s):
                     sums.setdefault(item, [0., 0.])[x] += v
             for x, v in enumerate((pos(base[k]["deferred"]), min(base[k]["deferred"], 0))):
                 sums.setdefault("GIR2416", [0., 0.])[x] += v
