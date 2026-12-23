@@ -1,6 +1,6 @@
 """Reads a GloBE Information Return into the keys of gir_expected.py and compares every value.
 
-Usage: python3 tests/fixtures/gir_compare.py return.xml [report.csv]
+Usage: python3 tests/fixtures/gir_compare.py return.xml [report.csv] [--messy]     (--messy: the return of messy.py)
 """
 import csv
 import re
@@ -8,6 +8,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 import gir_expected as expected
+import messy
 import realistic as r
 
 SHARES = ("OwnershipPercentage", "InclusionRatio", "ETRRate", "TopUpTaxPercentage", "MarkUp", "Markup", "UTPRPercentage", "/Ownership/", "AggOwnership")
@@ -25,9 +26,16 @@ text = lambda e, path: None if first(e, path) is None else first(e, path).text
 KIND = {"3": "SMOCE", "4": "IE", "5": "JV"}
 
 
-def read(root):
-    """{key: value} and what the reader did not use, as {path: number}"""
+def read(root, tins=None):
+    """{key: value} and what the reader did not use, as {path: number}. tins: the numbers of the companies, which become T-code"""
     out, seen = {}, set()
+    country, code = {f"T-{g[0]}": g[2] for g in r.GROUP}, {v: f"T-{k}" for k, v in (tins or {}).items() if v}
+    for x in root.iter():                                                     # every number names the country that gave it, and one that is missing says so
+        if tag(x) in ("TIN", "OtherTIN"):
+            x.text = code.get(x.text, x.text)
+            want = {"unknown": "true", "TypeOfTIN": "GIR3004"} if x.text == "NOTIN" else {"issuedBy": country[x.text], "TypeOfTIN": "GIR3001"}
+            if x.attrib != want:
+                out[f"TIN attributes/{x.text}"] = str(x.attrib)
 
     def leaf(e):
         for x in e.iter():
@@ -54,7 +62,13 @@ def read(root):
                 put(leaf(x), *at, "Adjustments", item, "-" if x.text.startswith("-") else "+")
 
     body = first(root, "GLOBEBody")
-    by_tin = {f"T-{k}": k for k in r.CODES}
+    by_tin = {**{f"T-{k}": k for k in r.CODES}, "NOTIN": "Y"}                 # only the fund may be without a number
+    by_name = {g[1]: g[0] for g in r.GROUP}
+    leaves(first(root, "MessageSpec"), "MessageSpec")
+    specs = [x for x in root.iter() if tag(x) == "DocSpec"]
+    ids = [leaf(first(x, "DocRefId")) for x in specs]
+    put([sorted({leaf(first(x, "DocTypeIndic")) for x in specs}), len(ids) == len(set(ids)), all(len(x) == 2 for x in specs)], "DocSpec", "type, no DocRefId twice, no reference to an earlier message")
+    put(leaf(first(body, "GeneralSection/CorporateStructure/UnreportChangeCorpStr")), "GeneralSection", "UnreportChangeCorpStr")
     for block in (first(body, "FilingInfo/FilingCE"), first(body, "FilingInfo/AccountingInfo"), first(body, "FilingInfo/Period"), first(body, "FilingInfo")):
         leaves(block, "FilingInfo")
     general = first(body, "GeneralSection")
@@ -62,13 +76,19 @@ def read(root):
     structure = first(general, "CorporateStructure")
     for ce in [first(structure, "UPE/OtherUPE"), *kids(structure, "CE")]:
         i = first(ce, "ID")
-        at = ("CE", by_tin[leaf(first(i, "TIN"))])
+        at = ("CE", by_name[text(i, "Name")])
+        assert leaf(first(i, "TIN")) in (f"T-{at[1]}", "NOTIN")
         put(leaf(first(i, "Name")), *at, "Name")
         put(leaf(first(i, "ResCountryCode")), *at, "ResCountryCode")
         put(many(i, "Rules"), *at, "Rules")
         put(many(i, "GlobeStatus"), *at, "GlobeStatus")
         for o in kids(ce, "Ownership"):
             put(leaf(first(o, "OwnershipPercentage")), *at, "Ownership", leaf(first(o, "OwnershipType")), leaf(first(o, "TIN")))
+        for x in kids(ce, "OwnershipChange"):
+            on = (*at, "OwnershipChange", leaf(first(x, "ChangeDate")))
+            put(many(x, "PreGlobeStatus"), *on, "PreGlobeStatus")
+            for o in kids(x, "PreOwnership"):
+                put(leaf(first(o, "PreOwnershipPercentage")), *on, "Ownership", leaf(first(o, "OwnershipType")), leaf(first(o, "TIN")))
         if first(ce, "QIIR") is not None:
             q = first(ce, "QIIR")
             leaves(q, *at, "QIIR")
@@ -123,6 +143,9 @@ def read(root):
                         put([leaf(first(x, "Additions")), leaf(first(x, "Reductions"))], *at, tag(x), leaf(first(x, "Basis")), leaf(first(x, "OtherTIN")), leaf(first(x, "ResCountryCode")))
                 for x in kids(first(ce, "AdjustedIncomeTax"), "CrossAllocation"):
                     leaves(x, *at, "CrossAllocation", leaf(first(x, "Basis")), leaf(first(x, "OtherTIN")), leaf(first(x, "ResCountryCode")), skip=("Basis", "OtherTIN", "ResCountryCode"))
+                for x in kids(ce, "OtherFAS"):
+                    put(leaf(x), *at, "OtherFAS")
+                leaves(first(ce, "Elections") if first(ce, "Elections") is not None else [], *at, "Elections")
                 covered = first(ce, "AdjustedCoveredTax")
                 adjustments(first(ce, "NetGlobeIncome"), "Adjustments", *at)
                 adjustments(covered, "Adjustments", *at)
@@ -145,6 +168,12 @@ def read(root):
                 if first(deferred, "Recast") is not None:
                     leaves(first(deferred, "Recast"), *at, "DeferTaxAdjustAmt")
                 adjustments(deferred, "Adjustments", *at)
+                for a in kids(deferred, "Adjustments"):
+                    for x in a.iter():
+                        if tag(x) in ("RecaptureDeferred", "ReportingFiscalYear", "PriorFiscalYear"):
+                            leaves(x, *at, "Adjustments", text(a, "AdjustmentItem"), "-" if text(a, "Amount").startswith("-") else "+", tag(x))
+                if first(deferred, "Transition") is not None:
+                    leaves(first(deferred, "Transition"), *at, "Transition")
         for lt in kids(s, "LowTaxJurisdiction"):
             leaves(lt, "LowTax", j)
             for x in kids(lt, "LTCE"):
@@ -177,13 +206,13 @@ def same(key, got, want):
         return isinstance(got, list) and len(got) == len(want) and all(same(key, a, b) for a, b in zip(got, want))
     if isinstance(want, str) or isinstance(got, list):
         return got == want
-    limit = .00006 if any(s in key for s in SHARES) else 2 + abs(want) * 1e-8     # shares have four decimals; the books round to whole units
+    limit = .00006 if (any(s in key for s in SHARES) or "OwnershipChange" in key) else 2 + abs(want) * 1e-8     # shares have four decimals; the books round to whole units
     return abs(float(got) - want) <= limit
 
 
-def compare(path, book):
-    want = expected.flat(book)
-    got, unread, total = read(ET.parse(path).getroot())
+def compare(path, book, more=None):
+    want = expected.flat(book, more)
+    got, unread, total = read(ET.parse(path).getroot(), (more or {}).get("tins"))
     rows = []
     for key in sorted({*want, *got}):
         state = "not in the return" if key not in got else "not worked out" if key not in want else "same" if same(key, got[key], want[key]) else "DIFFERENT"
@@ -193,7 +222,8 @@ def compare(path, book):
 
 if __name__ == "__main__":
     c, _ = r.build()
-    rows, unread, total = compare(sys.argv[1], c)
+    args = [x for x in sys.argv[1:] if x != "--messy"]
+    rows, unread, total = compare(args[0], c, messy.more() if len(args) < len(sys.argv) - 1 else None)
     count = {}
     for x in rows:
         count[x[0]] = count.get(x[0], 0) + 1
@@ -202,6 +232,6 @@ if __name__ == "__main__":
         if x[0] != "same":
             print(*x, sep=" | ")
     print("not read:", unread)
-    if len(sys.argv) > 2:
-        with open(sys.argv[2], "w", newline="", encoding="utf-8-sig") as fh:
+    if len(args) > 1:
+        with open(args[1], "w", newline="", encoding="utf-8-sig") as fh:
             csv.writer(fh).writerows([("result", "field", "return", "separate calculation"), *rows])

@@ -34,13 +34,15 @@ EUR = 1500                                          # won for one euro
 BASIS = {"establishment": "GIR2301", "transparent": "GIR2302", "cfc": "GIR2303", "hybrid": "GIR2304", "payer": "GIR2305", "to_main": "GIR2308"}
 TAX_BASIS = {("E", "B"): "establishment", ("U", "H"): "transparent", ("H", "F"): "cfc", ("H", "I"): "hybrid", ("E", "V"): "payer", ("S", "F"): "payer", ("B", "E"): "to_main"}
 OVERALL = lambda item: "GIR27%02d" % (int(item[5:]) + (item != "GIR2401"))        # the list of the group has the loss asset in second place
+RECAPTURE = ["RecaptureDeferred/DTLRFYMinus5", "RecaptureDeferred/RecapDTLRFYMinus5", "RecaptureDeferred/DTLRFY", *[f"{y}FiscalYear/{x}" for y in ("Reporting", "Prior") for x in ("AmountPreTransition", "AmountOutBalance", "AmountUnjustified")]]
 pos = lambda x: max(x, 0.)
 # The net tax expense is one amount for a company, and a fine taken back within the year is on the same row of a trial balance as the fines.
 NET = lambda s: {i: [pos(sum(v)), min(sum(v), 0.)] if i in ("GIR2001", "GIR2007") else v for i, v in s.items()}
 
 
-def flat(c):
-    out = {}
+def flat(c, more=None):
+    """more: what messy.py adds to the facts of realistic.py"""
+    out, more = {}, more or {}
 
     def put(value, *key):
         key = "/".join(str(k) for k in key)
@@ -50,6 +52,9 @@ def flat(c):
     won = {g[0]: r.RATES[g[3]][0] for g in r.GROUP}
     country, name = {g[0]: g[2] for g in r.GROUP}, {g[0]: g[1] for g in r.GROUP}
     base, sides = r.pillar_two(c, None), {k: {} for k in r.CODES}
+    for k, (booked, carrying) in more.get("carrying", {}).items():             # 4.4, 9.1: deferred tax by the GloBE carrying value takes the place of that in the accounts
+        base[k]["deferred"] += carrying - booked
+        base[k]["covered"] += carrying - booked
     # ---- additions and reductions apart
     for k in r.CODES:
         for f in c[k].facts:
@@ -76,7 +81,7 @@ def flat(c):
                 recast[k][f["rate"] < 15] += to - v
 
     # ---- 1.1, 1.2
-    for key, v in {"ResCountryCode": "KR", "Name": name["H"], "TIN": "T-H", "Role": "GIR401", "CFSofUPE": "GIR501", "FAS": "K-IFRS", "Currency": "KRW", "Start": "2025-01-01", "End": "2025-12-31", "NameMNE": "모의그룹"}.items():
+    for key, v in {"ResCountryCode": "KR", "Name": name["H"], "TIN": "T-H", "Role": "GIR401", "CFSofUPE": "GIR501", "FAS": "K-IFRS", "Currency": "KRW", "Start": "2025-01-01", "End": "2025-12-31", "NameMNE": more.get("group", "Mock Group"), **more.get("filing", {})}.items():
         put(v, "FilingInfo", key)
     put(IMPLEMENTING, "GeneralSection", "RecJurCode")
 
@@ -90,7 +95,7 @@ def flat(c):
         put(STATUS.get(k, ["GIR301"]), *at, "GlobeStatus")
         if k == "H":
             continue
-        for kind, tin, part in OWNERS[k]:
+        for kind, tin, part in {**OWNERS, **more.get("owners", {})}[k]:
             put(part, *at, "Ownership", kind, tin)
         if k in QIIR:
             put(QIIR[k], *at, "QIIR", "POPE-IPE")
@@ -102,6 +107,13 @@ def flat(c):
             put(0, *at, "QUTPR", "AggOwnership")
             put("false", *at, "QUTPR", "UPEOwnership")
     put([name["X"], "GIR1003", "false"], "ExcludedEntity")
+    put("false", "GeneralSection", "UnreportChangeCorpStr")
+    for k, date, status, owners in more.get("changes", []):
+        put(status, "CE", k, "OwnershipChange", date, "PreGlobeStatus")
+        for kind, tin, part in owners:
+            put(part, "CE", k, "OwnershipChange", date, "Ownership", kind, tin)
+    for key, v in more.get("message", {}).items():
+        put(v, "MessageSpec", key)
 
     # ---- the units
     safe = {("DE", "", "")}                                                # the test is worked out below and must agree
@@ -180,6 +192,9 @@ def flat(c):
         income = total(lambda k: base[k]["income"] * part[k])
         tax = total(lambda k: (base[k]["covered"] - base[k]["moved"]) * part[k] + base[k]["moved"])
         sbie = total(lambda k: base[k]["sbie"] * part[k])
+        balance = more.get("negative", {}).get(j, 0) if not kind else 0      # 4.1.5: excess negative tax expense of earlier years lowers the taxes, but not below zero
+        used = min(balance, pos(tax)) if income > 0 else 0
+        tax -= used
         rate = pos(.15 - pos(tax) / income) if income > 0 else 0
         excess = pos(income - sbie) if income > 0 else 0
         extra = pos(.15 * income - tax) if income <= 0 and tax < 0 else 0
@@ -206,11 +221,17 @@ def flat(c):
             for sign, v in zip("+-", s):
                 if round(v):
                     put(v, *at, "Adjustments", OVERALL(item) if item[3:5] == "24" else item, sign)
+                    for x in RECAPTURE if item[3:5] == "25" else ():       # 4.4.4: the schema asks for the balances with every adjustment; nothing was claimed
+                        put(0, *at, "Adjustments", item, sign, x)
         aside = total(lambda k: sum(v for i, v in base[k]["items"].items() if "GIR2500" < i < "GIR2600"))
         booked = total(lambda k: expense[k])
         if booked or aside:
             put(total(lambda k: base[k]["deferred"]), *at, "DeferTaxAdjustAmt", "Total")
             put(booked, *at, "DeferTaxAdjustAmt", "DefTaxAmt")
+            out_, in_ = (sum(more.get("carrying", {}).get(k, (0, 0))[x] for k in ks) for x in (0, 1))
+            booked += in_ - out_
+            put(out_, *at, "DeferTaxAdjustAmt", "DiffCarryValue")
+            put(in_, *at, "DeferTaxAdjustAmt", "GLoBEValue")
             put(booked, *at, "DeferTaxAdjustAmt", "BefRecastAdjust")
             put(aside, *at, "DeferTaxAdjustAmt", "TotalAdjust")
             put(booked + aside, *at, "DeferTaxAdjustAmt", "PreRecast")
@@ -231,8 +252,10 @@ def flat(c):
         if own and amount:
             put(amount, *at, "QDMTT", "Amount")
         put(0 if own else amount, *at, "TopUpTax")
-        for key in ("PriorYearBalance", "GeneratedInRFY", "UtilizedInRFY", "Remaining"):
-            put(0, *at, "ExcessNegTaxExpense", key)
+        for key, v in {"PriorYearBalance": balance, "GeneratedInRFY": 0, "UtilizedInRFY": used, "Remaining": balance - used}.items():
+            put(v, *at, "ExcessNegTaxExpense", key)
+        if used:
+            put(-used, *at, "Adjustments", "GIR2720", "-")
 
         # ---- 1.4 summary
         if income > 0:                                                      # not completed for a loss
@@ -260,15 +283,18 @@ def flat(c):
             if not due[k]:
                 continue
             at = ("LowTax", j, k)
-            put(base[k]["income"], *at, "NetGlobeIncome")
+            gained = due[k] / .15 if base[k]["income"] < 0 else base[k]["income"]    # 5.4.3: for the allocation, a company with tax under 4.1.5 has this income in place of its loss
+            put(gained, *at, "NetGlobeIncome")
             put(due[k], *at, "TopUpTax")
             for parent in "HP":
                 if j == "KR" or k not in IIR[parent]:
                     continue                                               # the rule does not reach the country of the parent (2.1.6)
                 part, share = IIR[parent][k], 1 / SHARED[k] if k in SHARED else 1    # the tax of the fund is already that of the group's part
                 offset = THROUGH_P.get(k, 0) * due[k] if parent == "H" else 0
-                put(part, *at, f"T-{parent}", "InclusionRatio")
-                put((1 - part) * base[k]["income"], *at, f"T-{parent}", "OtherOwnershipAllocation")
+                put("KR", *at, f"T-{parent}", "ResCountryCode")
+                put(part * share, *at, f"T-{parent}", "InclusionRatio")       # Commentary to 7.4.5, paragraph 86: 1.0 for the group's only owner of a fund
+                if k not in SHARED:
+                    put((1 - part) * gained, *at, f"T-{parent}", "OtherOwnershipAllocation")
                 put(part * share * due[k], *at, f"T-{parent}", "TopUpTaxShare")
                 put(offset, *at, f"T-{parent}", "IIROffSet")
                 put(part * share * due[k] - offset, *at, f"T-{parent}", "TopUpTax")
@@ -279,12 +305,20 @@ def flat(c):
     left, staff = sum(due[k] for k in "HEP"), {g[0]: g[9] for g in r.GROUP}
     keys = {"KR": "HEP", "DE": "D"}
     people = {j: sum(staff[k] for k in ks) for j, ks in keys.items()}
-    assets = {j: sum(base[k]["tangible"] for k in ks) for j, ks in keys.items()}
+    # 10.1: "as recorded in the financial statements", so with the revaluations that 5.3.4 leaves out
+    def revalued(k):
+        opening = sum(l["amount"] for l in c[k].opening if l["account"] == "ppe_reval")
+        return opening + sum(l["amount"] for d in c[k].docs for l in d["lines"] if l["account"] == "ppe_reval") / 2
+    assets = {j: sum(base[k]["tangible"] + revalued(k) * won[k] for k in ks) for j, ks in keys.items()}
     put(["DE", "KR"], "UTPR", "RecJurCode")
     for j in keys:
         part = .5 * people[j] / sum(people.values()) + .5 * assets[j] / sum(assets.values())
-        for key, v in {"UTPRTopUpTaxCarryForward": 0, "Employees": people[j], "TangibleAssetValue": assets[j], "UTPRPercentage": part, "UTPRTopUpTaxAttributed": part * left, "AddCashTaxExpense": part * left, "UTPRTopUpTaxCarriedForward": 0}.items():
+        for key, v in {"UTPRTopUpTaxCarryForward": 0, "Employees": people[j], "TangibleAssetValue": assets[j], "UTPRPercentage": part, "UTPRTopUpTaxAttributed": part * left, "AddCashTaxExpense": more.get("cash", {}).get(j, part * left), "UTPRTopUpTaxCarriedForward": part * left - more.get("cash", {}).get(j, part * left)}.items():
             put(v, "UTPR", j, key)
     for election, j in (("Art3.2.2", "KR"), ("Art3.2.5", "SG")):
         put(["true", "2025-01-01"], j, "Election", election)
+    # ---- values that are only passed on: key of the return: value
+    for key, v in more.get("passed", {}).items():
+        out.pop(key, None)
+        put(v, key)
     return out
