@@ -1,5 +1,5 @@
 /** Top-up Tax Calculation.md and the allocation of IIR.md and UTPR.md, on amounts. */
-import { inverseOrZero } from "../matrix.ts";
+import { EPS, inverseOrZero } from "../matrix.ts";
 import type { JurisdictionLaw, Structure } from "./structure.ts";
 
 export const MINIMUM_RATE = 0.15;
@@ -131,9 +131,11 @@ export function utpr(s: Structure, topupTax: number[], input: UtprInput) {
   const waiting = (j: string) => (input.uncollected?.[j] ?? 0) > 0, all = Object.keys(data).every(waiting);
   const sharing = Object.entries(data).filter(([j]) => all || !waiting(j)).map(([, d]) => d);
   const emp = sum(sharing.map((d) => d[0])), tan = sum(sharing.map((d) => d[1]));
+  /** Article 2.6.1 does not say what follows where one factor is nil in all UTPR jurisdictions. The other one then counts in full, as in the United Kingdom (HMRC, MTT62320), so that the whole amount is attributed. */
+  const weight = emp > EPS && tan > EPS ? 0.5 : 1;
   /** What each jurisdiction is allotted, by what, and what stays to be collected. */
   const attribution = Object.entries(data).map(([jurisdiction, [employees, tangible]]) => {
-    const share = !all && waiting(jurisdiction) ? 0 : 0.5 * (employees * inverseOrZero(emp) + tangible * inverseOrZero(tan));
+    const share = !all && waiting(jurisdiction) ? 0 : weight * (employees * inverseOrZero(emp) + tangible * inverseOrZero(tan));
     const tax = total * share, before = input.uncollected?.[jurisdiction] ?? 0, cash = input.collected?.[jurisdiction] ?? before + tax;
     return { jurisdiction, employees, tangible, share, tax, before, cash, after: Math.max(before + tax - cash, 0) };
   });

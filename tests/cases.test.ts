@@ -12,8 +12,8 @@ const HAND: Record<string, Expected[]> = {
   "minority-in-the-holding": [{ topup: 15, iir: { P: 12 }, etr: { KY: 0 } }, { topup: 15, iir: { H: 15 }, etr: { KY: 0 } }, { topup: 15, iir: { P: 11.85 }, etr: { KY: 0 } }],
   // Outside share of Holding A: 18%, and (18% + 10% × 20%) / (1 − 80% × 10%) = 21.7%.
   "shares-held-in-a-circle": [{ topup: 15, iir: { P: 12.3 }, etr: { KY: 0 } }, { topup: 15, iir: { A: 15 }, etr: { KY: 0 } }],
-  // 15 × 80%; 15 × 79% with 15 − 11.85 left for the UTPR; half of that where the asset key is empty.
-  "one-percent-held-directly": [{ topup: 15, iir: { H: 12 }, etr: { KY: 0 } }, { topup: 15, iir: { H: 11.85 }, utpr: { NL: 3.15 }, etr: { KY: 0 } }, { topup: 15, iir: { H: 11.85 }, utpr: { NL: 1.575 }, etr: { KY: 0 } }],
+  // 15 × 80%; 15 × 79% with 15 − 11.85 left for the UTPR, also where only employees are there to divide it.
+  "one-percent-held-directly": [{ topup: 15, iir: { H: 12 }, etr: { KY: 0 } }, { topup: 15, iir: { H: 11.85 }, utpr: { NL: 3.15 }, etr: { KY: 0 } }, { topup: 15, iir: { H: 11.85 }, utpr: { NL: 3.15 }, etr: { KY: 0 } }],
   // (5 + 25) / 200; apart, (15% − 5%) × 100 times 30% or 100%.
   "thirty-or-thirty-one-percent": [{ ...none, etr: { PH: 15 } }, { topup: 10, iir: { P: 3 }, etr: { M: 5, PH: 25 } }, { topup: 10, iir: { P: 10 }, etr: { M: 25, PH: 5 } }],
   "half-of-a-company": [{ ...none, etr: { PH: 15 } }, { topup: 10, iir: { P: 5 }, etr: { J: 5, PH: 25 } }, { ...none, etr: { PH: 25 } }, { ...none, etr: { PH: 25 } }],

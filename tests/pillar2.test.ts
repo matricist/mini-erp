@@ -79,6 +79,20 @@ describe("Taxing Rights Model", () => {
     expect(u.byJurisdiction.XQ).toBeCloseTo(139, 6);
   });
 
+  it("attributes the whole UTPR amount where one factor is nil in all UTPR jurisdictions", () => {
+    const law = { B: { qutpr: true }, C: { qutpr: true } };
+    const s = analyse({
+      entities: [{ id: "P", jurisdiction: "A", upe: true }, { id: "S", jurisdiction: "B" }, { id: "T", jurisdiction: "C" }],
+      X0: [[0, 1, 1], [0, 0, 0], [0, 0, 0]], C0: [[0, 1, 1], [0, 0, 0], [0, 0, 0]], law,
+    });
+    const by = (employees: number[], tangible: number[]) => utpr(s, [100, 0, 0], { law, employees, tangible }).byJurisdiction;
+    // Half on each factor, 30 / 40 and 10 / 40, then 20 / 100 and 80 / 100.
+    near([by([9, 30, 10], [9, 20, 80]).B, by([9, 30, 10], [9, 20, 80]).C], [47.5, 52.5], "both");
+    near([by([9, 30, 10], [9, 0, 0]).B, by([9, 30, 10], [9, 0, 0]).C], [75, 25], "employees only");
+    near([by([9, 0, 0], [9, 20, 80]).B, by([9, 0, 0], [9, 20, 80]).C], [20, 80], "assets only");
+    near([by([9, 0, 0], [9, 0, 0]).B, by([9, 0, 0], [9, 0, 0]).C], [0, 0], "neither");
+  });
+
   it("gives the whole Top-up Tax to a QDMTT", () => {
     const s = analyse({
       entities: [{ id: "P", jurisdiction: "A", upe: true }, { id: "S", jurisdiction: "B" }],
