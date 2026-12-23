@@ -47,15 +47,18 @@ function figures(run: Run) {
 function CasePage({ c, at, open }: { c: Case; at: number; open: (b: Book) => void }) {
   const runs = useMemo(() => c.variants.map((v) => engine(v.book, { now: new Date() })), [c]), compared = useMemo(() => runs.map(figures), [runs]);
   const run = runs[at], book = c.variants[at].book, units = [...new Set(compared.flatMap((x) => [...x.units.keys()]))], place = CASES.indexOf(c), to = (i: number) => href(`cases/${c.id}`, { variant: i + 1 });
+  const rate = (x: (typeof compared)[number], u: string) => (!x.units.has(u) ? "–" : x.units.get(u) === null ? "Loss" : percent(x.units.get(u)));
+  const differs = units.some((u) => new Set(compared.map((x) => rate(x, u))).size > 1), moves = new Set(compared.map((x) => Math.round(x.topup))).size > 1;
+  const same = [...(differs ? [] : units.filter((u) => compared[0].units.get(u) !== null).map((u) => `ETR ${u} ${rate(compared[0], u)}`)), ...(moves ? [] : [`Top-up Tax ${million(compared[0].topup)}`])];
   return <>
     <Head title={c.title}><p className="lead">{c.question}</p><p>{c.facts}</p></Head>
 
     <h2>What changes</h2>
-    <p className="soft">Amounts in million EUR. Choose a variant to see it below.</p>
-    <div className="scroll"><table className="variants"><thead><tr><th>Variant</th><th className="n">ETR{units.length === 1 && ` ${units[0]}`}</th><th className="n">Top{"\u2011"}up Tax</th><th className="n">Charged by</th></tr></thead><tbody>
+    <p className="soft">Amounts in million EUR. Choose a variant to see it below.{same.length > 0 && <><br />The same in every variant: {same.join(", ")}.</>}</p>
+    <div className="scroll"><table className="variants"><thead><tr><th>Variant</th>{differs && <th className="n">ETR{units.length === 1 && ` ${units[0]}`}</th>}{moves && <th className="n">Top{"\u2011"}up Tax</th>}<th className="n">Charged by</th></tr></thead><tbody>
       {compared.map((x, i) => <tr key={i} className={i === at ? "on" : undefined}><td><a href={to(i)} aria-current={i === at ? "true" : undefined}>{c.variants[i].label}</a></td>
-        <td className="n">{units.filter((u) => units.length === 1 || x.units.has(u)).map((u) => <div key={u}>{units.length > 1 && <span className="soft">{u.split(": ").pop()} </span>}{!x.units.has(u) ? "–" : x.units.get(u) === null ? "Loss" : percent(x.units.get(u))}</div>)}</td>
-        <td className="n">{million(x.topup)}</td><td className="n by">{([["QDMTT", x.qdmtt], ["IIR", x.iir], ["UTPR", x.utpr], ["Nobody", x.free]] as const).filter(([, v]) => Math.round(v)).map(([k, v]) => <div key={k}><span className="soft">{k}</span> {million(v)}</div>)}{!Math.round(x.topup) && "–"}</td></tr>)}
+        {differs && <td className="n">{units.filter((u) => units.length === 1 || x.units.has(u)).map((u) => <div key={u}>{units.length > 1 && <span className="soft">{u.split(": ").pop()} </span>}{rate(x, u)}</div>)}</td>}
+        {moves && <td className="n">{million(x.topup)}</td>}<td className="n by">{([["QDMTT", x.qdmtt], ["IIR", x.iir], ["UTPR", x.utpr], ["Nobody", x.free]] as const).filter(([, v]) => Math.round(v)).map(([k, v]) => <div key={k}><span className="soft">{k}</span> {million(v)}</div>)}{!Math.round(x.topup) && "–"}</td></tr>)}
     </tbody></table></div>
 
     <div className="two part">
