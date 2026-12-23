@@ -2,7 +2,7 @@
 
 Turns the trial balance and group structure of **one fiscal year** into the Top-up Tax of an MNE Group and its **GloBE Information Return (GIR)**, as the XML file of the OECD schema. It runs in the browser. There is no server, no account and no database, and no figure leaves the computer.
 
-**[Open the engine](https://engine.pillartwoportal.com)** and choose *Try it with a sample group*.
+**[Open the engine](https://engine.pillartwoportal.com)** and open the sample file offered there, or your own files.
 
 It works beside the ERP of a company and does not replace it. The ERP tags amounts and keeps every balance that runs over several years. The engine takes the figures of one year, calculates, writes the return, and hands back what the ERP has to store.
 
@@ -26,7 +26,7 @@ npm install
 npm run dev
 ```
 
-Node.js 22.18 or later is needed. Open the address shown and try the sample group, or open [`samples/sample-2025.xlsx`](samples/sample-2025.xlsx).
+Node.js 22.18 or later is needed. Open the address shown and choose your files, or take the sample [`samples/sample-2025.xlsx`](samples/sample-2025.xlsx).
 
 `npm run build` writes a static site to `dist/`, which any web server can deliver. The built page carries a policy that keeps the browser from contacting any other site.
 

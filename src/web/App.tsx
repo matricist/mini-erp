@@ -27,7 +27,7 @@ function useRoute() {
 }
 
 export function App() {
-  const [book, setBook] = useState<Book | null>(null), [unsaved, setUnsaved] = useState(false), [failed, setFailed] = useState<string | null>(null);
+  const [book, setBook] = useState<Book | null>(null), [unsaved, setUnsaved] = useState(false), [failed, setFailed] = useState<string | null>(null), [hidden, hide] = useState<ReadonlySet<string>>(new Set());
   const { path, query } = useRoute();
   const run = useMemo(() => (book ? engine(book, { now: new Date() }) : null), [book]);
   const edit = useCallback<State["edit"]>((kind, change) => { setBook((b) => ({ ...b, [kind]: change(b?.[kind] ?? []) })); setUnsaved(true); }, []);
@@ -39,7 +39,7 @@ export function App() {
     return () => removeEventListener("beforeunload", warn);
   }, [unsaved]);
 
-  const start = (b: Book, page: string) => { setBook(b); setUnsaved(false); setFailed(null); location.hash = href(page); };
+  const start = (b: Book, page: string) => { setBook(b); setUnsaved(false); setFailed(null); hide(new Set()); location.hash = href(page); };
   /** Sheets of the new files replace those of the same kind. */
   const open = async (files: FileList | null, onto: Book) => {
     let next = onto;
@@ -59,7 +59,7 @@ export function App() {
     structure: () => <StructurePage />, result: () => <Result />, elections: () => <Elections />, return: () => <ReturnPage />, tags: () => <Tags />,
   };
   return (
-    <Current.Provider value={{ book, run, edit }}>
+    <Current.Provider value={{ book, run, edit, hidden, hide }}>
       <div className="shell">
         <aside className="side">
           <strong>{String(run.info.group_name ?? "Unnamed group")}</strong>

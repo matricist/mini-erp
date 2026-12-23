@@ -9,7 +9,7 @@ import { OVERLAPS, resolve } from "../src/lib/erp/overlaps.ts";
 import { type Book, readFile, toNumber } from "../src/lib/erp/read.ts";
 import { SHEETS } from "../src/lib/erp/spec.ts";
 import { ADJUSTMENTS, isItem } from "../src/lib/pillar2/items.ts";
-import { sample } from "../src/lib/sample.ts";
+import { sample } from "../scripts/sample-data.ts";
 import { bookFile, run, template } from "../src/node.ts";
 import { DOCS, refreshed } from "../scripts/spec.ts";
 import { pair, type Rows, sheet, year } from "./pair.ts";

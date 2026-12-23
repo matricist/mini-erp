@@ -1,7 +1,25 @@
-/** Positions of the companies in a control chart: Structure Chart.md of the Taxing Rights Model, vertical direction. */
+/** The control chart as defined in Structure Chart.md of the Taxing Rights Model, vertical direction. */
+export interface Node { id: number; controllerId: number | null }
+
+/**
+ * The companies to show, each under the nearest company shown that controls it, so that a company left out does not cut
+ * the chain through it. `skipped` counts the companies left out on the line to the controller.
+ */
+export function select(nodes: Node[], shown: (id: number) => boolean): (Node & { skipped: number })[] {
+  const controller = new Map(nodes.map((n) => [n.id, n.controllerId]));
+  return nodes.filter((n) => shown(n.id)).map((n) => {
+    const passed = new Set<number>([n.id]);
+    let up = n.controllerId;
+    while (up !== null && controller.has(up) && !shown(up) && !passed.has(up)) { passed.add(up); up = controller.get(up)!; }
+    const found = up !== null && controller.has(up) && shown(up) && up !== n.id;
+    return { id: n.id, controllerId: found ? up : null, skipped: found ? passed.size - 1 : 0 };
+  });
+}
+
+/** Positions of the companies. */
 export interface Placed { id: number; level: number; column: number; parent: number | null }
 
-export function layout(nodes: { id: number; controllerId: number | null }[]): { placed: Placed[]; columns: number; levels: number } {
+export function layout(nodes: Node[]): { placed: Placed[]; columns: number; levels: number } {
   const known = new Set(nodes.map((n) => n.id));
   const children = (id: number | null) => nodes.filter((n) => (n.controllerId !== null && known.has(n.controllerId) ? n.controllerId : null) === id);
   const placed: Placed[] = [];

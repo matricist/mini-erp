@@ -1,6 +1,6 @@
-/** A made-up group for trying the engine. It has a few open points on purpose: tags that are missing or unknown, and a difference between the two trial balances. */
-import type { Book, Cell } from "./erp/read.ts";
-import { type SheetKind, sheetOf } from "./erp/spec.ts";
+/** A made-up group, from which `npm run sample` writes the files in samples/. It has a few open points on purpose: tags that are missing or unknown, and a difference between the two trial balances. The site offers the file and knows nothing of this module. */
+import type { Book, Cell } from "../src/lib/erp/read.ts";
+import { type SheetKind, sheetOf } from "../src/lib/erp/spec.ts";
 
 const YEAR = 2025;
 type Cells = Cell[];
