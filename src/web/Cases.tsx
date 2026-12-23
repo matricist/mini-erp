@@ -71,9 +71,9 @@ function CasePage({ c, at, open }: { c: Case; at: number; open: (b: Book) => voi
         <Chart />
         <Interests />
         <Rules run={run} book={book} />
-        <ByJurisdiction />
+        {c.part === "Tags" && <ByJurisdiction />}
         <WhoPays />
-        <details className="part"><summary>From the accounts to income and taxes, by company</summary><ByCompany /></details>
+        {c.part === "Tags" && <details className="part"><summary>From the accounts to income and taxes, by company</summary><ByCompany /></details>}
       </section>
     </Current.Provider>
 
