@@ -54,7 +54,10 @@ function CasePage({ c, at, open }: { c: Case; at: number; open: (b: Book) => voi
   /** One rule that charges all of it says the same as the Top-up Tax. */
   const total = moves && !(used.length === 1 && compared.every((x) => Math.round(used[0][1](x)) === Math.round(x.topup)));
   return <>
-    <Head title={c.title}><p className="lead">{c.question}</p><p>{c.facts}</p></Head>
+    <Head title={c.title}><p className="lead">{c.question}</p></Head>
+
+    <h2>The situation</h2>
+    <p className="facts">{c.facts}</p>
 
     <h2>What changes</h2>
     <p className="soft">{moves ? "In million EUR." : `Assumed Top-up Tax: EUR ${million(compared[0].topup)} million.`}</p>
@@ -77,7 +80,7 @@ function CasePage({ c, at, open }: { c: Case; at: number; open: (b: Book) => voi
         <h3>Structure</h3>
         <Chart />
         <Rules run={run} book={book} />
-                <Payers />
+        <Payers />
         {c.part === "Tags" && <><ByJurisdiction /><p className="soft small">This table is in full EUR.</p></>}
         {c.part === "Tags" && <details className="part"><summary>From the accounts to income and taxes, by company</summary><ByCompany /></details>}
       </section>

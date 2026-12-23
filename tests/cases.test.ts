@@ -21,7 +21,7 @@ const HAND: Record<string, Expected[]> = {
   "low-tax-at-home": [{ topup: 5, utpr: { KR: 4, DE: 1 }, etr: { KR: 10, DE: 30 } }, { topup: 5, etr: { KR: 10, DE: 30 } }, { topup: 5, qdmtt: { P: 5 }, etr: { KR: 10, DE: 30 } }],
   // (15% − 5%) × 100, by the UTPR of Korea alone, by nobody, by the IIR of Japan twice, by the QDMTT.
   "out-and-back-again": [{ topup: 10, utpr: { KR: 10 }, etr: { KR: 5 } }, { topup: 10, etr: { KR: 5 } }, { topup: 10, iir: { J: 10 }, etr: { KR: 5 } }, { topup: 10, iir: { J: 10 }, etr: { KR: 5 } }, { topup: 10, qdmtt: { S: 10 }, etr: { KR: 5 } }],
-  // Parent (24 + 12) / 100 or 24; Manila Sub 5, 5 + 12 or 5 + 8.
+  // HQ (24 + 12) / 100 or 24; Manila Sub 5, 5 + 12 or 5 + 8.
   "tax-on-a-dividend": [{ topup: 10, iir: { P: 10 }, etr: { KR: 36, PH: 5 }, review: 1 }, { topup: 10, iir: { P: 10 }, etr: { KR: 24, PH: 5 } }, { ...none, etr: { KR: 24, PH: 17 } }, { topup: 2, iir: { P: 2 }, etr: { KR: 24, PH: 13 } }],
   "three-tags-in-a-circle": [{ ...none, etr: { KR: 24, PH: 17 } }, { topup: 10, iir: { P: 10 }, etr: { KR: 24, PH: 5 } }, { topup: 10, iir: { P: 10 }, etr: { KR: 24, PH: 5 } }, { topup: 10, iir: { P: 10 }, etr: { KR: 36, PH: 5 }, review: 1 }],
   // Home 60 / 300, 60 / 200, 48 / 200, 40 / 200; the branch 0, 12 and 20.
