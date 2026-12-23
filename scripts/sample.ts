@@ -1,9 +1,9 @@
-/** Writes the sample input to samples/: once with the headings of the engine, once with those of the SAP example. Run after changing src/lib/sample.ts. */
+/** Writes the sample input to samples/: once with the headings of the engine, once with those of the SAP example. Run after changing scripts/sample-data.ts. */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { headingOf } from "../src/lib/erp/connection.ts";
 import { bookPages } from "../src/lib/erp/files.ts";
 import { SHEETS } from "../src/lib/erp/spec.ts";
-import { sample } from "../src/lib/sample.ts";
+import { sample } from "./sample-data.ts";
 import { workbook } from "../src/lib/workbook.ts";
 
 const plain = sample(), named = { ...plain, settings: [...plain.settings!, { row: 99, cells: { field: "names_preset", value: "sap" } }] };

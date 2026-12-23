@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Book } from "../src/lib/erp/read.ts";
 import { returnPages } from "../src/lib/gir/excel.ts";
 import { codeLabels } from "../src/lib/gir/labels.ts";
-import { sample } from "../src/lib/sample.ts";
+import { sample } from "../scripts/sample-data.ts";
 import { run, schemaErrors } from "../src/node.ts";
 import { add, change, pair, set, without, year } from "./pair.ts";
 

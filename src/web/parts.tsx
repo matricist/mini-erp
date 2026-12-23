@@ -9,6 +9,9 @@ export interface State {
   book: Book;
   run: Run;
   edit: (kind: SheetKind, change: (rows: Row[]) => Row[]) => void;
+  /** Codes of the companies left out of the chart. A view only: the calculation always has all of them. */
+  hidden: ReadonlySet<string>;
+  hide: (codes: ReadonlySet<string>) => void;
 }
 export const Current = createContext<State | null>(null);
 export const useEngine = () => useContext(Current)!;

@@ -4,7 +4,7 @@ import { effect, type Pillar2, pillar2, taxDue, type YearData } from "../src/lib
 import { type ElectionKey, type ElectionRecord, inForce, refusal, revocableFrom, tooSoon } from "../src/lib/pillar2/elections.ts";
 import { type Figures, groupSafeHarbour, type JurisdictionInputs, safeHarbours } from "../src/lib/pillar2/safe-harbours.ts";
 import type { Structure } from "../src/lib/pillar2/structure.ts";
-import { sample } from "../src/lib/sample.ts";
+import { sample } from "../scripts/sample-data.ts";
 import { type Book, run as engine } from "../src/node.ts";
 import { add, change, set } from "./pair.ts";
 
