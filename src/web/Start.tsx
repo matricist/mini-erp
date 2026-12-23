@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import sampleFile from "../../samples/sample-2025.xlsx?url";
 import { template } from "../lib/erp/files.ts";
 import type { Book } from "../lib/erp/read.ts";
@@ -16,13 +16,16 @@ const HOLDS = [
   ["Jurisdictions", "The rules in force in five jurisdictions"],
 ];
 
-export function Start({ open, start, failed }: { open: (files: FileList | null) => void; start: (b: Book, page: string) => void; failed: string | null }) {
+/** The home page. `children` tells about the input that is open; `lost` says that the address asks for a page of an input that is not. */
+export function Start({ open, start, failed, lost, children }: { children?: ReactNode; lost: boolean; open: (files: FileList | null) => void; start: (b: Book, page: string) => void; failed: string | null }) {
   const [taken, setTaken] = useState(false), [over, setOver] = useState(false);
   const pick = (label: string, plain: boolean) => <label className={`button file${plain ? " plain" : ""}`}>{label}<input type="file" multiple accept=".xlsx,.csv,.txt" aria-label={label} onChange={(e) => { open(e.target.files); e.target.value = ""; }} /></label>;
   return (
     <main className={over ? "start over" : "start"} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as globalThis.Node | null)) setOver(false); }} onDrop={(e) => { e.preventDefault(); setOver(false); open(e.dataTransfer.files); }}>
       <h1>Pillar Two engine</h1>
       <p className="lead">Turns the trial balance and group structure of one fiscal year into the Top-up Tax of an MNE Group and its GloBE Information Return, as the XML file of the OECD schema.</p>
+      {children}
+      {lost && <p className="note">No input is open. This page keeps nothing once it is closed or loaded again, so open the file you saved.</p>}
       <div className="row">
         {pick("Open your files", false)}
         <Download plain name="pillar2-input-template.xlsx" make={() => template()}>Download the template</Download>
