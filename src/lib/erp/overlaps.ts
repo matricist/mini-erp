@@ -67,6 +67,8 @@ export interface Resolution {
   notes: { tags: [string, string]; result: Overlap["result"]; rule: Overlap }[];
   /** The pair nobody has a rule for. */
   clash: [string, string] | null;
+  /** Every pair has a rule, but each tag gives way to another, so none is left. */
+  circle?: boolean;
 }
 /** Which tags of one amount count. role: null leaves out what depends on the account. */
 export function resolve(codes: string[], role: string | null): Resolution {
@@ -80,7 +82,7 @@ export function resolve(codes: string[], role: string | null): Resolution {
   }));
   const apply = codes.filter((c) => !out.has(c));
   // Three tags can each give way to the next; then none is left, and nothing says which one counts.
-  if (!apply.length && codes.length) return { apply: codes, notes: [], clash: [codes[0], codes[1]] };
+  if (!apply.length && codes.length) return { apply: codes, notes: [], clash: [codes[0], codes[1]], circle: true };
   for (const [i, x] of apply.entries()) for (const y of apply.slice(i + 1)) if (!between(x, y, role)) return { apply, notes, clash: [x, y] };
   return { apply, notes, clash: null };
 }

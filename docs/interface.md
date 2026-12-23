@@ -88,7 +88,7 @@ One row for each company at the end of the year. Control is stated here and inte
 | `chart` | Chart of accounts | text |  | Only where companies use different charts. Each has its own mapping |
 | `controller` | Controlled directly by | text |  | Company code. Empty for the UPE and for companies under the equity method |
 | `consolidation` | Consolidation | text |  | Empty: consolidated line by line, or left out only for size or materiality. `EQUITY` Equity method |
-| `kind` | Kind | text |  | Empty for an ordinary Constituent Entity. Several are set apart by a space. `UPE` Ultimate Parent Entity; `EXCLUDED` Excluded Entity; `INVESTMENT` Investment Entity; `INSURANCE` Insurance Investment Entity; `PE` Permanent Establishment; `PE_STATELESS` Permanent Establishment of paragraph (d), stateless; `FLOWTHROUGH` Flow-through Entity; `HYBRID` Hybrid Entity; `SECURITISATION` Securitisation Entity |
+| `kind` | Kind | text |  | Empty for an ordinary Constituent Entity. Several are set apart by a space. `UPE` Ultimate Parent Entity; `EXCLUDED` Excluded Entity; `INVESTMENT` Investment Entity; `INSURANCE` Insurance Investment Entity; `PE` Permanent Establishment; `PE_STATELESS` Permanent Establishment of paragraph (d), stateless; `FLOWTHROUGH` Flow-through Entity; `HYBRID` Hybrid Entity; `SECURITISATION` Securitisation Entity; `NOT_JV` Equity method, but no Joint Venture by paragraphs (a) to (d) of the definition |
 | `employees` | Employees | number |  | Full-time equivalents, for the UTPR |
 | `tin` | TIN | text |  | Empty: reported as NOTIN |
 | `tin_type` | Kind of TIN | text |  | Empty: GIR3001. `GIR3001` Tax identification number; `GIR3002` Functional equivalent; `GIR3003` Agreed GIR number |

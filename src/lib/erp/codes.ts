@@ -179,7 +179,7 @@ export interface Treatment {
 
 /** What an amount does in Pillar Two. Tags that cannot be applied leave it in the books, with the reason. */
 export function treat(l: Tagging & { role: Role | null; amount: number; partner: boolean }): Treatment {
-  const ask = l.role ? ASKS[l.role] : undefined, codes = codesOf(l.code), { apply, notes, clash } = resolve(codes, l.role);
+  const ask = l.role ? ASKS[l.role] : undefined, codes = codesOf(l.code), { apply, notes, clash, circle } = resolve(codes, l.role);
   const open = (issue: string): Treatment => ({ tag: null, amount: null, adjustments: ask?.assumed ? [ask.assumed] : [], issue, notes: [] });
   if (!codes.length) {
     if (l.role === "dividend_income" && l.partner) return { tag: "excluded_dividend", amount: null, adjustments: [], issue: null, notes };
@@ -193,6 +193,7 @@ export function treat(l: Tagging & { role: Role | null; amount: number; partner:
     if (!l.role || !c.roles.includes(l.role)) return open(`${c.code} ${c.name} cannot be used on this kind of account`);
     if (c.partner && !l.partner) return open(`${c.code} ${c.name} needs a group company as counterparty`);
   }
+  if (circle) return open(`${codes.join(", ")} each give way to another of them, so the rules for pairs leave none. Leave out the tag that does not fit`);
   if (clash) {
     const [x, y] = clash.map((c) => p2Code(c)!);
     return open(x.code === "N00" ? `N00 means no adjustment and cannot stand with ${y.code} ${y.name}` : `${x.code} ${x.name} and ${y.code} ${y.name} are on one amount, and no rule was found that says which prevails`);

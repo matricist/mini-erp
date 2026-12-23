@@ -31,6 +31,7 @@ const money = (key: string, field: string, label: string, note = "", required = 
 export const KINDS: [value: string, label: string][] = [
   ["UPE", "Ultimate Parent Entity"], ["EXCLUDED", "Excluded Entity"], ["INVESTMENT", "Investment Entity"], ["INSURANCE", "Insurance Investment Entity"], ["PE", "Permanent Establishment"],
   ["PE_STATELESS", "Permanent Establishment of paragraph (d), stateless"], ["FLOWTHROUGH", "Flow-through Entity"], ["HYBRID", "Hybrid Entity"], ["SECURITISATION", "Securitisation Entity"],
+  ["NOT_JV", "Equity method, but no Joint Venture by paragraphs (a) to (d) of the definition"],
 ];
 export const OUTSIDE = "OUTSIDE";
 export const ARTICLES: [code: string, article: string][] = [["GIR2601", "3.2.6"], ["GIR2602", "4.4.4"], ["GIR2603", "4.6.1"], ["GIR2604", "4.6.4"], ["GIR2605", "7.3.5"], ["GIR2606", "7.3.7"]];

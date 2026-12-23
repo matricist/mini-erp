@@ -2,7 +2,8 @@ import { type ReactNode, useState } from "react";
 import sampleFile from "../../samples/sample-2025.xlsx?url";
 import { template } from "../lib/erp/files.ts";
 import type { Book } from "../lib/erp/read.ts";
-import { Download, Footer, SOURCE } from "./parts.tsx";
+import { CASES } from "../lib/cases.ts";
+import { Download, Footer, href, SOURCE } from "./parts.tsx";
 
 const SAMPLE = "pillar2-sample-2025.xlsx";
 /** What the sample file holds, by sheet. */
@@ -45,6 +46,12 @@ export function Start({ open, start, failed, lost, children }: { children?: Reac
           <dl>{HOLDS.map(([sheet, what]) => <div key={sheet} style={{ display: "contents" }}><dt>{sheet}</dt><dd>{what}</dd></div>)}</dl>
           <p>Left open on purpose: a dividend without a tag, deferred tax without its rate, an unknown tag on wages, and two accounts that differ from the plain trial balance. The other sheets are empty, because this group does not need them.</p>
         </details>
+      </section>
+
+      <section className="card try" aria-labelledby="cases">
+        <h2 id="cases">Case studies</h2>
+        <p>Small groups that show how the rules behave at their edges: one percent that moves the whole tax, tags that beat each other in turn, a loss that is taxed. Each case is calculated by this engine and opens in it.</p>
+        <p><a className="button plain" href={href("cases")}>Look at the {CASES.length} cases</a></p>
       </section>
 
       <ol className="steps">

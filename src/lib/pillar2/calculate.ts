@@ -12,7 +12,7 @@ import { MINIMUM_RATE, topUp, utpr } from "./topup.ts";
 export interface Entity {
   id: number; code: string; name: string; jurisdiction: string; currency: string;
   controllerId: number | null;
-  isUpe: boolean; equityMethod: boolean; excluded: boolean; investment: boolean; insurance: boolean; securitisation: boolean; flowThrough: boolean; hybrid: boolean; pe: boolean; peStateless: boolean;
+  isUpe: boolean; equityMethod: boolean; notJv: boolean; excluded: boolean; investment: boolean; insurance: boolean; securitisation: boolean; flowThrough: boolean; hybrid: boolean; pe: boolean; peStateless: boolean;
   employees: number;
   /** The number the return identifies it by, and the kind of that number. */
   tin: string | null; tinType: string; excludedType: string | null;

@@ -4,6 +4,7 @@ import type { Book } from "../lib/erp/read.ts";
 import { readFile } from "../lib/erp/read.ts";
 import { SHEETS, type SheetKind } from "../lib/erp/spec.ts";
 import { run as engine } from "../lib/run.ts";
+import { Cases } from "./Cases.tsx";
 import { Elections } from "./Elections.tsx";
 import { Input } from "./Input.tsx";
 import { Current, Download, Footer, href, type State } from "./parts.tsx";
@@ -19,7 +20,9 @@ function useRoute() {
   const read = () => { const [path, query] = location.hash.replace(/^#\/?/, "").split("?"); return { path, query: new URLSearchParams(query) }; };
   const [route, setRoute] = useState(read);
   useEffect(() => {
-    const go = () => { setRoute(read()); scrollTo(0, 0); };
+    let last = read().path;
+    // Another variant of the same case keeps its place on the page.
+    const go = () => { const next = read(); setRoute(next); if (next.path !== last || !last.startsWith("cases/")) scrollTo(0, 0); last = next.path; };
     addEventListener("hashchange", go);
     return () => removeEventListener("hashchange", go);
   }, []);
@@ -57,6 +60,7 @@ export function App() {
     setUnsaved(onto !== next && Object.keys(onto).length > 0);
   };
 
+  if (path === "cases" || path.startsWith("cases/")) return <Cases id={path.split("/")[1]} variant={Number(query.get("variant")) || 1} back={book !== null} open={(b) => { if (mayGo()) start(b, "structure"); }} />;
   if (!book || !run || !path) return (
     <Start open={(f) => open(f, {})} start={(b, page) => mayGo() && start(b, page)} failed={failed} lost={!book && Boolean(path)}>
       {book && run && <section className="card current" aria-label="Open input">
@@ -95,7 +99,7 @@ export function App() {
             <select aria-label="Page" value={known} onChange={(e) => { location.hash = href(e.target.value); }}>
               <optgroup label="Check and result">{STEPS.map(([to, label]) => <option key={to} value={to}>{label}{to === "review" && waiting > 0 && ` (${waiting})`}</option>)}</optgroup>
               <optgroup label="Input">{SHEETS.map((x) => <option key={x.kind} value={`input/${x.kind}`}>{x.name}</option>)}</optgroup>
-              <optgroup label="Reference"><option value="tags">Tags and items</option></optgroup>
+              <optgroup label="Reference"><option value="tags">Tags and items</option><option value="cases">Case studies</option></optgroup>
             </select>
           </label>
           <nav aria-label="Pages">
@@ -108,6 +112,7 @@ export function App() {
             {SHEETS.map((s) => link(`input/${s.kind}`, s.name))}
             <div className="group">Reference</div>
             {link("tags", "Tags and items")}
+            {link("cases", "Case studies")}
           </nav>
         </aside>
         <main>
