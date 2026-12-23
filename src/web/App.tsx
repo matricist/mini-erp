@@ -26,6 +26,10 @@ function useRoute() {
   return route;
 }
 
+/** The pages in the order of the work. Each one leads to the next. */
+const STEPS = [["review", "Review"], ["structure", "Structure"], ["result", "Calculation"], ["elections", "Effect of elections"], ["return", "Return and files"]];
+const HOME = "#/";
+
 export function App() {
   const [book, setBook] = useState<Book | null>(null), [unsaved, setUnsaved] = useState(false), [failed, setFailed] = useState<string | null>(null), [hidden, hide] = useState<ReadonlySet<string>>(new Set());
   const { path, query } = useRoute();
@@ -39,45 +43,67 @@ export function App() {
     return () => removeEventListener("beforeunload", warn);
   }, [unsaved]);
 
+  useEffect(() => setFailed(null), [path]);
+
+  /** Whether the open input may go. Asks only when something would be lost. */
+  const mayGo = () => !unsaved || confirm("Changes to the open input have not been saved. Discard them?");
   const start = (b: Book, page: string) => { setBook(b); setUnsaved(false); setFailed(null); hide(new Set()); location.hash = href(page); };
   /** Sheets of the new files replace those of the same kind. */
   const open = async (files: FileList | null, onto: Book) => {
     let next = onto;
     try { for (const f of files ?? []) next = { ...next, ...(await readFile(f.name, new Uint8Array(await f.arrayBuffer()), next)) }; } catch (e) { setFailed((e as Error).message); return; }
-    if (next === onto) return;
+    if (next === onto || (!Object.keys(onto).length && !mayGo())) return;
     start(next, "review");
     setUnsaved(onto !== next && Object.keys(onto).length > 0);
   };
 
-  if (!book || !run) return <Start open={(f) => open(f, {})} start={start} failed={failed} />;
+  if (!book || !run || !path) return (
+    <Start open={(f) => open(f, {})} start={(b, page) => mayGo() && start(b, page)} failed={failed} lost={!book && Boolean(path)}>
+      {book && run && <section className="card current" aria-label="Open input">
+        <p><b>{String(run.info.group_name ?? "Unnamed group")}, {run.year ?? "no year"}</b> is open{unsaved && ", with changes that are not saved yet"}. Opening other files here replaces it.</p>
+        <div className="row">
+          <a className="button" href={href("review")}>Go back to it</a>
+          <Download plain name={`pillar2-input-${run.year ?? "draft"}.xlsx`} make={() => bookFile(book)} done={() => setUnsaved(false)}>Save input</Download>
+          <button type="button" className="plain" onClick={() => { if (mayGo()) { setBook(null); setUnsaved(false); } }}>Close it</button>
+        </div>
+      </section>}
+    </Start>
+  );
   const waiting = run.problems.filter((p) => p.stops).length + run.review.held.length + run.review.open.length;
   const [page, part] = path.split("/");
-  const link = (to: string, label: ReactNode, count = 0) => <a key={to} href={href(to)} aria-current={(path || "review") === to ? "page" : undefined}><span>{label}</span>{count > 0 && <span className="count">{count}</span>}</a>;
+  const link = (to: string, label: ReactNode, count = 0) => <a key={to} href={href(to)} aria-current={path === to ? "page" : undefined}><span>{label}</span>{count > 0 && <span className="count">{count}</span>}</a>;
   const kind = SHEETS.find((s) => s.kind === part)?.kind ?? "settings";
   const pages: Record<string, () => ReactNode> = {
     input: () => <Input key={kind} kind={kind as SheetKind} row={Number(query.get("row")) || null} />,
     structure: () => <StructurePage />, result: () => <Result />, elections: () => <Elections />, return: () => <ReturnPage />, tags: () => <Tags />,
   };
+  const known = page === "input" ? `input/${kind}` : page in pages ? page : "review", at = STEPS.findIndex(([to]) => to === known);
   return (
     <Current.Provider value={{ book, run, edit, hidden, hide }}>
       <div className="shell">
         <aside className="side">
+          <a className="home" href={HOME}><span aria-hidden="true">← </span>Home</a>
           <strong>{String(run.info.group_name ?? "Unnamed group")}</strong>
           <div className="year soft small">{run.year ?? "No year"} · {String(run.info.currency ?? "no currency")}</div>
           <div className="foot">
             <Download name={`pillar2-input-${run.year ?? "draft"}.xlsx`} make={() => bookFile(book)} plain={!unsaved} done={() => setUnsaved(false)}>Save input</Download>
             <label className="button plain file">Add files<input type="file" multiple accept=".xlsx,.csv,.txt" aria-label="Add files" onChange={(e) => { open(e.target.files, book); e.target.value = ""; }} /></label>
-            <button type="button" className="plain" onClick={() => { if (unsaved && !confirm("Changes have not been saved. Close this input?")) return; setBook(null); setUnsaved(false); location.hash = "#/"; }}>Close</button>
-            <span className="soft small">Everything stays in this browser tab.{unsaved && " Changes are not saved yet."}</span>
+            <a className="button plain" href={HOME}>New input</a>
+            <span className="soft small"><span className="wide-only">Everything stays in this browser tab.</span>{unsaved && " Changes are not saved yet."}</span>
           </div>
+          <label className="jump">Page
+            <select aria-label="Page" value={known} onChange={(e) => { location.hash = href(e.target.value); }}>
+              <optgroup label="Check and result">{STEPS.map(([to, label]) => <option key={to} value={to}>{label}{to === "review" && waiting > 0 && ` (${waiting})`}</option>)}</optgroup>
+              <optgroup label="Input">{SHEETS.map((x) => <option key={x.kind} value={`input/${x.kind}`}>{x.name}</option>)}</optgroup>
+              <optgroup label="Reference"><option value="tags">Tags and items</option></optgroup>
+            </select>
+          </label>
           <nav aria-label="Pages">
             <div className="group">Check</div>
             {link("review", "Review", waiting)}
             {link("structure", "Structure")}
             <div className="group">Result</div>
-            {link("result", "Calculation")}
-            {link("elections", "Effect of elections")}
-            {link("return", "Return and files")}
+            {STEPS.slice(2).map(([to, label]) => link(to, label))}
             <div className="group">Input</div>
             {SHEETS.map((s) => link(`input/${s.kind}`, s.name))}
             <div className="group">Reference</div>
@@ -87,6 +113,10 @@ export function App() {
         <main>
           {failed && <div className="note bad" role="alert"><p>{failed}</p></div>}
           {(pages[page] ?? (() => <Review />))()}
+          <nav className="next" aria-label="Next page">
+            {at > 0 ? <a href={href(STEPS[at - 1][0])}>← {STEPS[at - 1][1]}</a> : at < 0 ? <a href={href("review")}>← Review</a> : <a href={HOME}>← Home</a>}
+            {at < 0 ? <a href={href("result")}>Calculation →</a> : at < STEPS.length - 1 ? <a href={href(STEPS[at + 1][0])}>{STEPS[at + 1][1]} →</a> : <a href={HOME}>New input →</a>}
+          </nav>
           <Footer />
         </main>
       </div>
