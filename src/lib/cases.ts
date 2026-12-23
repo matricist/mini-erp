@@ -172,7 +172,7 @@ export const CASES: Case[] = [
       { label: "The holding owns all 80%", book: directGroup(0) }, { label: "The holding owns 79%, the parent 1%", book: directGroup(1) },
       { label: "The same, but no tangible assets in a UTPR jurisdiction", book: directGroup(1, false) },
     ],
-    why: ["When IIRs cover everything the parent owns, the UTPR stays out completely (Article 2.5.2). When even 1% is outside, it collects whatever the IIRs have left, and that includes the outside owners' part (Article 2.5.3). The Commentary knows that this can cost more than an IIR at the parent would, and accepts it because it keeps the UTPR simple."],
+    why: ["The UTPR stays out only if every ownership chain from the parent down to Island Sub has a company on it that applies a Qualified IIR (Article 2.5.2). The parent's direct 1% is a chain without one. The UTPR then takes the full Top-up Tax less what the IIR has charged (Article 2.5.3), so it also collects the outside owners' part. The Commentary accepts this because it keeps the UTPR simple."],
     look: ["In the third variant, the tangible assets half of the UTPR key is 0/0. The OECD rules don't cover this. The UK uses employees alone, or tangible assets alone if there are no employees, and the engine follows that. If both are zero, there is no answer."],
     sources: [rules("Articles 2.5.2, 2.5.3 and 2.6.1"), commentary("Chapter 2", "72 to 78 and 83"), "HMRC, Multinational Top-up Tax manual, MTT62320"],
   },
