@@ -149,7 +149,7 @@ export const CASES: Case[] = [
   {
     id: "minority-in-the-holding", part: "Structure", title: "One more percent of minority owners",
     question: "The parent sells one more percent of a holding company. Why does the group pay more tax and not less?",
-    facts: "Island Sub earns 100 million without tax, so its Top-up Tax is 15 million. It belongs to a holding company that has owners outside the group.",
+    facts: "Island Sub earns 100 million without tax. It belongs to a holding company that has owners outside the group.",
     variants: [{ label: "Outside owners hold 20%", book: popeGroup(80) }, { label: "Outside owners hold 21%", book: popeGroup(79) }, { label: "21%, and the holding's jurisdiction has no IIR", book: popeGroup(79, false) }],
     why: [
       "At exactly 20% the holding is an Intermediate Parent Entity. The parent has priority and pays on its own share of 80%. The part of the outside owners is not charged.",
@@ -162,7 +162,7 @@ export const CASES: Case[] = [
   {
     id: "shares-held-in-a-circle", part: "Structure", title: "Shares held in a circle",
     question: "Outside owners hold 18% of the holding in both variants. Why is it a Partially-Owned Parent Entity in one of them?",
-    facts: "Holding A owns Island Sub, whose Top-up Tax is 15 million, and 80% of Company B. In the second variant Company B holds 10% of Holding A, so the two companies own each other. The chart draws control. Point at Holding A or tap it to see this interest as well.",
+    facts: "Holding A owns Island Sub, which earns 100 million without tax, and 80% of Company B. In the second variant Company B holds 10% of Holding A, so the two companies own each other. The chart draws control. Point at Holding A or tap it to see this interest as well.",
     variants: [{ label: "No shares held back", book: crossGroup(false) }, { label: "Company B holds 10% of Holding A", book: crossGroup(true) }],
     why: [
       "The limit of 20% counts interests held directly or indirectly by persons outside the group. Outside owners also hold 20% of Company B, and through it a part of Holding A.",
@@ -244,7 +244,7 @@ export const CASES: Case[] = [
   {
     id: "out-and-back-again", part: "Structure", title: "Korea, Japan and Korea again",
     question: "A Korean parent holds a Korean company through Japan. Who pays for its low tax, if the Korean IIR does not look at Korea?",
-    facts: "Korea Sub pays 5% on 100 million, so its Top-up Tax is 10 million. The parent applies a Qualified IIR, and so does the holding in Japan. Neither IIR covers companies in its own jurisdiction. In 2025 Korea has a UTPR and Japan has none yet. The Substance-based Income Exclusion is waived for Korea (Article 5.3.1), to keep the figures round.",
+    facts: "Korea Sub pays 5% on 100 million. The parent applies a Qualified IIR, and so does the holding in Japan. Neither IIR covers companies in its own jurisdiction. In 2025 Korea has a UTPR and Japan has none yet. The Substance-based Income Exclusion is waived for Korea (Article 5.3.1), to keep the figures round.",
     variants: [
       { label: "The parent holds Korea Sub directly", book: returnGroup(false) },
       { label: "Directly, with the Transitional UTPR Safe Harbour", book: returnGroup(false, utprHarbour) },

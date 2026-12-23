@@ -53,12 +53,11 @@ function CasePage({ c, at, open }: { c: Case; at: number; open: (b: Book) => voi
   const used = charges.filter(([, of]) => compared.some((x) => Math.round(of(x))));
   /** One rule that charges all of it says the same as the Top-up Tax. */
   const total = moves && !(used.length === 1 && compared.every((x) => Math.round(used[0][1](x)) === Math.round(x.topup)));
-  const same = [...(differs ? [] : units.filter((u) => compared[0].units.get(u) !== null).map((u) => `ETR ${u} ${rate(compared[0], u)}`)), ...(moves ? [] : [`Top-up Tax ${million(compared[0].topup)}`])];
   return <>
     <Head title={c.title}><p className="lead">{c.question}</p><p>{c.facts}</p></Head>
 
     <h2>What changes</h2>
-    <p className="soft">Who charges the Top-up Tax, in million EUR. Choose a variant to see it below.{same.length > 0 && <><br />The same in every variant: {same.join(", ")}.</>}</p>
+    <p className="soft">{moves ? "In million EUR." : `Assumed Top-up Tax: EUR ${million(compared[0].topup)} million.`}</p>
     <div className="scroll"><table className="variants"><thead><tr><th>Variant</th>{differs && <th className="n">ETR{units.length === 1 && ` ${units[0]}`}</th>}{total && <th className="n">Top{"\u2011"}up Tax</th>}{used.map(([k]) => <th key={k} className="n">{k}</th>)}</tr></thead><tbody>
       {compared.map((x, i) => <tr key={i} className={i === at ? "on" : undefined}><td><a href={to(i)} aria-current={i === at ? "true" : undefined}>{c.variants[i].label}</a></td>
         {differs && <td className="n">{units.filter((u) => units.length === 1 || x.units.has(u)).map((u) => <div key={u}>{units.length > 1 && <span className="soft">{u.split(": ").pop()} </span>}{rate(x, u)}</div>)}</td>}
