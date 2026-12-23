@@ -44,14 +44,21 @@ export function Chart() {
   </>;
 }
 
-/** Who owns each company. Codes and status are for the page of the input, where the chart can leave companies out. */
-export function Interests({ full }: { full?: boolean }) {
+/** The interests the control chart cannot show: those of a holder that does not control the company directly. */
+export function Undrawn() {
+  const { data: d } = useResult()!, of = new Map(d.entities.map((e) => [e.id, e]));
+  const rest = d.holdings.filter((h) => of.get(h.investeeId)!.controllerId !== h.holderId);
+  return rest.length ? <p>Not drawn above: {rest.map((h) => `${of.get(h.holderId)!.name} holds ${percent(h.ratio, 1)} of ${of.get(h.investeeId)!.name}`).join(", ")}.</p> : null;
+}
+
+/** Who owns each company, for the page of the input, where the chart can leave companies out. */
+export function Interests() {
   const r = useResult()!, { data: d, result: { structure: s } } = r, name = (id: number) => d.entities.find((e) => e.id === id)!.name;
   const outside = (i: number) => Math.max(0, 1 - d.holdings.filter((h) => h.investeeId === d.entities[i].id).reduce((a, h) => a + h.ratio, 0));
   const reduced = s.alpha.some((a) => a < 1 - 1e-9);
   return <>
     <div className="scroll"><table><thead><tr><th>Company</th><th>Direct owners</th><th className="n">UPE's total interest</th>{reduced && <th className="n">Share in the calculation</th>}</tr></thead><tbody>
-      {d.entities.map((e, i) => <tr key={e.id}><td>{full && `${e.code} `}{e.name}{full && <div className="soft small">{status(r, i).join(", ") || "Constituent Entity"}</div>}</td>
+      {d.entities.map((e, i) => <tr key={e.id}><td>{e.code} {e.name}<div className="soft small">{status(r, i).join(", ") || "Constituent Entity"}</div></td>
         <td>{s.groupUpe[i] ? "–" : <>{d.holdings.filter((h) => h.investeeId === e.id).map((h, k) => <div key={k}>{name(h.holderId)} {percent(h.ratio, 1)}</div>)}{outside(i) > 1e-9 && <div>Outside owners {percent(outside(i), 1)}</div>}</>}</td>
         <td className="n">{s.groupUpe[i] ? "–" : percent(s.upeOwnership[i], 1)}</td>{reduced && <td className="n">{percent(s.alpha[i], 1)}</td>}</tr>)}
     </tbody></table></div>
@@ -83,7 +90,7 @@ export function StructurePage() {
     </details>
     {nodes.length === 0 ? <p className="note">No company is chosen.</p> : <Chart />}
     <h2>Interests and status</h2>
-    <Interests full />
+    <Interests />
     {dated.length > 0 && <><h2>Changes during the year</h2>
       <p className="soft">They are reported in the return as ownership changes. They do not split the calculation.</p>
       <div className="scroll"><table><thead><tr><th>Holder</th><th>Company held</th><th className="n">Interest</th><th>From</th><th>Until</th></tr></thead><tbody>
