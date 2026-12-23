@@ -173,7 +173,7 @@ export const CASES: Case[] = [
       { label: "The same, but no tangible assets in a UTPR jurisdiction", book: directGroup(1, false) },
     ],
     why: ["When IIRs cover everything the parent owns, the UTPR stays out completely (Article 2.5.2). When even 1% is outside, it collects whatever the IIRs have left, and that includes the outside owners' part (Article 2.5.3). The Commentary knows that this can cost more than an IIR at the parent would, and accepts it because it keeps the UTPR simple."],
-    look: ["The third variant looks the same as the second, but only because of a choice. Tangible assets decide half of the UTPR key. If no UTPR jurisdiction has any, nobody would receive that half, and the OECD rules don't say what to do then. The engine lets the employees decide alone, as the United Kingdom does."],
+    look: ["In the third variant, the tangible assets half of the UTPR key is 0/0. The OECD rules don't cover this. The UK uses employees alone, or tangible assets alone if there are no employees, and the engine follows that. If both are zero, there is no answer."],
     sources: [rules("Articles 2.5.2, 2.5.3 and 2.6.1"), commentary("Chapter 2", "72 to 78 and 83"), "HMRC, Multinational Top-up Tax manual, MTT62320"],
   },
   {
