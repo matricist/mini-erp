@@ -372,5 +372,5 @@ function value(e: Entry, x: Cell): string | number | boolean | null | undefined 
   }
 }
 /** The tags an amount may carry on an account, for the screens. */
-export const tagsFor = (a: Account, codes: { code: string; roles: string[] }[]) => codes.filter((c) => c.roles.includes(a.role));
+export const tagsFor = <T extends { roles: string[] }>(a: Account, codes: T[]) => codes.filter((c) => c.roles.includes(a.role));
 export const namesOf = (code: string | null) => codesOf(code).map((c) => p2Code(c)?.name ?? c).join(", ");
