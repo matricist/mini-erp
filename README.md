@@ -1,154 +1,82 @@
-# mini-erp
+# Pillar Two engine
 
-**쓰고 있는 ERP 옆에 붙이는 필라2(글로벌최저한세) 엔진입니다.** ERP의 원장과 태그를 받아 국가별 실효세율과 추가세액을 계산하고, 추가세액 전표와 GloBE 정보신고서(GIR)를 내보냅니다.
+Turns the trial balance and group structure of **one fiscal year** into the Top-up Tax of an MNE Group and its **GloBE Information Return (GIR)**, as the XML file of the OECD schema. It runs in the browser. There is no server, no account and no database, and no figure leaves the computer.
 
-*A Pillar Two (GloBE) engine that sits beside any ERP: it takes the ledger and a tag on the lines that need one, computes the effective tax rate and Top-up Tax by jurisdiction, and returns the top-up tax entries and the GloBE Information Return as XML and Excel. For learning, with made-up sample data. Not for actual filing.*
+It works beside the ERP of a company and does not replace it. The ERP tags amounts and keeps every balance that runs over several years. The engine takes the figures of one year, calculates, writes the return, and hands back what the ERP has to store.
 
-> 학습용입니다. 샘플의 회사와 금액은 모두 지어낸 값이고, 실제 결산이나 신고에 쓰지 마세요. 실제 ERP에 연결해 시험하지 않았습니다.
+![Calculation](docs/images/calculation.png)
 
-```
- ERP                              mini-erp
-┌────────────────┐  엑셀·CSV  ┌──────────────────────────────────────────────┐
-│ 원장           │ ─────────→ │ 이름 연결 → 장부 → 연결 → 필라2 → 신고서     │ → GIR XML
-│ + 필라2 태그   │            │     └→ 맞지 않으면 회계의 "검토 필요"        │ → GIR 엑셀
-│                │ ←───────── │                              추가세액 전표   │
-└────────────────┘            └──────────────────────────────────────────────┘
-```
-
-![인터페이스에 맞지 않는 전표를 이유와 함께 모은 검토 필요 화면](docs/images/review.png)
-
-## 무엇을 하나
-
-1. **원장과 태그를 받습니다.** 인터페이스가 요구하는 것은 전표 줄과, 필요한 줄에 붙인 태그뿐입니다. 예를 들어 배당금수익 줄의 `I02`는 제외배당, 벌과금 줄의 `I07`은 정책적 부인비용입니다. 몇몇 태그에만 금액이나 세율이 필요합니다.
-2. **회사의 이름을 연결합니다.** 회사의 열 이름, 태그 값, 계정을 우리 것에 이어 줍니다. 특정 ERP의 필드를 요구하지 않습니다.
-3. **맞지 않으면 회계가 봅니다.** 매핑하지 않은 계정, 모르는 회사, 맞지 않는 차대변, 필요한데 없는 태그가 이유와 함께 목록에 나옵니다. 태그를 추측하지 않고 사람이 고르게 합니다. 시산표와 맞춰 보아 빠진 전표도 찾습니다.
-4. **계산합니다.** 같은 전표로 연결재무제표와 필라2를 계산합니다. 태그마다 실효세율의 분모(글로벌최저한세소득)나 분자(조정대상조세)의 조정이 나옵니다.
-5. **내보냅니다.** 추가세액 전표는 회사의 계정으로 바꿔 돌려보내고, 신고서는 XML과 엑셀로 내려받습니다.
-
-**태그를 붙이는 일은 회사가 쓰는 ERP 안의 개발입니다.** 이 엔진은 태그 목록과 뜻을 공개하고, 들어온 것을 검사하고 계산합니다. 어떻게 붙일지는 회사가 정합니다.
-
-**태그 목록과 파일의 열은 [인터페이스](docs/interface.md)에 있습니다.** 태그는 [oecd-pillar2-dx-model](https://github.com/matricist/oecd-pillar2-dx-model)의 Taxing Rights 모델과 GIR 모델이 정의한 입력값에 맞췄고, 태그로 받는 것, 회사 자료로 받는 것, 아직 출처가 없는 것을 나눠 적었습니다. SAP에 연결하면 어떤 모습인지는 [SAP 연결 예시](docs/sap-example.md)에 있습니다.
-
-### 전표 한 줄을 따라가면
-
-| 단계 | 샘플에서 한빛홀딩스가 낸 벌과금 4억 원 |
+| In | Out |
 | --- | --- |
-| ERP | 차변 벌과금(65900000). 이 계정은 언제나 같은 처리라 줄마다 붙이지 않고 계정 매핑에 기본 태그 `I07`을 지정 |
-| 장부 | 기타판매비와관리비(5130)로 들어가 시산표와 별도재무제표에 반영 |
-| 연결 | 그룹의 비용으로 합산 |
-| 필라2 | 정책적 부인비용(3.2.1(g))으로 소득에 다시 더함. 한국의 실효세율이 그만큼 내려감 |
-| 신고서 | GIR의 조정 항목 `GIR2007` |
+| Trial balance split by Pillar Two tags | GIR as XML, checked against the OECD schema 1.0 |
+| Control and ownership, with dates | The same return as an Excel workbook |
+| Balances brought forward, and earlier years calculated again | Top-up Tax entries for each company, less what is booked |
+| Managed items, which go into the XML and do not change the tax | Balances and test figures for next year |
+| Elections, rules of each jurisdiction, exchange rates | Reference IDs of all records, for later corrections |
+| XML settings, such as new or corrected data and the countries of the message | A list of everything that needs a decision |
 
-![국가별 추가세액 화면](docs/images/pillar2.png)
+Every sheet, tag and item is described in **[Input and output](docs/interface.md)**. No ERP is assumed. An [example with names from SAP](docs/sap-example.md) shows how names of your own are connected.
 
-## 실행
-
-Node.js 22.18 이상이 필요합니다. 데이터베이스는 따로 설치하지 않아도 됩니다.
+## Start
 
 ```bash
 npm install
 npm run dev
 ```
 
-http://localhost:3000 을 열고 **연동 샘플**을 불러옵니다. 샘플 파일은 SAP의 이름으로 만든 [`samples/sap-hanbit-2025.xlsx`](samples/sap-hanbit-2025.xlsx)이고, 인터페이스에 맞지 않는 전표를 일부러 섞어 두었습니다. 내 자료로 시작하려면 첫 화면에서 양식을 내려받아 채웁니다.
+Node.js 22.18 or later is needed. Open the address shown and choose **Try it with a sample group**, or open [`samples/sample-2025.xlsx`](samples/sample-2025.xlsx).
 
-자료는 `.data` 폴더에 저장되고, 이 폴더를 지우면 처음 상태로 돌아갑니다.
+`npm run build` writes a static site to `dist/`, which any web server can deliver. The built page carries a policy that keeps the browser from contacting any other site.
 
-### 서버 데이터베이스를 쓸 때
-
-표준 PostgreSQL이면 어디든 됩니다. Supabase도 됩니다.
+Without a browser, from files to files:
 
 ```bash
-DATABASE_URL=postgres://… npm run db:migrate              # 빈 테이블만 만들기
-DATABASE_URL=postgres://… npm run db:migrate -- --sample  # 연동 샘플까지 넣기
+npm run gir -- samples/sample-2025.xlsx --out out
 ```
 
-설정값은 [.env.example](.env.example)에 있습니다. 사용자 계정은 아직 없고 `APP_PASSWORD` 하나로 막습니다. 공개 데모는 `DEMO_READONLY=1`로 실행하면 데이터베이스 서버 없이 읽기 전용으로 열 수 있습니다.
+From code, [`src/node.ts`](src/node.ts) exports `readFile`, `run`, `schemaErrors` and the functions that write the files. `run(input, { now })` reads no file, clock or network, so the same input always gives the same result.
 
-## ERP 없이 써 보기
+## How it treats doubt
 
-거래를 직접 입력하는 화면도 있습니다. 첫 화면의 "ERP 없이 시작"에서 샘플 그룹을 불러오면 투자, 판매, 구매 같은 모듈의 거래 한 건이 전표와 필라2로 이어지는 과정을 볼 수 있습니다. 정보가 모자란 거래는 회계의 "판단 필요" 목록으로 가고, 답하면 전표가 됩니다. 회사가 하나면 별도재무제표까지만 나오고, 두 번째 회사를 추가하면 그룹 화면이 열립니다.
+- **A missing tag is not guessed.** The amount stays in on a stated assumption and is listed for review.
+- **A trial balance that does not fit stays out as a whole**, with every reason: an unknown company, an account without a mapping, debits unlike credits. No return is made until it is settled.
+- **Several tags on one amount** are settled by [rules with their source](docs/interface.md#several-tags-on-one-amount). A pair without a rule goes to review.
+- **Structure is drawn from the tables**, so that a person can compare it with the chart of the group.
 
-두 샘플은 같은 그룹의 같은 한 해입니다. 검토할 전표를 모두 정리하면 두 경로의 연결재무제표와 추가세액이 같은지 테스트로 확인합니다.
+![Review](docs/images/review.png)
 
-## 필라2 의사결정
+## What the ERP keeps
 
-장부로 정할 수 없고 신고기업이 골라야 하는 것은 그룹의 "필라2 의사결정" 화면에 모았습니다. 고르기 전에 추가세액이 얼마나 바뀌는지 먼저 보여 줍니다.
+The engine remembers nothing. Loss and tax carry-forwards, deferred tax by the year it arose, undistributed income by Tested Year, figures of the two preceding years, Election Years and the reference IDs of sent records belong to the ERP. The full list is under [What the ERP has to keep](docs/interface.md#what-the-erp-has-to-keep).
 
-- **세이프하버:** 전환기 국가별보고서 세이프하버의 세 시험과 소액 제외(5.5.1)를 장부 금액으로 판정합니다. 국가별보고서 숫자가 다르면 덮어씁니다. 그룹 전체에는 전환기 소득산입보완규칙 세이프하버와 병행체계 세이프하버가 있습니다.
-- **선택 규정:** 나라나 회사마다 고른 해와 취소한 해를 기록합니다. 5년 유지 규정은 고른 해와 그다음 네 해 동안 취소할 수 없고, 취소하면 같은 기간 다시 고를 수 없습니다. 목록은 `src/lib/pillar2/elections.ts`에 있습니다.
+## How it was checked
 
-근거는 Pillar Two Portal의 [선택 규정](https://www.pillartwoportal.com/wiki/elections)과 [세이프하버](https://www.pillartwoportal.com/wiki/topics/safe-harbours)에서 확인했습니다.
+- The calculation follows the Taxing Rights Model and the GIR Model of [oecd-pillar2-dx-model](https://github.com/matricist/oecd-pillar2-dx-model) and is compared with figures made by running those models, and with a second calculation in Python for an invented group of 18 companies.
+- Rules are cited from the [OECD Model Rules](https://doi.org/10.1787/782bac33-en) and the [Consolidated Commentary of 2026](https://doi.org/10.1787/4377e89f-en). The overlap of tags, holding periods, the terms of elections and the thresholds of the safe harbours were read in these originals. Which jurisdiction has which rules is input. The sample uses the [OECD Central Record](https://www.oecd.org/en/topics/sub-issues/global-minimum-tax/central-record-of-legislation-with-transitional-qualified-status.html) and [Pillar Two Portal](https://www.pillartwoportal.com).
+- Every return in the tests passes the OECD schema and adds up. The schema checks form, not figures.
 
-## 필라2 신고서
+**Not checked:** a return of a real group, and acceptance by any tax administration. This is a model for study and review, and not tax advice.
 
-그룹의 "필라2 신고서" 화면이 계산 결과와 의사결정 기록을 OECD 글로벌최저한세 정보신고서(GIR) XML로 만듭니다. 같은 내용을 항목 이름과 함께 표로 정리한 엑셀 신고서도 내려받습니다. 사람이 더 입력하는 것은 신고하는 회사, 회계기준, 회사별 납세자번호 정도입니다. 내려받기 전에 OECD 스키마로 검사하고, 빠진 자료가 있으면 무엇을 채워야 하는지 알려 줍니다.
+## Limits
 
-- **서식:** 2025년 1월의 XML 스키마 1.0입니다. 세무당국 사이의 교환은 2028년 6월 25일부터 2.0(2026년 10월)으로 바뀝니다. 병행체계 세이프하버는 2.0에만 있어 1.0으로는 만들지 않습니다.
-- **받는 나라:** 나라별 부분을 어느 나라가 받는지는 과세할 수 있는 나라와 최종모기업 나라로 정합니다 (GloBE 정보 교환 다자간 협정 1조 (f)).
-- **넣지 못하는 것:** 정정신고, 지분 변동일, 나라별 법과 모델규정의 차이, 이연법인세부채 환입 계정. 가정은 화면 아래에 모두 적어 두었습니다.
+- Fiscal years from January to December. GIR schema 1.0, not yet 2.0.
+- Interests at the end of the year are used. Changes during the year are reported but do not split the calculation, and a company that left the group during the year is not reported.
+- No consolidation. The trial balances follow the accounting standard of the consolidated statements.
+- Not calculated: the Simplified ETR, Substance-based Tax Incentive and UPE Safe Harbours, the limit of International Shipping Income, and the substance of Permanent Establishments and Flow-through Entities. Parts of the return without an input are listed under [Not yet](docs/interface.md#not-yet).
 
-## 연도 마감과 이월
+## Development
 
-기준정보의 "연도 마감"에서 다음 연도를 열고 이번 연도를 마감합니다. 회사가 하나면 회계 기준 화면에 있습니다.
-
-- **회계:** 마감하면 자산, 부채, 자본의 잔액이 다음 연도 기초잔액 전표가 됩니다. 마감을 취소하면 이 전표도 사라집니다. 장부에 넣지 못한 ERP 전표가 남아 있으면 마감할 수 없습니다. 해외 회사의 자본은 생긴 해의 환율로 환산한 금액을 이어 갑니다.
-- **필라2:** 초과 음의 조세비용(4.1.5, 5.2.1), 결손 이연법인세자산(4.5), 소액 제외의 이전 연도 매출과 소득, 전환기 세이프하버를 적용하지 않은 이력이 넘어갑니다. 저장하지 않고 첫 연도부터 다시 계산하므로 이전 연도의 판단을 바꾸면 이후 연도도 바뀝니다.
-- **연도별 자료:** 지분, 국가별 제도, 환율은 연도마다 따로 있습니다. 지분과 제도는 앞 연도를 복사해 시작합니다.
-
-## 거래를 직접 입력할 때의 배당과 지분손익
-
-ERP 없이 투자 모듈에 입력한 외부 주식의 배당과 처분·평가손익은 도구가 제안과 근거(그룹 지분율, 취득일별 보유기간)를 보여 주고, 처리는 사람이 고릅니다. 고르기 전에는 "정하지 않음"으로 남고 소득에 포함해 계산합니다. 고른 것이 제안과 다르면 차이를 보여 줄 뿐 고른 것으로 계산합니다. ERP에서 가져온 줄에는 이 제안이 없고 태그만 씁니다.
-
-## 주식의 원가와 보유기간
-
-거래를 직접 입력할 때 투자 모듈은 그룹 밖 주식을 언제 몇 주, 얼마에 사고팔았는지만 기록합니다. 보유형태는 입력하지 않고 두 곳에서 따로 계산합니다.
-
-| | 일부를 처분할 때의 순서 | 쓰는 곳 |
-| --- | --- | --- |
-| 회계 | 이동평균법 또는 선입선출법 (그룹 설정에서 선택) | 처분원가와 처분손익 |
-| 필라2 | 가장 최근에 취득한 주식부터 (주석서 3.2.1(b) 문단 43, 선택할 수 없음) | 배당의 1년 보유 여부 |
-
-필라2의 10% 기준은 그룹 전체의 지분을 더해 비교합니다. 근거는 [Pillar Two Portal](https://www.pillartwoportal.com/wiki/full-etr/globe-income-adjustments)에서 확인했습니다.
-
-## 구조
-
-| 위치 | 하는 일 |
+| | |
 | --- | --- |
-| `src/lib/erp` | 인터페이스. 파일의 열(`spec.ts`), 태그(`codes.ts`), 이름 연결(`connection.ts`), ERP별 예시(`presets.ts`), 모델 입력값과의 대응(`coverage.ts`). 문서, 양식, 화면이 모두 여기서 나옵니다. |
-| `src/db/erp.ts` | 가져오기, 검토 필요, 계정 매핑, 시산표 대사, 돌려보낼 전표 |
-| `src/lib/consolidation` | 외화환산, 내부거래 제거, 영업권, 지분법, 비지배지분 |
-| `src/lib/pillar2` | 소득과 대상조세, 실효세율, 추가세액, 납부 회사, 의사결정 |
-| `src/lib/gir`, `schemas/gir-1.0` | 신고서 XML과 엑셀, OECD가 공개한 스키마 1.0 원본과 검사 |
-| `src/lib/events` | ERP 없이 쓸 때 거래를 전표로 바꾸는 규칙 |
-| `supabase/migrations` | 테이블과, 차대변이 맞지 않거나 확정된 전표를 바꾸지 못하게 하는 규칙 |
+| `src/lib` | The engine: reading, rules, calculation, return. No browser and no Node |
+| `src/web` | The screens (React, Vite) |
+| `src/node.ts`, `src/cli.ts` | The engine in Node |
+| `schemas/gir-1.0` | Schema files of the OECD |
+| `npm test`, `npm run typecheck` | Tests |
+| `npm run spec`, `npm run sample` | Rewrite the tables in `docs` and the files in `samples` after a change |
 
-태그나 열을 고치면 `npm run spec`으로 문서의 표를, `npm run sample`로 샘플 파일을 다시 만듭니다. 지분은 한 번만 등록합니다. 연결의 비지배지분과 필라2의 소득산입비율이 같은 지분 행렬에서 나옵니다.
+This repository began as a small ERP with entry modules, financial statements and a database. The last version with them is commit [`49db53f`](https://github.com/matricist/mini-erp/tree/49db53f).
 
-## 검증
+## License
 
-```bash
-npm test
-```
-
-- **필라2 계산:** [oecd-pillar2-dx-model](https://github.com/matricist/oecd-pillar2-dx-model)을 TypeScript로 옮긴 것입니다. OECD 공표 사례를 포함한 178개 지분 구조와 25개 법인 예제에서 원래 Python 모델과 결과가 같은지 확인합니다. 모델이 바뀌면 두 저장소를 나란히 두고 `npm run fixtures`로 기준값을 다시 만듭니다.
-- **연결:** 손으로 계산한 사례와 무작위 그룹 300개로 확인합니다. 모든 조정분개의 차대변이 맞고, 자산에서 부채를 뺀 금액이 지배기업 지분과 비지배지분의 합과 같아야 합니다.
-- **연동:** 맞지 않는 전표가 이유와 함께 걸러지는지, 회사의 열 이름과 태그 값을 연결하면 같은 결과가 나오는지, 같은 파일을 다시 올려도 바뀌지 않는지, 돌려보낸 전표가 다시 들어와도 두 번 세지 않는지 확인합니다.
-- **전체 경로:** 가상의 다국적 그룹(18개 회사, 10개 국가, 9개 통화, 전표 약 2,200건)의 원장을 파일로 올려 추가세액까지 계산하고, 같은 거래를 따로 계산한 결과와 비교합니다. 태그 47종을 모두 씁니다. 소득, 대상조세, 추가세액, 세이프하버와 연결 합계는 이 저장소의 코드를 쓰지 않고 계산했습니다. 지분율에 따른 과세권 배분은 oecd-pillar2-dx-model에 의존하므로 독립된 검증이 아닙니다. 실제 회사의 원장으로 확인한 것도 아닙니다.
-- **신고서:** 세이프하버, 결손, 소득산입보완규칙, 제외기업 등 여러 상황에서 OECD 스키마를 통과하는지, 합계가 그 아래 항목의 합과 맞는지, 엑셀에 XML의 값이 빠짐없이 있는지 확인합니다.
-
-국가별 제도는 2025년에 시작하는 회계연도 기준으로 [OECD 중앙기록부](https://www.oecd.org/en/topics/sub-issues/global-minimum-tax/central-record-of-legislation-with-transitional-qualified-status.html)와 [Pillar Two Portal](https://www.pillartwoportal.com/wiki/jurisdictions)에서 확인했습니다. 필리핀은 두 곳에 없어 제도가 없는 것으로 두었습니다.
-
-## 아직 없는 것
-
-- **연동:** ERP에 직접 접속하는 API, 1월에 시작하지 않는 회계연도
-- **회계:** 기중 취득과 처분, 취득 시 공정가치 배분, 영업권 손상, 현금흐름표, 최종모기업 주식을 가진 종속기업
-- **필라2 조정:** GIR이 정한 59개 중 20개는 금액을 장부 밖에서 계산해 "필라2 조정"으로 입력합니다. 부동산 처분이익 5년 배분, 국제해운소득의 50% 한도, 그룹 편입·이탈처럼 여러 연도나 별도 자료가 필요한 항목입니다. 투과기업의 소득 배분과 수동소득의 세금 배분 한도(4.3.3)도 아직 계산하지 않습니다.
-- **필라2 계산:** 영구 간이 실효세율 세이프하버와 세제혜택 세이프하버, 일부 선택 규정의 효과(기록만 남김), 5년 안에 내지 않은 이연법인세부채의 환입(4.4.4), 연도별 종업원 수, 병합과 분할, 국가별 세부 규정
-- **운영:** 사용자 계정과 권한, 변경 이력 화면
-
-## 라이선스
-
-[CC BY-NC 4.0](LICENSE)입니다. 출처를 밝히면 비영리 목적으로 쓰고 고칠 수 있습니다. 상업적으로 쓰려면 저작권자의 허락이 따로 필요합니다. `schemas/gir-1.0`의 스키마는 OECD가 공개한 자료로, 이 라이선스에 들어가지 않습니다.
-
-*Licensed under [CC BY-NC 4.0](LICENSE): attribution required, noncommercial use only. The OECD schemas in `schemas/gir-1.0` are not covered.*
+[CC BY-NC 4.0](LICENSE): free for non-commercial use with attribution. The schema files belong to the OECD.

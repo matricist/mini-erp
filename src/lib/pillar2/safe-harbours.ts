@@ -26,8 +26,6 @@ export interface JurisdictionInputs {
   /** Only for the return. */
   fanil1?: number | null; fanil2?: number | null;
 }
-/** What earlier years leave to the tests of a unit, by its key. */
-export interface UnitCarry { onceOut: boolean; /** GloBE Revenue and Income of the year before, and of the one before that. */ prior: (Amounts | null)[] }
 export interface Amounts { revenue: number; income: number; /** Accounting profit, for the return; unknown where only the other two were typed in. */ fanil?: number }
 export interface TestInput {
   year: number;
@@ -35,7 +33,6 @@ export interface TestInput {
   inputs: JurisdictionInputs[];
   /** Group currency for one euro; without it the euro thresholds cannot be tested. */
   eurRate: number | null;
-  carry?: Record<string, UnitCarry>;
   elected: (key: "tcsh" | "5.5.1" | "7.3.1", jurisdiction: string) => boolean;
 }
 
@@ -79,19 +76,18 @@ export function safeHarbours(s: Structure, t: TestInput): UnitTest[] {
   return [...units.values()].map(({ figures: f, ...u }) => {
     // What is typed in for a jurisdiction is about the main group, not about a JV Group.
     const input = u.jv === null ? t.inputs.find((x) => x.jurisdiction === u.jurisdiction) : undefined;
-    const carry = t.carry?.[u.key], onceOut = Boolean(input?.onceOut || carry?.onceOut);
+    const onceOut = Boolean(input?.onceOut);
     const revenue = input?.cbcrRevenue ?? f.revenue, profit = input?.cbcrProfit ?? f.profit, tax = input?.cbcrTax ?? f.tax;
     const deMinimis = both(below(revenue, DE_MINIMIS_REVENUE), below(profit, DE_MINIMIS_PROFIT));
     const simplifiedEtr = rate !== null && profit > 0 && tax >= rate * profit, routine = profit <= f.sbie;
     const passes = deMinimis === true || simplifiedEtr || routine;
-    const blocked = rate === null ? "2027년까지 시작하는 회계연도에만 쓸 수 있습니다." : onceOut ? "전에 적용하지 않은 해가 있어 다시 쓸 수 없습니다." : t.elected("7.3.1", u.jurisdiction) ? "간주배당세를 선택한 나라에는 쓸 수 없습니다." : null;
+    const blocked = rate === null ? "Only for fiscal years beginning by 2027." : onceOut ? "Not available again after a year without it." : t.elected("7.3.1", u.jurisdiction) ? "Not available where the Deemed Distribution Tax election applies." : null;
     const elected = t.elected("tcsh", u.jurisdiction);
     const applied = elected && passes && !blocked;
 
-    // What is typed in comes before what the ledger knows of an earlier year.
     const typed = (revenue?: number | null, income?: number | null, fanil?: number | null): Amounts | null => (revenue != null && income != null ? { revenue, income, fanil: fanil ?? undefined } : null);
     const now: Amounts = { revenue: f.globeRevenue, income: f.globeIncome, fanil: f.fanil };
-    const prior = [typed(input?.revenue1, input?.income1, input?.fanil1) ?? carry?.prior[0] ?? null, typed(input?.revenue2, input?.income2, input?.fanil2) ?? carry?.prior[1] ?? null];
+    const prior = [typed(input?.revenue1, input?.income1, input?.fanil1), typed(input?.revenue2, input?.income2, input?.fanil2)];
     const counted = [now, ...prior.filter((x) => x !== null)];
     const average = (k: "revenue" | "income") => counted.reduce((sum, x) => sum + x[k], 0) / counted.length;
     const averageRevenue = average("revenue"), income = average("income");
@@ -107,10 +103,10 @@ export function safeHarbours(s: Structure, t: TestInput): UnitTest[] {
 /** Whether the group can choose a safe harbour that covers more than one jurisdiction; the reason where it cannot. */
 export function groupSafeHarbour(key: "utprsh" | "sbs", g: { year: number; upeJurisdiction: string | null; upeTaxRate: number | null }): string | null {
   if (key === "utprsh") {
-    if (g.year > 2025) return "2025년까지 시작하는 회계연도에만 쓸 수 있습니다.";
-    if (g.upeTaxRate === null) return "최종모기업 나라의 명목 법인세율을 입력해 주세요.";
-    return g.upeTaxRate >= 0.2 ? null : "명목 법인세율이 20%보다 낮습니다.";
+    if (g.year > 2025) return "Only for fiscal years beginning by 2025.";
+    if (g.upeTaxRate === null) return "Enter the nominal corporate tax rate of the UPE jurisdiction.";
+    return g.upeTaxRate >= 0.2 ? null : "The nominal corporate tax rate is below 20%.";
   }
-  if (g.year < 2026) return "2026년부터 시작하는 회계연도에 쓸 수 있습니다.";
-  return g.upeJurisdiction && SIDE_BY_SIDE[g.upeJurisdiction] <= g.year ? null : "최종모기업이 적격 병행체계로 등록된 나라에 있지 않습니다.";
+  if (g.year < 2026) return "Only for fiscal years beginning from 2026.";
+  return g.upeJurisdiction && SIDE_BY_SIDE[g.upeJurisdiction] <= g.year ? null : "The UPE is not in a jurisdiction with a Qualified Side-by-Side Regime.";
 }

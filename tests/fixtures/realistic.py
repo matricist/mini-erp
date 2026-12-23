@@ -5,6 +5,8 @@ separate routes: `Company` books the facts as journal lines with a tag, and `exp
 facts themselves. It never looks at a tag, nor at any code of this repository. Ownership and the shares of the charging
 rules come from the Taxing Rights Model of github.com/matricist/oecd-pillar2-dx-model.
 
+Some amounts fall under two rules at once; their facts state the outcome of the rules, and the tags name both.
+
 Every name, amount and rate is invented, and which country has which rule is an assumption of the test.
 
 Usage: python3 tests/fixtures/realistic.py ../oecd-pillar2-dx-model     (needs numpy)
@@ -227,16 +229,16 @@ def build():
     e.fact("prior_error", 850 * M)
     p.doc("01-31", "재고평가 방법 변경", ("re", 640 * M, "policy_change"), ("stock", -640 * M))
     p.fact("policy_change", -640 * M)
-    e.doc("12-31", "퇴직연금 비용", ("pension", 7_400 * M, "pension", 5_900 * M), ("accrued", -7_400 * M))
+    e.doc("12-31", "퇴직연금 비용", ("pension", 7_400 * M, "pension+payroll_local", 5_900 * M), ("accrued", -7_400 * M))
     e.fact("pension", 7_400 * M, paid=5_900 * M)
-    u.doc("12-31", "연금 비용", ("pension", 1.1 * M, "pension", 1.6 * M), ("cash", -1.1 * M))
+    u.doc("12-31", "연금 비용", ("pension", 1.1 * M, "pension+payroll_local", 1.6 * M), ("cash", -1.1 * M))
     u.fact("pension", 1.1 * M, paid=1.6 * M)
     n = c["I"]
     n.doc("10-15", "도산절차 채무면제이익", ("loan", 60 * M), ("other_in", -60 * M, "debt_release"))
     n.fact("debt_release", 60 * M)
-    e.doc("12-31", "주식보상 (3.2.2 선택한 나라)", ("option_cost", 1_500 * M, "stock_compensation", 2_600 * M), ("option", -1_500 * M))
+    e.doc("12-31", "주식보상 (3.2.2 선택한 나라)", ("option_cost", 1_500 * M, "stock_compensation+payroll_local", 2_600 * M), ("option", -1_500 * M))
     e.fact("stock_compensation", 1_500 * M, deducted=2_600 * M)
-    u.doc("12-31", "주식보상 (선택하지 않은 나라)", ("option_cost", .9 * M, "stock_compensation", .2 * M), ("option", -.9 * M))
+    u.doc("12-31", "주식보상 (선택하지 않은 나라)", ("option_cost", .9 * M, "stock_compensation+payroll_local", .2 * M), ("option", -.9 * M))
     u.fact("stock_compensation", .9 * M, deducted=.2 * M)
     s.doc("12-31", "투자부동산 평가이익 (3.2.5 선택한 나라)", ("ppe", 1.4 * M), ("asset_gain", -1.4 * M, "fair_value"))
     s.fact("fair_value", 1.4 * M, realised=0)
@@ -291,7 +293,7 @@ def build():
     b = c["B"]
     for m in (6, 12):
         e.doc(month(m, 18), "마닐라지점 매출", ("cash", 3_000 * M), ("sales", -3_000 * M, "of_establishment", None, None, "B"))
-        e.doc(month(m, 19), "마닐라지점 비용", ("cash", -1_500 * M), ("opex", 900 * M, "of_establishment", None, None, "B"), ("wages", 600 * M, "of_establishment", None, None, "B"))
+        e.doc(month(m, 19), "마닐라지점 비용", ("cash", -1_500 * M), ("opex", 900 * M, "of_establishment", None, None, "B"), ("wages", 600 * M, "of_establishment+payroll_local", None, None, "B"))
         e.fact("of_establishment", 1_500 * M, to="B", wages=600 * M)
     e.doc("12-31", "마닐라지점 소득에 대한 본점 세금", ("tax", 200 * M, "tax_of_establishment", None, None, "B"), ("taxdue", -200 * M))
     e.fact("tax", 200 * M, to="B")
@@ -325,6 +327,35 @@ def build():
     y.doc("12-31", "운용수익", ("cash", 9 * M), ("fin_gain", -9 * M, "no_adjustment"))
     y.doc("12-31", "운용보수", ("opex", 1 * M), ("cash", -1 * M))
     tax("Y", round(.5 * M))
+
+    # ---- one amount under two rules. The facts say what the rules make of it; the tags only name both rules.
+    e.doc("12-31", "해외 파견 직원 주식보상", ("option_cost", 300 * M, "stock_compensation+payroll_abroad", 100 * M), ("option", -300 * M))
+    e.fact("stock_compensation", 300 * M, deducted=100 * M, abroad=True)
+    s.doc("12-31", "20% 보유 지분 평가이익 (3.2.5 선택한 나라)", ("shares", .6 * M), ("fin_gain", -.6 * M, "equity_gain+fair_value"))
+    s.fact("equity_gain", .6 * M)
+    s.doc("10-30", "조직재편으로 넘긴 20% 보유 지분", ("cash", 1.5 * M), ("fin_gain", -.5 * M, "equity_gain+reorganisation", -.1 * M), ("shares", -1 * M))
+    s.fact("equity_gain", .5 * M)
+    e.doc("07-31", "마닐라지점 과징금", ("fines", 40 * M, "of_establishment+policy_disallowed", None, None, "B"), ("cash", -40 * M))
+    e.fact("of_establishment", -40 * M, to="B")
+    e.fact("disallowed", 40 * M, at="B")
+    e.doc("12-31", "마닐라지점 직원 주식보상 (지점 나라는 3.2.2를 선택하지 않음)", ("option_cost", 50 * M, "of_establishment+stock_compensation+payroll_local", 20 * M, None, "B"), ("option", -50 * M))
+    e.fact("of_establishment", -50 * M, to="B", wages=50 * M)
+    e.doc("12-31", "마닐라지점 퇴직연금", ("pension", 70 * M, "of_establishment+pension+payroll_local", 90 * M, None, "B"), ("cash", -70 * M))
+    e.fact("of_establishment", -70 * M, to="B", wages=70 * M)
+    e.fact("pension", 70 * M, paid=90 * M, at="B")
+    e.doc("04-30", "V 배당에 대한 추가 원천세 (일부만 이전)", ("tax", 90 * M, "tax_of_payer+tax_on_excluded_income", 60 * M, None, "V"), ("cash", -90 * M))
+    e.fact("tax", 90 * M, to="V", part=60 * M, rest_excluded=True)
+    e.doc("12-31", "마닐라지점의 제외소득에 대한 본점 세금", ("tax", 25 * M, "tax_of_establishment+tax_on_excluded_income", None, None, "B"), ("taxdue", -25 * M))
+    e.fact("tax", 25 * M, to="B", excluded_there=True)
+    e.doc("12-31", "V 배당 원천세 중 불확실한 금액", ("tax", 45 * M, "tax_of_payer+tax_uncertain", None, None, "V"), ("taxdue", -45 * M))
+    e.fact("tax", 45 * M, reason="uncertain")
+    p.doc("12-31", "불확실하고 3년 뒤에나 낼 법인세", ("tax", 110 * M, "tax_uncertain+tax_late"), ("taxdue", -110 * M))
+    p.fact("tax", 110 * M, reason="uncertain")
+    h.doc("12-31", "제외배당에 붙은 세금 (3년 뒤 납부)", ("tax", 15 * M, "tax_on_excluded_income+tax_late"), ("taxdue", -15 * M))
+    h.fact("tax", 15 * M, reason="excluded_income")
+    for code, amount, rate_, kind, both in (("H", 60 * M, 23.1, "valuation", "deferred+deferred_valuation"), ("I", -10 * M, 10, "loss", "deferred+deferred_loss"), ("P", 35 * M, None, "excluded_income", "deferred_excluded_income+deferred_rate_change")):
+        c[code].doc("12-31", "두 규정에 걸친 이연법인세", ("dtax", amount, both, None, rate_), ("dta", -amount))
+        c[code].fact("deferred", amount, rate=rate_, origin=kind)
 
     # ---- balances within the group are fixed in won, so a foreign company remeasures its side at the closing rate
     for g in GROUP:
@@ -386,18 +417,20 @@ def pillar_two(c, scope):
             elif k == "asymmetric_fx":                            # 3.2.1(f): the gain in the tax functional currency counts
                 put(code, "GIR2006", f["tax_currency"] - a)
             elif k == "disallowed":                               # 3.2.1(g)
-                put(code, "GIR2007", a)
+                put(f.get("at", code), "GIR2007", a, code)
             elif k == "prior_error":                              # 3.2.1(h): income that belonged to an earlier year in scope
                 put(code, "GIR2008", a)
             elif k == "policy_change":
                 put(code, "GIR2009", a)
             elif k == "pension":                                  # 3.2.1(i): what was paid in, not what was accrued
-                put(code, "GIR2010", a - f["paid"])
-                wages[code] += a * won[code]
+                put(f.get("at", code), "GIR2010", a - f["paid"], code)
+                if "at" not in f:                                 # a branch's are among the wages moved with its income
+                    wages[code] += a * won[code]
             elif k == "debt_release":
                 put(code, "GIR2011", -a)
             elif k == "stock_compensation":                       # 3.2.2
-                wages[code] += a * won[code]
+                if not f.get("abroad"):                           # 5.3.3: work done in the country of the company
+                    wages[code] += a * won[code]
                 if ("3.2.2", country[code]) in elected:
                     put(code, "GIR2012", a - f["deducted"])
             elif k == "fair_value":                               # 3.2.5
@@ -431,6 +464,10 @@ def pillar_two(c, scope):
                 if f.get("to"):                                   # 4.3.2 and 4.3.4: tax on the income of another company
                     moved[code] -= f.get("part", a) * won[code]
                     moved[f["to"]] += f.get("part", a) * won[code]
+                    if f.get("rest_excluded"):                    # 4.1.3(a): what stays is still tax on an excluded dividend
+                        put(code, "GIR2405", f["part"] - a)
+                    if f.get("excluded_there"):                   # 4.1.3(a) at the company that takes the tax over
+                        put(f["to"], "GIR2405", -a, code)
             elif k == "uncertain_paid":                           # 4.1.2(c)
                 put(code, "GIR2402", a)
             elif k == "credit":                                   # 3.2.4, 4.1.2(d), 4.1.3(b)
@@ -456,15 +493,17 @@ def pillar_two(c, scope):
     for code in CODES:
         # Financial Accounting Net Income: every revenue and expense account.
         fanil = -sum(l["amount"] for d in c[code].docs for l in d["lines"] if ACCOUNTS[l["account"]][2] in "re") * won[code]
-        carrying = {"ppe": 1, "accdep": 1}                        # 5.3.4: a revaluation does not count
-        start = sum(l["amount"] for l in c[code].opening if l["account"] in carrying)
-        change = sum(l["amount"] for d in c[code].docs for l in d["lines"] if l["account"] in carrying)
-        tangible = (start + start + change) / 2 * won[code]       # 5.3.5: the average of the opening and the closing value
+        def average(*accounts):                                   # 5.3.5: the average of the opening and the closing value
+            start = sum(l["amount"] for l in c[code].opening if l["account"] in accounts)
+            change = sum(l["amount"] for d in c[code].docs for l in d["lines"] if l["account"] in accounts)
+            return (start + start + change) / 2 * won[code]
+        tangible = average("ppe", "accdep")                       # 5.3.4: a revaluation does not count for the exclusion
+        recorded = average("ppe", "accdep", "ppe_reval")          # 10.1, Net Book Value: as recorded, for the UTPR
         i = items[code]
         out[code] = {
             "fanil": fanil, "income": fanil + income_moved[code] + sum(v for k, v in i.items() if k < "GIR2100"),
             "covered": current[code] + moved[code] + deferred[code] + sum(v for k, v in i.items() if "GIR2400" < k < "GIR2500"),
-            "deferred": deferred[code], "moved": moved[code], "payroll": wages[code], "tangible": tangible, "sbie": .096 * wages[code] + .076 * tangible, "items": i,
+            "deferred": deferred[code], "moved": moved[code], "payroll": wages[code], "tangible": tangible, "recorded": recorded, "sbie": .096 * wages[code] + .076 * tangible, "items": i,
         }
     return out
 
@@ -533,7 +572,7 @@ def top_up(R, base, c):
     inverse = lambda x: 1 / x if x > 1e-9 else 0
     iir = {f"{CODES[i]}>{CODES[j]}": R.Net[i, j] * inverse(R.alpha[j]) * tt[j] for i in range(n) for j in range(n) if R.Net[i, j] * tt[j] > 0}
     undertaxed = float(R.ratio @ tt)
-    keys = {j: [sum(g[9] for g in GROUP if g[2] == j and R.ce[at[g[0]]] and not R.ie[at[g[0]]]), sum(base[g[0]]["tangible"] for g in GROUP if g[2] == j and R.ce[at[g[0]]] and not R.ie[at[g[0]]])]
+    keys = {j: [sum(g[9] for g in GROUP if g[2] == j and R.ce[at[g[0]]] and not R.ie[at[g[0]]]), sum(base[g[0]]["recorded"] for g in GROUP if g[2] == j and R.ce[at[g[0]]] and not R.ie[at[g[0]]])]
             for j in LAW if "qutpr" in LAW[j]}
     total = [sum(v[x] for v in keys.values()) for x in (0, 1)]
     return {"groups": result, "tests": tests, "qdmtt": dict(zip(CODES, qdmtt.tolist())), "iir": iir, "utpr": {j: undertaxed * (a / total[0] + b / total[1]) / 2 for j, (a, b) in keys.items()}}
@@ -591,7 +630,7 @@ def main(root):
         json.dump(plain(book), fh, ensure_ascii=False, separators=(",", ":"))
         fh.write("\n")
     lines = [l for x in c.values() for d in x.docs for l in d["lines"]]
-    print(len(CODES), "companies,", sum(len(x.docs) for x in c.values()), "documents,", len(lines), "lines,", len({l["tag"] for l in lines if l["tag"]}), "tags")
+    print(len(CODES), "companies,", sum(len(x.docs) for x in c.values()), "documents,", len(lines), "lines,", len({t for l in lines if l["tag"] for t in l["tag"].split("+")}), "tags")
     for g in result["groups"]:
         print(g["country"], g["members"], *(f"{g[k] / 1e8:,.1f}" for k in ("income", "tax", "sbie", "gross")), f"{g['tax'] / g['income']:.1%}")
     print(result["tests"], result["iir"], result["utpr"], result["consolidated"], sep="\n")

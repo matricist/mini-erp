@@ -1,40 +1,26 @@
-/** A made-up multinational through the whole path, from the file of its ERP to the Top-up Tax, against a calculation that shares no code with it. */
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { type Database, migrate, openPglite } from "../src/db/client.ts";
-import { loadFiling } from "../src/db/filing.ts";
-import { listOpenLines, listReviews, reconcile } from "../src/db/erp.ts";
-import { consolidation, loadWithCarry, type Pillar2, pillar2, type YearData } from "../src/db/queries.ts";
+/** A made-up multinational through the whole path, from the tagged trial balances of its ERP to the Top-up Tax, against a calculation that shares no code with it. */
+import { describe, expect, it } from "vitest";
 import { P2_CODES } from "../src/lib/erp/codes.ts";
-import { informationReturn } from "../src/lib/gir/build.ts";
-import { schemaErrors } from "../src/lib/gir/validate.ts";
-import { type Figures, load, readBook, TAGS } from "./realistic.ts";
+import { bookFile, readFile, run, schemaErrors } from "../src/node.ts";
+import { type Figures, readFixture, TAGS, toBook } from "./realistic.ts";
 
-const book = readBook(), { expected } = book;
-let db: Database, d: YearData, p: Pillar2;
+const book = readFixture(), { expected } = book, now = new Date("2026-12-22T00:00:00Z"), input = toBook(book);
+const done = run(input, { now }), d = done.data!, p = done.result!;
 /** Within two won, or a ten-millionth: the ledger rounds to whole units of each currency. */
 function near(got: number, want: number, label: string) {
   if (!(Math.abs(got - want) <= Math.max(2, Math.abs(want) * 1e-7))) throw new Error(`${label}: ${got}, separate calculation ${want}`);
 }
-beforeAll(async () => {
-  db = await openPglite();
-  await migrate(db);
-  await load(db, book);
-  d = await loadWithCarry(db, book.year);
-  p = pillar2(d);
-}, 120_000);
-afterAll(() => db.close());
 
 describe("a multinational with every tag", () => {
   it("uses each tag of the interface", () => {
-    const used = new Set(book.companies.flatMap((c) => c.docs.flatMap((x) => x[2].flatMap((l) => (l[2] ? [TAGS[l[2]]] : [])))));
+    const used = new Set(book.companies.flatMap((c) => c.docs.flatMap((x) => x[2].flatMap((l) => (l[2]?.split("+") ?? []).map((t) => TAGS[t])))));
     // A01 comes from the default of its account.
     expect(P2_CODES.map((c) => c.code).filter((c) => c !== "A01" && !used.has(c))).toEqual([]);
   });
 
-  it("is taken in whole, with nothing left to look at", async () => {
-    expect(await listReviews(db)).toEqual([]);
-    expect(await listOpenLines(db, book.year)).toEqual([]);
-    expect((await reconcile(db, book.year)).flatMap((x) => x.differences)).toEqual([]);
+  it("is taken in whole, with nothing left to look at", () => {
+    expect(done.review).toEqual({ faults: [], held: [], open: [], settled: expect.any(Array), differences: [] });
+    expect(done.review.settled.length).toBeGreaterThan(0);
   });
 
   it("comes to the same income, taxes and adjustments for each company", () => {
@@ -73,23 +59,12 @@ describe("a multinational with every tag", () => {
     }
   });
 
-  it("consolidates to what the group earned and owns outside itself", () => {
-    const c = consolidation(d);
-    expect(c.issues).toEqual([]);
-    near(c.totals.revenue, expected.consolidated.revenue, "revenue");
-    near(c.totals.profit, expected.consolidated.profit, "profit");
-    near(c.totals.ownersProfit, expected.consolidated.ownersProfit, "profit of the owners");
-    near(c.totals.ownersEquity + c.totals.nci, expected.consolidated.equity, "equity");
+  it("makes a return that the OECD schema accepts", async () => {
+    expect(done.problems.filter((x) => x.stops)).toEqual([]);
+    expect(await schemaErrors(done.gir!.xml!)).toEqual([]);
   });
 
-  // Last, because it adds the details of the filing. Its amounts are not compared one by one with the separate calculation.
-  it("makes a return that the OECD schema accepts", async () => {
-    await db.query("update entities set tin = 'T-' || code");
-    await db.query("update entities set excluded_type = 'GIR1003' where is_excluded");
-    await db.query("insert into p2_filings (fiscal_year, accounting_standard, test_data) values ($1, 'K-IFRS', true)", [book.year]);
-    const filed = await loadWithCarry(db, book.year);
-    const { xml } = informationReturn(filed, pillar2(filed), await loadFiling(db, book.year), { now: new Date("2026-12-22T00:00:00Z"), changed: false });
-    expect(xml).toBeTruthy();
-    expect(await schemaErrors(xml!)).toEqual([]);
+  it("comes to the same return from the saved workbook", async () => {
+    expect(run(await readFile("saved.xlsx", await bookFile(input)), { now }).gir!.xml).toBe(done.gir!.xml);
   });
 });

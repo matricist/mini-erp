@@ -1,358 +1,712 @@
-# 인터페이스
+# Input and output
 
-필라2 계산이 ERP에 요구하는 것은 두 가지입니다.
-
-1. **원장:** 확정된 전표를 줄 단위로
-2. **태그:** 그 줄이 필라2에서 무엇인지. 필요한 줄에만 붙이고, 몇몇 태그에는 금액이나 세율을 함께 적습니다
+The engine takes the figures of one Reporting Fiscal Year and returns the calculation and the GloBE Information Return (GIR). It remembers nothing: history belongs to the ERP of the company.
 
 ```
-ERP  원장 + 태그 ──→ 이름 연결 ──→ 장부 ──→ 필라2 계산 ──→ 신고서 (XML, 엑셀)
-                                     │            │
-                       맞지 않으면 "검토 필요"    └──→ 추가세액 전표 ──→ ERP
+ ERP                                     Engine (in the browser)
+┌───────────────────────────┐          ┌──────────────────────────────────────┐
+│ Tagged trial balance      │          │ connect names → check → calculate    │
+│ Ownership and control     │ ───────→ │        └→ review list, with reasons  │ → GIR XML, GIR workbook
+│ Balances brought forward  │          │                                      │
+│ Managed items             │ ←─────── │ Top-up Tax entries, next year's      │
+│ XML settings              │          │ balances, reference IDs of the XML   │
+└───────────────────────────┘          └──────────────────────────────────────┘
 ```
 
-- **특정 ERP에 매이지 않습니다.** 태그는 뜻으로 정의했고, 필드를 어디에 어떻게 두는지는 정하지 않습니다.
-- **배당의 지분율이나 보유기간을 계산하지 않습니다.** 원장에 없는 자료를 요구하면 연결이 어려워집니다. 처리는 태그가 말해 주는 대로 합니다.
-- **태그가 필요한데 없는 줄은 추측하지 않습니다.** 장부에는 넣고 "검토 필요"에 올려 사람이 고르게 합니다.
-- **태그 목록의 기준은 모델의 입력값입니다.** [oecd-pillar2-dx-model](https://github.com/matricist/oecd-pillar2-dx-model)의 Taxing Rights 모델과 GIR 모델이 정의한 입력값에 맞췄습니다. [대응표](#모델-입력값과의-대응)가 아래에 있습니다.
+- **It is not tied to one ERP.** Tags are defined by what they mean. Where a tag is kept and how it gets there is development inside each company's own ERP.
+- **It does not judge.** It never works out from holding periods whether a dividend is excluded. The tag says so. For the ERP: a sale of part of a class of shares counts as a sale of the shares acquired last, the one-year period runs for each company, and the 10% test adds up the whole group (Commentary, Chapter 3, para. 40, 43 and 44).
+- **It does not guess a missing tag.** The amount stays in the calculation on a stated assumption and is listed for review.
+- **It covers one year.** Balances from earlier years come in as figures of this year, and what is left goes out again for the ERP to store.
+- **The list of tags follows the inputs of the models** in [oecd-pillar2-dx-model](https://github.com/matricist/oecd-pillar2-dx-model). See [where each model input comes from](#where-each-model-input-comes-from).
 
-## 누가 무엇을 하나
+## Who does what
 
-| 회사의 ERP | 이 엔진 |
+| ERP of the company | Engine |
 | --- | --- |
-| 태그를 붙입니다. 입력 화면, 필드, 자동 규칙, 검사를 어떻게 만들지는 **회사 ERP 안의 개발**이고 회사가 정합니다 | 태그 목록과 뜻을 공개합니다 |
-| 원장을 파일로 내보냅니다 | 들어온 것이 맞는지 검사하고, 맞지 않으면 "검토 필요"에 올립니다 |
-| 돌려받은 추가세액 전표를 올립니다 | 필라2를 계산하고 추가세액 전표와 신고서를 만듭니다 |
+| Attaches tags to amounts, by its own rules | Defines the tags and checks them |
+| Extracts a trial balance split by tag | Decides which tag prevails where one amount carries several |
+| Keeps ownership, control, TINs and elections | Draws the structure from them, so that a person can check it |
+| Keeps every balance that runs over several years | Uses the balance of the year, and returns what arose, was used and is left |
+| Keeps the reference IDs of each XML it has sent | Creates new IDs, and refers to the old ones in a correction |
 
-## 이름 연결
+## Files
 
-회사의 열 이름과 태그 값이 달라도 ERP를 고칠 필요가 없습니다. 앱의 **이름 연결** 화면에서 이어 줍니다.
+One Excel workbook with all sheets, or one CSV file (UTF-8 or EUC-KR) for each sheet. The first row holds the headings, and their order does not matter. The template can be downloaded on the first screen, and what is entered on screen can be saved in the same form and opened again.
 
-| 회사가 쓰는 것 | 인터페이스 |
-| --- | --- |
-| 열 이름 `세무구분` | `tag` |
-| 태그 값 `DIV-EX` | `I02` 제외배당 |
-| 계정 `61100000` | 급여 계정, 기본 태그 `W01` (계정 매핑) |
-
-태그는 `I02` 같은 값이나 `제외배당` 같은 이름으로 적어도 읽습니다. 연결하지 않은 값은 검토 필요로 갑니다. 나중에 연결하면 이미 가져온 줄에도 적용되고, 회계가 화면에서 직접 고른 태그는 그대로 둡니다. SAP의 이름에 연결한 예는 [SAP 연결 예시](sap-example.md)에 있습니다.
-
-## 태그
-
-계산에는 줄의 금액을 그대로 씁니다. 그래서 ERP에서 역분개하면 조정도 함께 사라집니다. GIR로 시작하는 번호는 OECD 정보신고서의 조정 항목입니다.
-
-<!-- codes -->
-| 태그 | 이름 | 모델규정 | 뜻 | 태그 금액 | 태그 세율 | 바뀌는 조정 |
-| --- | --- | --- | --- | --- | --- | --- |
-| `N00` | 조정 없음 | – | 검토했고 회계 금액 그대로 두는 줄. 배당이면 소득에 남고, 당기법인세면 이 회사의 대상조세이고, 급여면 적격 인건비에 넣지 않습니다 |  |  | 없음 |
-| `I02` | 제외배당 | 3.2.1(b) | 제외배당. 그룹사 배당은 태그가 없어도 제외배당으로 계산합니다 | 선택. 배당 중 일부만 제외배당이면 그 금액 |  | 제외배당 (GIR2002) |
-| `I03` | 제외지분손익 | 3.2.1(c) | 제외지분손익에 들어가는 지분의 평가손익과 처분손익 |  |  | 제외지분손익 (GIR2003) |
-| `I04` | 재평가손익 | 3.2.1(d) | 기타포괄손익으로 인식한 유형자산 재평가손익 |  |  | 재평가손익 (GIR2004) |
-| `I05` | 조직재편 처분손익 | 3.2.1(e), 6.3 | 적격 조직재편에서 생겨 소득에서 빼는 자산·부채의 처분손익 | 선택. 소득에 남기는 부분(비적격 손익)이 있으면 그 금액 |  | 조직재편 자산·부채 처분손익 (GIR2005) |
-| `I06` | 비대칭 외환손익 | 3.2.1(f) | 회계 기능통화와 세무상 기능통화가 달라서 맞추는 외환손익 | **필수**. 세무상 기능통화로 잰 외환손익. 없으면 0 |  | 비대칭 외환손익 (GIR2006) |
-| `I07` | 정책적 부인비용 | 3.2.1(g) | 불법 지급, 벌금과 과태료 중 정책적 부인비용 |  |  | 정책적 부인비용 (불법 지급, 벌금) (GIR2007) |
-| `I08` | 전기오류 수정 | 3.2.1(h) | 필라2 적용 연도의 손익을 기초 이익잉여금으로 고친 전기오류 |  |  | 전기오류 수정 (GIR2008) |
-| `I09` | 회계정책 변경 | 3.2.1(h) | 정책 변경의 누적효과 중 필라2 적용 연도의 손익 |  |  | 회계정책 변경 (GIR2009) |
-| `I10` | 발생연금비용 | 3.2.1(i) | 사외 연금기금에 대한 퇴직급여 비용. 적격 인건비에도 넣습니다 | **필수**. 이 비용에 대해 올해 낸 기여금. 줄과 같은 부호 |  | 발생연금비용 (GIR2010) |
-| `I11` | 채무면제이익 | 3.2.1 | 소득에서 빼기로 선택한 채무면제이익 |  |  | 채무면제이익 (GIR2011) |
-| `I12` | 주식기준보상 | 3.2.2 | 주식기준보상 비용. 3.2.2를 선택한 나라에서만 계산에 들어가고, 적격 인건비에도 넣습니다 | **필수**. 세무상 손금으로 인정된 금액. 줄과 같은 부호, 없으면 0 |  | 주식기준보상 (GIR2012) |
-| `I13` | 정상가격 조정 | 3.2.3 | 정상가격으로 고쳐야 하는 그룹내 거래. 상대 회사의 줄에도 붙입니다 | **필수**. 정상가격으로 계산한 금액. 줄과 같은 부호 |  | 정상가격 조정 (GIR2013) |
-| `I15` | 공정가치·손상 손익 | 3.2.5 | 공정가치 평가와 손상, 그 자산의 처분손익. 실현주의(3.2.5)를 선택한 나라에서만 계산에 들어갑니다 | 선택. 실현주의로 다시 계산한 손익. 평가와 손상은 비워 둡니다 |  | 공정가치·손상 손익의 실현주의 (GIR2015) |
-| `I17` | 그룹내 금융약정 비용 | 3.2.7 | 소득에서 뺄 수 없는 그룹내 금융약정의 비용 |  |  | 그룹내 금융약정 비용 (GIR2017) |
-| `I19` | 보험계약자에게 청구한 세금 | 3.2.9 | 보험사가 낸 세금을 보험계약자에게 청구해 얻은 수익 |  |  | 보험계약자에게 청구한 세금 (GIR2019) |
-| `I20` | 규제자본 분배금 | 3.2.10 | 자본에서 뺀 기타기본자본·제한기본자본의 분배금 |  |  | 기타·제한 기본자본 분배금 (GIR2020) |
-| `P01` | 고정사업장의 손익 | 3.4 | 본점 장부에 있지만 상대 그룹사로 적은 고정사업장에 속하는 손익. 급여는 고정사업장의 적격 인건비가 됩니다 |  |  | 계산 방식만 바뀜 |
-| `T02` | 대상조세 아님 | 4.1.3(a) | 필라2 소득에서 빠지는 소득에 대한 당기법인세 |  |  | 순조세비용 (GIR2001), 제외소득에 대한 당기법인세 (GIR2405) |
-| `T03` | 배당에 대한 세금을 지급회사에 배분 | 4.3.2(e) | 배당을 받을 때 낸 세금을 지급한 그룹사의 대상조세로 | 선택. 줄의 일부만 옮기면 그 금액 |  | 순조세비용 (GIR2001) |
-| `T04` | 비용으로 처리한 대상조세 | 4.1.2(a) | 판매비와관리비로 처리했지만 대상조세인 세금 |  |  | 순조세비용 (GIR2001), 비용으로 처리한 대상조세 (GIR2401) |
-| `T05` | 불확실한 세무처리 세금 | 4.1.3(d) | 불확실한 세무처리 때문에 미리 인식한 당기법인세 |  |  | 순조세비용 (GIR2001), 불확실한 세무처리 관련 당기법인세 (GIR2408) |
-| `T06` | 3년 안에 내지 않을 세금 | 4.1.3(e) | 회계연도 말부터 3년 안에 내지 않을 당기법인세 |  |  | 순조세비용 (GIR2001), 3년 안에 내지 않을 당기법인세 (GIR2409) |
-| `T07` | 불확실한 세무처리 세금의 납부 | 4.1.2(c) | T05로 뺐던 세금의 납부. 미지급법인세 줄에 붙입니다 |  |  | 불확실한 세무처리 세금의 납부 (GIR2402) |
-| `T08` | 수익으로 처리한 세금 환급 | 4.1.3(c) | 법인세비용이 아니라 수익으로 처리한 대상조세 환급 |  |  | 순조세비용 (GIR2001), 세금에서 빼지 않은 환급세액 (GIR2407) |
-| `T09` | 법인세에서 뺀 적격 세액공제 | 3.2.4, 4.1.2(d) | 4년 안에 환급되거나 시장에서 양도할 수 있는 세액공제를 법인세비용에서 뺀 것 |  |  | 순조세비용 (GIR2001), 적격환급가능·시장양도가능 세액공제 (GIR2014), 세금에서 뺀 적격 세액공제 (GIR2403) |
-| `T10` | 수익으로 처리한 비적격 세액공제 | 3.2.4, 4.1.3(b) | 그 밖의 세액공제를 수익으로 처리한 것 |  |  | 적격환급가능·시장양도가능 세액공제 (GIR2014), 수익으로 처리한 비적격 세액공제 (GIR2406) |
-| `T11` | 적격투과 세제혜택 | 3.2.1(c) | 지분투자를 통해 받아 법인세비용을 줄인 적격투과 세제혜택 |  |  | 순조세비용 (GIR2001), 적격투과 세제혜택 (GIR2404) |
-| `T12` | 신고 후 줄어든 전기 세금 | 4.6.1 | 올해 비용에 들어 있지만 그 전 연도를 다시 계산해 반영하는 세금 감소액 |  |  | 순조세비용 (GIR2001), 신고 후 조정 (GIR2410) |
-| `T17` | 기타포괄손익에 인식한 세금 | 4.1.1(c) | 필라2 소득에 들어가는 자본 항목에 대한 당기·이연법인세 |  | 선택. 이연법인세면 적용한 세율 (%) | 자본·기타포괄손익에 인식한 세금 (GIR2417) |
-| `T21` | 고정사업장 소득에 대한 세금 | 4.3.2(a) | 본점이 낸 세금을 상대 그룹사로 적은 고정사업장의 대상조세로 | 선택. 줄의 일부만 옮기면 그 금액 |  | 순조세비용 (GIR2001) |
-| `T22` | 세무상 투과기업 소득에 대한 세금 | 4.3.2(b) | 투과기업이 낸 세금을 상대 그룹사로 적은 투자자의 대상조세로 | 선택. 줄의 일부만 옮기면 그 금액 |  | 순조세비용 (GIR2001) |
-| `T23` | CFC 과세 | 4.3.2(c) | 주주가 피지배외국법인 과세로 낸 세금을 그 법인의 대상조세로. 수동소득 한도(4.3.3) 안의 금액만 옮깁니다 | 선택. 줄의 일부만 옮기면 그 금액 |  | 순조세비용 (GIR2001) |
-| `T24` | 혼성기업 소득에 대한 세금 | 4.3.2(d) | 투자자가 낸 세금을 혼성기업의 대상조세로. 수동소득 한도(4.3.3) 안의 금액만 옮깁니다 | 선택. 줄의 일부만 옮기면 그 금액 |  | 순조세비용 (GIR2001) |
-| `T28` | 본점으로 보내는 고정사업장의 세금 | 4.3.4 | 결손이 본점 소득에서 빠진 고정사업장의 세금을 본점의 대상조세로 | 선택. 줄의 일부만 옮기면 그 금액 |  | 순조세비용 (GIR2001) |
-| `D00` | 이연법인세 | 4.4.1 | 일시적차이의 발생과 소멸 |  | **필수**. 적용한 세율 (%). 15%를 넘으면 15%로 다시 계산합니다 | 순조세비용 (GIR2001), 총이연법인세조정금액 (GIR2416) |
-| `D10` | 결손금 이연법인세자산 | 4.4.3 | 글로벌최저한세 결손에서 생긴 이연법인세자산 |  | **필수**. 적용한 세율 (%). 15%보다 낮아도 15%로 다시 계산합니다 | 순조세비용 (GIR2001), 총이연법인세조정금액 (GIR2416) |
-| `D01` | 제외소득 관련 이연법인세 | 4.4.1(a) | 필라2 소득에서 빠지는 항목의 이연법인세 |  |  | 제외소득 관련 이연법인세 (GIR2501) |
-| `D02` | 부인된 발생액 | 4.4.1(b) | 불확실한 세무처리와 그룹사 배당 예정분의 이연법인세 |  |  | 부인된 발생액 (GIR2502) |
-| `D03` | 미청구 발생액 | 4.4.1(b) | 5년 안에 내지 않을 이연법인세부채 중 청구하지 않기로 선택한 것 |  |  | 미청구 발생액 (GIR2503) |
-| `D04` | 평가·인식 조정 | 4.4.1(c) | 이연법인세자산의 실현 가능성을 다시 평가한 금액 |  |  | 평가·인식 조정 (GIR2504) |
-| `D05` | 세율 변경 재측정 | 4.4.1(d) | 세율이 바뀌어 다시 잰 금액 |  |  | 세율 변경에 따른 재측정 (GIR2505) |
-| `D06` | 세액공제의 발생과 사용 | 4.4.1(e) | 이월세액공제의 이연법인세자산 |  |  | 세액공제의 발생과 사용 (GIR2506) |
-| `D08` | 부인·미청구 발생액의 납부 | 4.4.2(a) | D02나 D03으로 뺐던 금액을 올해 내서 되돌아간 이연법인세 |  |  | 부인·미청구 발생액의 납부 (GIR2508) |
-| `D09` | 환입했던 이연법인세부채의 납부 | 4.4.2(b) | 4.4.4에 따라 환입했던 부채를 올해 내서 되돌아간 이연법인세 |  |  | 환입된 이연법인세부채의 납부 (GIR2509) |
-| `W01` | 적격 인건비 | 5.3.3 | 회사 소재지국에서 일한 직원의 급여 |  |  | 계산 방식만 바뀜 |
-| `A01` | 재평가로 늘어난 유형자산 | 5.3.4 | 재평가로 늘어난 유형자산 |  |  | 계산 방식만 바뀜 |
-<!-- /codes -->
-
-아래 계정의 줄은 태그가 없으면 검토 필요로 나옵니다. 나머지 계정은 비워 두어도 됩니다.
-
-- 그룹 밖 회사에서 받은 배당금수익, 금융자산 평가·처분손익
-- 급여, 이연법인세비용, 기타포괄손익, 이익잉여금 직접 조정
-- 그룹사가 상대인 당기법인세
-
-계정만으로 처리가 정해지면 줄마다 붙이지 말고 계정 매핑에 기본 태그를 정합니다. 원장에 태그가 있으면 원장의 태그가 우선합니다.
-
-## 파일
-
-엑셀 파일 하나에 시트를 모두 담거나, 시트마다 CSV(UTF-8 또는 EUC-KR) 하나로 만듭니다. 첫 줄은 열 이름이고 순서는 상관없습니다. 양식은 앱의 **인터페이스** 화면에서 내려받습니다.
-
-- 금액은 회사 통화로, 차변은 양수, 대변은 음수입니다.
-- 기초 이월은 전표가 아니므로 빼고 시산표의 기초잔액으로 보냅니다.
-- 전표를 보낸 회사는 시산표와 맞춰 보고, 보내지 않은 회사는 시산표의 변동액으로 계산합니다.
-- 같은 전표를 다시 보내도 두 번 들어가지 않습니다.
-- 원장이 여럿 들어 있으면 어느 것을 쓸지 고르기 전에는 읽지 않습니다.
+Amounts of the trial balance are in the currency of the company, debit positive and credit negative. Amounts for a jurisdiction are in the group currency.
 
 <!-- sheets -->
-#### 원장
+#### Settings
 
-확정된 전표를 줄 단위로 모두 담습니다. 태그 세 열은 비워 두어도 됩니다.
+One value in each row. The fields are listed in the sheet Fields of the template.
 
-| 열 | 이름 | 형식 | 필수 | 설명 |
+| Column | Name | Type | Required | Note |
 | --- | --- | --- | --- | --- |
-| `company` | 회사코드 | 문자 | 필수 | 회사 시트의 회사코드와 같아야 합니다 |
-| `year` | 회계연도 | 숫자 | 필수 | 1월~12월 회계연도만 받습니다 |
-| `document` | 전표번호 | 문자 | 필수 | 회사코드, 회계연도와 함께 전표 하나를 가리킵니다 |
-| `line` | 줄번호 | 숫자 |  |  |
-| `date` | 전기일 | 날짜 | 필수 | YYYYMMDD 또는 YYYY-MM-DD |
-| `account` | 계정 | 문자 | 필수 | ERP의 계정 번호. 앞자리 0은 있어도 없어도 됩니다 |
-| `counterparty` | 상대 그룹사 | 문자 |  | 그룹 회사와의 거래면 상대 회사 ID. 연결 제거와 배당 처리에 씁니다 |
-| `amount` | 금액 | 금액 | 필수 | 회사 통화. 차변 양수, 대변 음수 |
-| `currency` | 통화 | 문자 | 필수 | 회사 통화와 같아야 합니다 |
-| `text` | 적요 | 문자 |  |  |
-| `reference` | 참조번호 | 문자 |  | 이 도구가 돌려보낸 전표를 알아보는 데 씁니다 |
-| `ledger` | 원장 구분 | 문자 |  | 회계기준별로 원장이 여럿일 때만. 연결재무제표의 회계기준으로 쓰는 원장 하나만 읽습니다 |
-| `tag` | 필라2 태그 | 문자 |  | 이 줄이 필라2에서 무엇인지. 태그표의 값이나, 회사가 연결해 둔 자기 값 |
-| `tag_amount` | 태그 금액 | 금액 |  | 일부 태그에만. 회사 통화, 이 줄의 금액과 같은 부호 규칙 |
-| `tag_rate` | 태그 세율 | 숫자 |  | 일부 태그에만. 23.1처럼 퍼센트 |
+| `field` | Field | text | yes |  |
+| `value` | Value | text |  |  |
 
-#### 시산표
+#### Tagged trial balance
 
-기초잔액을 만들고, 들어온 전표가 빠짐없는지 확인합니다. 전표가 없는 회사는 시산표의 변동액으로 계산합니다.
+The trial balance of the year. Only amounts that need a tag are split into rows of their own; every other account is one row without a tag.
 
-| 열 | 이름 | 형식 | 필수 | 설명 |
+| Column | Name | Type | Required | Note |
 | --- | --- | --- | --- | --- |
-| `company` | 회사코드 | 문자 | 필수 | 회사 시트의 회사코드와 같아야 합니다 |
-| `year` | 회계연도 | 숫자 | 필수 | 1월~12월 회계연도만 받습니다 |
-| `account` | 계정 | 문자 | 필수 | ERP의 계정 번호. 앞자리 0은 있어도 없어도 됩니다 |
-| `counterparty` | 상대 그룹사 | 문자 |  | 종속기업 투자처럼 상대 회사가 있는 잔액이면 회사 ID |
-| `opening` | 기초잔액 | 금액 | 필수 | 회사 통화. 차변 양수, 대변 음수 |
-| `closing` | 기말잔액 | 금액 | 필수 | 기초잔액과 그해 모든 기간의 합. 손익을 이익잉여금으로 마감하기 전 금액 |
-| `account_name` | 계정 이름 | 문자 |  | 계정 매핑을 고를 때 보여 줍니다 |
+| `company` | Company code | text | yes | As in the sheet Control |
+| `year` | Fiscal year | number | yes | Must be the Reporting Fiscal Year |
+| `account` | Account | text | yes | Account number of the ERP. Leading zeros do not matter |
+| `counterparty` | Counterparty | text |  | Company ID of the other group company, for transactions within the group |
+| `tag` | Tag | text |  | What the amount is for Pillar Two. Several tags are set apart by a space, such as I12 W01. A tag of the engine, or a value of your own connected in Names |
+| `opening` | Opening balance | amount |  | Currency of the company, debit positive, credit negative. Empty for income and expense |
+| `closing` | Closing balance | amount | yes | Opening balance plus the movement of the year, before income is closed to retained earnings |
+| `tag_amount` | Tag amount | amount |  | Only for some tags. Same currency and signs as the balance |
+| `tag_rate` | Tag rate | number |  | Only for some tags. A percentage such as 23.1. Amounts at different rates need rows of their own |
+| `account_name` | Account name | text |  | Shown when accounts are mapped |
 
-#### 회사
+#### Trial balance
 
-처음 한 번, 그리고 회사나 지분이 바뀔 때 올립니다. 지배회사를 먼저 적지 않아도 됩니다.
+Optional. The trial balance the ERP makes anyway. It is compared account by account with the tagged one, to find amounts lost or counted twice. It is not used in the calculation.
 
-| 열 | 이름 | 형식 | 필수 | 설명 |
+| Column | Name | Type | Required | Note |
 | --- | --- | --- | --- | --- |
-| `company` | 회사코드 | 문자 | 필수 | 원장과 시산표의 회사코드와 같아야 합니다 |
-| `company_id` | 회사 ID | 문자 |  | 원장의 상대 그룹사에 나오는 값. 비우면 회사코드를 씁니다 |
-| `company_name` | 회사명 | 문자 | 필수 |  |
-| `country` | 소재지국 | 문자 | 필수 | KR처럼 두 글자 |
-| `currency` | 회사 통화 | 문자 | 필수 | KRW처럼 세 글자 |
-| `chart` | 계정과목표 | 문자 |  | 회사마다 계정 체계가 다르면 적습니다. 매핑을 따로 관리합니다 |
-| `controller` | 직접 지배하는 회사 | 문자 |  | 회사코드. 최종모기업과 지분법 회사는 비웁니다 |
-| `holder` | 지분을 가진 회사 | 문자 |  | 비우면 직접 지배하는 회사. 여러 회사가 나눠 가지면 줄을 더 적습니다 |
-| `ratio` | 지분율 (%) | 숫자 |  | holder가 직접 가진 비율 |
-| `net_assets` | 취득일 순자산 | 금액 |  | 회사 통화. 영업권 계산에 씁니다 |
-| `investee_rate` | 취득일 회사 환율 | 숫자 |  | 그룹 통화 기준. 같은 통화면 비웁니다 |
-| `holder_rate` | 취득일 투자회사 환율 | 숫자 |  | 그룹 통화 기준. 같은 통화면 비웁니다 |
-| `kind` | 구분 | 문자 |  | UPE 최종모기업, EQUITY 지분법, EXCLUDED 제외기업, INVESTMENT 투자기업. 종속기업은 비웁니다 |
-| `employees` | 종업원 수 | 숫자 |  | 소득산입보완규칙 배분에 씁니다 |
+| `company` | Company code | text | yes | As in the sheet Control |
+| `year` | Fiscal year | number | yes | Must be the Reporting Fiscal Year |
+| `account` | Account | text | yes | Account number of the ERP. Leading zeros do not matter |
+| `closing` | Closing balance | amount | yes | Before income is closed to retained earnings |
+| `account_name` | Account name | text |  |  |
 
-#### 환율
+#### Control
 
-외화 1단위당 그룹 통화입니다. 화면에서 직접 입력해도 됩니다.
+One row for each company at the end of the year. Control is stated here and interests in Ownership, because control does not always follow the percentage held.
 
-| 열 | 이름 | 형식 | 필수 | 설명 |
+| Column | Name | Type | Required | Note |
 | --- | --- | --- | --- | --- |
-| `year` | 회계연도 | 숫자 | 필수 | 1월~12월 회계연도만 받습니다 |
-| `currency` | 통화 | 문자 | 필수 |  |
-| `average` | 평균환율 | 숫자 | 필수 |  |
-| `closing` | 기말환율 | 숫자 | 필수 |  |
+| `company` | Company code | text | yes | As in the trial balance |
+| `company_id` | Company ID | text |  | The value the trial balance uses as counterparty. Empty: the company code |
+| `company_name` | Name | text | yes | Full legal name |
+| `country` | Jurisdiction | text | yes | Two letters, such as KR |
+| `currency` | Currency | text | yes | Currency of its trial balance, three letters |
+| `chart` | Chart of accounts | text |  | Only where companies use different charts. Each has its own mapping |
+| `controller` | Controlled directly by | text |  | Company code. Empty for the UPE and for companies under the equity method |
+| `consolidation` | Consolidation | text |  | Empty: consolidated line by line, or left out only for size or materiality. `EQUITY` Equity method |
+| `kind` | Kind | text |  | Empty for an ordinary Constituent Entity. Several are set apart by a space. `UPE` Ultimate Parent Entity; `EXCLUDED` Excluded Entity; `INVESTMENT` Investment Entity; `INSURANCE` Insurance Investment Entity; `PE` Permanent Establishment; `PE_STATELESS` Permanent Establishment of paragraph (d), stateless; `FLOWTHROUGH` Flow-through Entity; `HYBRID` Hybrid Entity; `SECURITISATION` Securitisation Entity |
+| `employees` | Employees | number |  | Full-time equivalents, for the UTPR |
+| `tin` | TIN | text |  | Empty: reported as NOTIN |
+| `tin_type` | Kind of TIN | text |  | Empty: GIR3001. `GIR3001` Tax identification number; `GIR3002` Functional equivalent; `GIR3003` Agreed GIR number |
+| `excluded_type` | Kind of Excluded Entity | text |  | Only for an Excluded Entity. `GIR1001` Governmental Entity; `GIR1002` International Organisation; `GIR1003` Non-profit Organisation; `GIR1004` Pension Fund; `GIR1005` Investment Fund that is a UPE; `GIR1006` Real Estate Investment Vehicle that is a UPE; `GIR1007` Entity of Article 1.5.2(a); `GIR1008` Entity of Article 1.5.2(b) |
+| `change_date` | Date of a change | date |  | Date in the year on which its status changed. Changes of interests are taken from the dates in Ownership |
+| `prior_status` | Status before | text |  | Codes GIR701 to GIR721, set apart by a space. Empty: the same status as now, or outside the group where nobody in it held an interest |
 
-#### 계정매핑
+#### Ownership
 
-ERP 계정을 이 도구의 계정에 연결합니다. 화면에서 골라도 됩니다.
+Direct interests, one row each. The calculation uses the interests at the end of the year; interests that start or end during the year are reported as ownership changes.
 
-| 열 | 이름 | 형식 | 필수 | 설명 |
+| Column | Name | Type | Required | Note |
 | --- | --- | --- | --- | --- |
-| `chart` | 계정과목표 | 문자 |  | 회사마다 계정 체계가 다르면 적습니다. 매핑을 따로 관리합니다 |
-| `account` | 계정 | 문자 | 필수 | ERP의 계정 번호. 앞자리 0은 있어도 없어도 됩니다 |
-| `account_name` | 계정 이름 | 문자 |  |  |
-| `target` | 이 도구의 계정 | 문자 |  | 양식의 '도구 계정' 시트에 있는 코드 |
-| `default_tag` | 기본 필라2 태그 | 문자 |  | 원장에 태그가 없을 때 쓸 태그. 벌과금 계정의 I07처럼 계정만으로 정해질 때 씁니다 |
+| `holder` | Holder | text | yes | Company code, or OUTSIDE for owners outside the group. Outside owners may be left out |
+| `company` | Company held | text | yes | Company code |
+| `ratio` | Interest (%) | number | yes | Direct interest in profits, capital or reserves. A company holding its own shares names itself |
+| `start_date` | From | date |  | Empty: held since before the year |
+| `end_date` | Until | date |  | Last day held. Empty: still held |
+
+#### Exchange rates
+
+Group currency for one unit of the foreign currency.
+
+| Column | Name | Type | Required | Note |
+| --- | --- | --- | --- | --- |
+| `year` | Fiscal year | number | yes | Must be the Reporting Fiscal Year |
+| `currency` | Currency | text | yes |  |
+| `average` | Average rate | number | yes |  |
+| `closing` | Closing rate | number |  | Not used in the calculation |
+
+#### Account mapping
+
+Connects the accounts of the ERP with those of the engine. It can be done on screen as well.
+
+| Column | Name | Type | Required | Note |
+| --- | --- | --- | --- | --- |
+| `chart` | Chart of accounts | text |  | Only where companies use different charts. Each has its own mapping |
+| `account` | Account | text | yes | Account number of the ERP. Leading zeros do not matter |
+| `account_name` | Account name | text |  |  |
+| `target` | Account of the engine | text |  | A code of the sheet Engine accounts |
+| `default_tag` | Default tag | text |  | For rows without a tag, where the account alone decides, such as I07 for an account of fines |
+
+#### Brought forward and managed
+
+Figures of the year that the trial balance does not hold. Codes with C and GIR change the tax. Codes with M, the managed items, only go into the XML. The ERP keeps their history.
+
+| Column | Name | Type | Required | Note |
+| --- | --- | --- | --- | --- |
+| `item` | Item | text | yes | A code of the sheet Items |
+| `company` | Company code | text |  | For items of a company, or to name a subgroup by one of its members |
+| `country` | Jurisdiction | text |  | For items of a jurisdiction |
+| `year` | Fiscal year | number |  | Only for items by year: the year the figure belongs to |
+| `counterparty` | Counterparty | text |  | Only for items that need one |
+| `value` | Value | text | yes | Company currency for items of a company, group currency for items of a jurisdiction. Percentages such as 12.5, yes or no, or text |
+
+#### Recalculations
+
+One row for each earlier year whose effective tax rate is calculated again this year. The engine works out the Additional Current Top-up Tax. Group currency.
+
+| Column | Name | Type | Required | Note |
+| --- | --- | --- | --- | --- |
+| `country` | Jurisdiction | text | yes | Two letters, such as KR |
+| `company` | Company code | text |  | Low-taxed company that bears the tax. Needed for a subgroup, and where the jurisdiction has no Net GloBE Income this year |
+| `article` | Article | text | yes | Several are set apart by a space. `GIR2601` 3.2.6; `GIR2602` 4.4.4; `GIR2603` 4.6.1; `GIR2604` 4.6.4; `GIR2605` 7.3.5; `GIR2606` 7.3.7 |
+| `year` | Fiscal year | number | yes | The earlier year |
+| `previous_income` | Net GloBE Income as reported | amount | yes |  |
+| `previous_tax` | Adjusted Covered Taxes as reported | amount | yes |  |
+| `sbie` | Substance-based Income Exclusion of that year | amount |  |  |
+| `previous_topup` | Top-up Tax as reported | amount |  | Empty: calculated from the other figures |
+| `recalculated_income` | Net GloBE Income, recalculated | amount |  | Empty: unchanged |
+| `recalculated_tax` | Adjusted Covered Taxes, recalculated | amount | yes |  |
+
+#### Jurisdictions
+
+One row for each jurisdiction. A jurisdiction without a row is taken to have none of the rules.
+
+| Column | Name | Type | Required | Note |
+| --- | --- | --- | --- | --- |
+| `country` | Jurisdiction | text | yes | Two letters, such as KR |
+| `name` | Name | text |  |  |
+| `iir` | Income Inclusion Rule | yes |  |  |
+| `qualified_iir` | Qualified IIR | yes |  | Empty: as the column before |
+| `domestic_iir` | IIR applies to domestic companies | yes |  |  |
+| `self_iir` | IIR applies to the parent itself | yes |  |  |
+| `qualified_utpr` | Qualified UTPR | yes |  |  |
+| `qdmtt` | Qualified Domestic Minimum Top-up Tax | yes |  |  |
+| `tcsh_missed` | An earlier year went by without the Transitional CbCR Safe Harbour | yes |  |  |
+| `cbcr_revenue` | CbCR revenue | amount |  | Group currency. Empty: taken from the trial balances |
+| `cbcr_profit` | CbCR profit before tax | amount |  |  |
+| `cbcr_tax` | Simplified Covered Taxes | amount |  |  |
+| `revenue_1` | GloBE Revenue, 1st preceding year | amount |  | For the de minimis exclusion. Empty: no company there in that year |
+| `income_1` | GloBE Income, 1st preceding year | amount |  |  |
+| `fanil_1` | FANIL, 1st preceding year | amount |  |  |
+| `revenue_2` | GloBE Revenue, 2nd preceding year | amount |  |  |
+| `income_2` | GloBE Income, 2nd preceding year | amount |  |  |
+| `fanil_2` | FANIL, 2nd preceding year | amount |  |  |
+
+#### Elections
+
+One row for each election in force, or revoked not longer than four years ago. The five-year rule is checked from the years stated here, because earlier returns are not in the input.
+
+| Column | Name | Type | Required | Note |
+| --- | --- | --- | --- | --- |
+| `election` | Election | text | yes | A code of the sheet Election codes |
+| `country` | Jurisdiction | text |  | For elections of a jurisdiction |
+| `company` | Company code | text |  | For elections of a company |
+| `election_year` | Election Year | number | yes |  |
+| `revocation_year` | Revocation Year | number |  |  |
+
+#### Corrections
+
+Only for a message with corrections (GIR102). The file then holds the records listed here. The reference IDs come from the ERP, which kept them from the message before.
+
+| Column | Name | Type | Required | Note |
+| --- | --- | --- | --- | --- |
+| `section` | Section | text | yes | `FilingInfo` FilingInfo; `GeneralSection` GeneralSection; `Summary` Summary; `JurisdictionSection` JurisdictionSection; `UTPRAttribution` UTPRAttribution |
+| `country` | Jurisdiction | text |  | For Summary and JurisdictionSection |
+| `company` | Company code | text |  | For the Summary of a subgroup: one of its members |
+| `doc_type` | Document type | text |  | Empty: as in Settings. `OECD2` Corrected data; `OECD3` Deletion of data; `OECD0` Resent data (Filing Info only); `OECD12` Corrected test data; `OECD13` Deletion of test data; `OECD10` Resent test data (Filing Info only) |
+| `corr_doc_ref_id` | Reference ID of the record sent last | text | yes | The last DocRefId of the same record |
+
+#### Names
+
+Connects headings and tag values of your own with those of the engine. Not needed where your files use ours.
+
+| Column | Name | Type | Required | Note |
+| --- | --- | --- | --- | --- |
+| `sheet` | Sheet | text | yes | Name of the sheet, or tag |
+| `key` | Name in the engine | text | yes | The heading in this template, or the tags, set apart by a space |
+| `own_name` | Your name | text | yes |  |
 <!-- /sheets -->
 
-## 맞지 않는 전표
+### Settings
 
-파일 전체를 거절하지 않습니다. 맞는 전표는 넣고, 맞지 않는 전표만 이유와 함께 **검토 필요** 목록에 올립니다.
+The fields of the sheet Settings. Those with an element of `MessageSpec` or `DocSpec` exist only in the XML and not in the form of the return.
 
-| 문제 | 전표는 | 정리하는 방법 |
-| --- | --- | --- |
-| 매핑하지 않은 계정 | 장부에 넣지 않음 | 계정 매핑에 연결하면 저절로 들어갑니다 |
-| 모르는 회사코드나 상대 그룹사 | 장부에 넣지 않음 | 회사코드를 연결하거나 ERP에서 고칩니다 |
-| 차변과 대변이 맞지 않음, 전기일이나 금액을 읽을 수 없음, 통화가 다름 | 장부에 넣지 않음 | ERP나 추출 프로그램에서 고쳐 다시 올립니다 |
-| 열지 않았거나 마감한 연도 | 장부에 넣지 않음 | 연도를 열거나 마감을 취소합니다 |
-| 이미 가져온 전표의 내용이 바뀜 | 앞서 넣은 내용을 유지 | 확인하고 새 내용으로 바꿉니다 |
-| 필요한 태그가 없거나 쓸 수 없음, 태그 금액이나 세율이 없음 | **장부에 넣고** 줄만 표시 | 화면에서 태그를 고르거나 이름을 연결합니다 |
+<!-- fields -->
+| Field | Setting | While empty | Note | XML element |
+| --- | --- | --- | --- | --- |
+| `group_name` | Name of the MNE Group | **Required** |  | `FilingInfo/NameMNE` |
+| `year` | Reporting Fiscal Year | **Required** | January to December years only | `FilingInfo/Period` |
+| `currency` | Currency of the consolidated statements | **Required** | Three letters | `FilingInfo/AccountingInfo/Currency` |
+| `eur_rate` | Group currency for one euro |  | The average of December of the preceding year. Needed for euro thresholds |  |
+| `upe_tax_rate` | Nominal corporate tax rate of the UPE jurisdiction (%) |  | For the Transitional UTPR Safe Harbour |  |
+| `in_scope` | The GloBE Rules apply to the year | yes | Revenue of EUR 750 million or more in two of the four preceding years. The history is not in the input, so the company says so |  |
+| `phase_start` | Start of the initial phase of international activity |  | Only where Article 9.3 applies. It sets the UTPR to zero | `GLoBETax/InitialIntActivity/StartDate` |
+| `names_preset` | Example names of columns |  | Reads files with the names of the example as well. `sap` SAP example |  |
+| `filer` | Filing Constituent Entity | the Ultimate Parent Entity |  | `FilingInfo/FilingCE` |
+| `role` | Role of the filer | GIR401 | `GIR401` Ultimate Parent Entity; `GIR402` Designated Filing Entity; `GIR403` Designated Local Entity; `GIR404` Constituent Entity; `GIR405` Other | `FilingInfo/FilingCE/Role` |
+| `accounting_standard` | Accounting standard of the consolidated statements | **Required** |  | `FilingInfo/AccountingInfo/FAS` |
+| `statements` | Kind of consolidated statements | GIR501 | `GIR501` Paragraph (a) of the definition; `GIR502` Paragraph (b); `GIR503` Paragraph (c); `GIR504` Paragraph (d) | `FilingInfo/AccountingInfo/CFSofUPE` |
+| `additional_info` | Additional information |  |  | `FilingInfo/AdditionalInfo` |
+| `article_10_3_5` | Jurisdiction under Article 10.3.5 |  | Only for a UPE that is a Flow-through Entity required to apply a QIIR where it was created | `CorporateStructure/UPE/OtherUPE/Art10.3.5` |
+| `unreported_change` | Changes of the structure not reported because they do not affect the tax |  |  | `CorporateStructure/UnreportChangeCorpStr` |
+| `sending_entity` | Sending entity number | the TIN of the filer | For domestic filing: the number by which the tax administration knows the sender | `MessageSpec/SendingEntityIN` |
+| `transmitting_country` | Transmitting country | the jurisdiction of the filer |  | `MessageSpec/TransmittingCountry` |
+| `receiving_country` | Receiving country | the transmitting country |  | `MessageSpec/ReceivingCountry` |
+| `warning` | Warning |  | Cautionary instructions about the use of the content | `MessageSpec/Warning` |
+| `contact` | Contact |  |  | `MessageSpec/Contact` |
+| `message_type_indic` | Message type indicator | GIR101 | `GIR101` New information; `GIR102` Corrections or deletions of information sent before; `GIR103` No data to report | `MessageSpec/MessageTypeIndic` |
+| `message_ref_id` | Message reference ID | transmitting country, year, receiving country and the time | Must be unique and start with transmitting country, year and receiving country | `MessageSpec/MessageRefId` |
+| `timestamp` | Time stamp | the time the file is made | 2026-06-30T09:00:00 | `MessageSpec/Timestamp` |
+| `doc_type_indic` | Document type of the records | OECD1 | In a correction, for the records listed in Corrections without a type of their own. `OECD1` New data; `OECD2` Corrected data; `OECD3` Deletion of data; `OECD0` Resent data (Filing Info only); `OECD11` New test data; `OECD12` Corrected test data; `OECD13` Deletion of test data; `OECD10` Resent test data (Filing Info only) | `DocSpec/DocTypeIndic` |
+| `doc_ref_prefix` | Start of the document reference IDs | transmitting country, year and the time | A number is added for each record. Must be unique and start with transmitting country and year | `DocSpec/DocRefId` |
+<!-- /fields -->
 
-장부에 넣지 못한 전표는 계산에서 빠지며, 계산 화면과 신고서 화면에 몇 건이 빠졌는지 나옵니다. 모두 정리하거나 이유를 적고 제외해야 연도를 마감할 수 있습니다.
+### Corrections and deletions
 
-## 돌려보내는 전표
+A message holds either new records or corrections, never both. Five kinds of record can be corrected one by one: FilingInfo, GeneralSection, Summary, JurisdictionSection and UTPRAttribution.
 
-승인한 추가세액 전표를 회사의 계정으로 바꿔 엑셀로 내보냅니다. ERP의 업로드 양식이나 API에는 회사가 옮깁니다.
+1. Correct the input of that year and run the engine again.
+2. Set `message_type_indic` to `GIR102` and `doc_type_indic` to `OECD2`.
+3. List the records to correct in the sheet Corrections, each with the reference ID it had when it was **last** sent. `OECD3` deletes a record.
+4. FilingInfo is always listed: with `OECD0` and its last ID where it has not changed, or with `OECD2`.
+
+The file then holds only those records. A correction replaces the whole record; single values cannot be corrected on their own. To delete a record that the new input no longer produces, use the input it was made from. To cancel a message, delete all of its records. Test records (`OECD10` to `OECD13`) are for agreed test periods and cannot stand beside live ones.
+
+## Names of your own
+
+Headings and tag values may differ from ours without a change in the ERP. The sheet Names connects them: a heading with `sheet`, `key` and `own_name`, a tag value with `tag` as the sheet. One value may stand for several tags, such as `SBC-LOCAL` for `I12 W01`. A value that is not connected goes to review. [An example with the names of SAP](sap-example.md) is included.
+
+## Tags
+
+The calculation takes the amount of the row as it stands, so a reversal in the ERP takes the adjustment back as well. Codes that start with GIR are the adjustment items of the return.
+
+<!-- codes -->
+| Tag | Name | Article | Meaning | Tag amount | Tag rate | Adjustment it changes |
+| --- | --- | --- | --- | --- | --- | --- |
+| `N00` | No adjustment | – | Reviewed, and kept at the accounting amount. A dividend stays in income, current tax counts as a Covered Tax of this company, and payroll is left out of Eligible Payroll Costs |  |  | None |
+| `I02` | Excluded Dividends | 3.2.1(b) | Excluded Dividends. A dividend from a group company counts as one without a tag, except from an Investment Entity under Article 7.6 | Optional. The excluded part, where only part of the dividend is excluded |  | Excluded Dividends (GIR2002) |
+| `I03` | Excluded Equity Gain or Loss | 3.2.1(c) | Fair value and disposal gains or losses on interests that count as Excluded Equity Gain or Loss |  |  | Excluded Equity Gain or Loss (GIR2003) |
+| `I04` | Included Revaluation Method Gain or Loss | 3.2.1(d) | Revaluation of property, plant and equipment recognised in other comprehensive income |  |  | Included Revaluation Method Gain or Loss (GIR2004) |
+| `I05` | Gain or loss on a GloBE Reorganisation | 3.2.1(e), 6.3 | Gain or loss on assets and liabilities disposed of in a GloBE Reorganisation, which leaves GloBE Income | Optional. The Non-qualifying Gain or Loss that stays in income, if any |  | Gain or loss from disposition of assets and liabilities excluded under Article 6.3 (GIR2005) |
+| `I06` | Asymmetric Foreign Currency Gains or Losses | 3.2.1(f) | Foreign currency gain or loss due to a difference between the accounting and the tax functional currency | **Required**. The gain or loss measured in the tax functional currency, or 0 |  | Asymmetric Foreign Currency Gains or Losses (GIR2006) |
+| `I07` | Policy Disallowed Expenses | 3.2.1(g) | Illegal payments, and fines and penalties that are Policy Disallowed Expenses |  |  | Policy Disallowed Expenses (GIR2007) |
+| `I08` | Prior Period Errors | 3.2.1(h) | Prior-period error corrected through opening equity, for income of a year under the GloBE Rules |  |  | Prior Period Errors (GIR2008) |
+| `I09` | Changes in Accounting Principles | 3.2.1(h) | Cumulative effect of a change in accounting policy, for income of years under the GloBE Rules |  |  | Changes in Accounting Principles (GIR2009) |
+| `I10` | Accrued Pension Expenses | 3.2.1(i) | Pension expense for a Pension Fund outside the group. On a payroll account add W01 or N00, which says whether it is an Eligible Payroll Cost | **Required**. Contributions paid for it this year, with the sign of the row |  | Accrued Pension Expense (GIR2010) |
+| `I11` | Debt releases | 3.2.1 | Debt release income elected out of GloBE Income |  |  | Debt releases (GIR2011) |
+| `I12` | Stock-based compensation | 3.2.2 | Stock-based compensation expense. It counts only in jurisdictions with the election of Article 3.2.2. On a payroll account add W01 or N00 | **Required**. The amount deductible for tax, with the sign of the row, or 0 |  | Stock-based compensation (GIR2012) |
+| `I13` | Arm's length adjustment | 3.2.3 | Transaction between group companies to be restated at the arm's length price. Tag it in the books of the other company as well | **Required**. The amount at the arm's length price, with the sign of the row |  | Arm’s length adjustments (GIR2013) |
+| `I15` | Fair value and impairment, realisation method | 3.2.5 | Fair value changes, impairment and the disposal of such assets. It counts only in jurisdictions with the election of Article 3.2.5 | Optional. The gain or loss under the realisation method. Leave empty for fair value changes and impairment |  | Election for Gains and losses using realisation principle (GIR2015) |
+| `I17` | Intragroup Financing Arrangement expense | 3.2.7 | Expense of an Intragroup Financing Arrangement that may not reduce GloBE Income |  |  | Intragroup Financing Arrangement expense (GIR2017) |
+| `I19` | Taxes charged to policyholders | 3.2.9 | Income of an insurance company from charging policyholders for taxes it paid |  |  | Insurance company taxes charged to policyholders (GIR2019) |
+| `I20` | Additional and Restricted Tier One Capital distributions | 3.2.10 | Distributions on Additional or Restricted Tier One Capital taken to equity |  |  | Increase/decrease to equity attributed to Additional Tier One and Restricted Tier One Capital distributions paid/payable or received/receivable (GIR2020) |
+| `P01` | Income of a Permanent Establishment | 3.4 | Income or expense in the books of the Main Entity that belongs to the Permanent Establishment named as counterparty. On a payroll account add W01 or N00 |  |  | Only how it is calculated |
+| `T02` | Tax on excluded income | 4.1.3(a) | Current tax on income that is excluded from GloBE Income |  |  | Net Taxes Expense (GIR2001), Current tax expense on income excluded from GloBE Income or Loss (GIR2405) |
+| `T03` | Tax on a distribution, allocated to the distributing entity | 4.3.2(e) | Tax paid on receiving a dividend, moved to the Covered Taxes of the group company that paid it | Optional. The amount to move, if only part of the row |  | Net Taxes Expense (GIR2001) |
+| `T04` | Covered Taxes accrued as an expense | 4.1.2(a) | Covered Taxes recorded above profit before tax |  |  | Net Taxes Expense (GIR2001), Covered Tax accrued as an expense in the profit before taxation in the financial accounts (GIR2401) |
+| `T05` | Uncertain tax position | 4.1.3(d) | Current tax recognised for an uncertain tax position |  |  | Net Taxes Expense (GIR2001), Current tax expense related to uncertain tax position (GIR2408) |
+| `T06` | Tax not expected to be paid within three years | 4.1.3(e) | Current tax not expected to be paid within three years of the end of the year |  |  | Net Taxes Expense (GIR2001), Current tax expense not expected to be paid within three years (GIR2409) |
+| `T07` | Payment of tax on an uncertain tax position | 4.1.2(c) | Payment of tax excluded with T05 in an earlier year. Tag it on income tax payable |  |  | Covered Taxes for uncertain tax position recorded as a reduction to Covered Taxes in prior year (GIR2402) |
+| `T08` | Tax refund recorded as income | 4.1.3(c) | Refund of Covered Taxes recorded as income and not in tax expense |  |  | Net Taxes Expense (GIR2001), Covered Taxes refunded or credited (except for any Qualified Refundable Tax Credit, or Marketable Transferable Tax Credits) not treated as an adjustment to current tax expense (GIR2407) |
+| `T09` | Qualified credit recorded as a reduction of tax | 3.2.4, 4.1.2(d) | Qualified Refundable or Marketable Transferable Tax Credit that reduced current tax expense |  |  | Net Taxes Expense (GIR2001), Qualified Refundable Tax Credit or Marketable Transferable Tax Credit (GIR2014), Qualified Refundable Tax Credit or Marketable Transferable Tax Credits recorded as a reduction to current tax expense (GIR2403) |
+| `T10` | Non-qualified credit recorded as income | 3.2.4, 4.1.3(b) | Any other tax credit recorded as income |  |  | Qualified Refundable Tax Credit or Marketable Transferable Tax Credit (GIR2014), Non-Qualified Refundable Tax Credit, Non-Marketable Transferable Tax Credit or Other Tax Credits not recorded as a reduction to current tax expense (GIR2406) |
+| `T11` | Qualified Flow-through Tax Benefits | 3.2.1(c) | Flow-through tax benefits of a Qualified Ownership Interest that reduced tax expense |  |  | Net Taxes Expense (GIR2001), Qualified Flow-through Tax Benefits of Qualified Ownership Interests (GIR2404) |
+| `T12` | Post-filing decrease of tax for an earlier year | 4.6.1 | Decrease in tax booked this year that is taken into account by recalculating the earlier year |  |  | Net Taxes Expense (GIR2001), Post-filing adjustments (GIR2410) |
+| `T17` | Tax recorded in equity or OCI | 4.1.1(c) | Current or deferred tax on equity items that are included in GloBE Income |  | Optional. The tax rate applied (%), if it is deferred tax | Increase or decrease in Covered Taxes recorded in equity or Other Comprehensive Income relating to amounts included in GloBE Income or Loss that will be subject to tax under local tax rules (GIR2417) |
+| `T21` | Tax on income of a Permanent Establishment | 4.3.2(a) | Tax paid by the Main Entity, moved to the Permanent Establishment named as counterparty | Optional. The amount to move, if only part of the row |  | Net Taxes Expense (GIR2001) |
+| `T22` | Tax on income of a Tax Transparent Entity | 4.3.2(b) | Tax paid by the Tax Transparent Entity, moved to the owner named as counterparty | Optional. The amount to move, if only part of the row |  | Net Taxes Expense (GIR2001) |
+| `T23` | Tax under a CFC regime | 4.3.2(c) | Tax of the owner under a Controlled Foreign Company Tax Regime, moved to that company. Only the amount within the limit for Passive Income (4.3.3) | Optional. The amount to move, if only part of the row |  | Net Taxes Expense (GIR2001) |
+| `T24` | Tax on income of a Hybrid Entity | 4.3.2(d) | Tax of the owner, moved to the Hybrid Entity. Only the amount within the limit for Passive Income (4.3.3) | Optional. The amount to move, if only part of the row |  | Net Taxes Expense (GIR2001) |
+| `T28` | Tax of a Permanent Establishment, moved to the Main Entity | 4.3.4 | Tax of a Permanent Establishment whose earlier loss reduced the income of the Main Entity | Optional. The amount to move, if only part of the row |  | Net Taxes Expense (GIR2001) |
+| `D00` | Deferred tax | 4.4.1 | Origination and reversal of temporary differences |  | **Required**. The tax rate applied (%). Above 15% it is recast to 15% | Net Taxes Expense (GIR2001), Total Deferred Tax Adjustment Amount (GIR2416) |
+| `D10` | Loss deferred tax asset | 4.4.3 | Deferred tax asset attributable to a GloBE Loss |  | **Required**. The tax rate applied (%). It is recast to 15% from below as well | Net Taxes Expense (GIR2001), Total Deferred Tax Adjustment Amount (GIR2416) |
+| `D01` | Deferred tax on excluded income | 4.4.1(a) | Deferred tax on items excluded from GloBE Income |  |  | Deferred tax expense related to items excluded from GloBE Income or Loss (GIR2501) |
+| `D02` | Disallowed Accruals | 4.4.1(b) | Deferred tax on uncertain tax positions and on expected distributions of group companies |  |  | Deferred tax expense related to Disallowed Accruals (GIR2502) |
+| `D03` | Unclaimed Accruals | 4.4.1(b) | Deferred tax liability not expected to be paid within five years and elected not to be claimed |  |  | Deferred tax expense related to Unclaimed Accruals (GIR2503) |
+| `D04` | Valuation or recognition adjustment | 4.4.1(c) | Valuation or accounting recognition adjustment of a deferred tax asset |  |  | Valuation adjustment or accounting recognition adjustment related to a deferred tax asset (GIR2504) |
+| `D05` | Re-measurement for a change of tax rate | 4.4.1(d) | Deferred tax re-measured because the tax rate changed |  |  | Deferred tax expense arising from a re-measurement related to changes in the tax rate (GIR2505) |
+| `D06` | Generation and use of tax credits | 4.4.1(e) | Deferred tax asset for tax credits carried forward. A Substitute Loss Carry-forward DTA is not excluded: tag it D10 (Commentary, para. 82.2 and 82.3) |  |  | Deferred tax expense related to the generation and use of tax credits (GIR2506) |
+| `D08` | Disallowed or Unclaimed Accruals paid | 4.4.2(a) | Reversal of an Unclaimed Accrual excluded with D03, paid this year. The reversal of a Disallowed Accrual carries D02 like its increase (Commentary, para. 83) |  |  | Disallowed Accruals or Unclaimed Accruals paid during the fiscal year (GIR2508) |
+| `D09` | Recaptured Deferred Tax Liability paid | 4.4.2(b) | Reversal of a liability recaptured under Article 4.4.4, paid this year |  |  | Recapture Deferred Tax Liability paid during the fiscal year (GIR2509) |
+| `W01` | Eligible Payroll Costs | 5.3.3 | Payroll of employees working in the jurisdiction of the company |  |  | Only how it is calculated |
+| `A01` | Revaluation of tangible assets | 5.3.4 | Increase in the carrying value of tangible assets by revaluation |  |  | Only how it is calculated |
+<!-- /codes -->
+
+Rows on these accounts are listed for review when they have no tag. Any other account may stay empty.
+
+- Dividend income from outside the group, gains and losses on financial assets
+- Payroll, deferred tax expense, other comprehensive income, direct changes of retained earnings
+- Current tax with a group company as counterparty
+
+Where the account alone decides, give it a default tag in the account mapping. A tag on the row comes first.
+
+### Several tags on one amount
+
+One amount can fall under several rules. The company attaches every tag that is true, separated by a space, and the engine decides what counts. The sequence of the tags does not matter. A pair without a rule in this table is not guessed at: it goes to review.
+
+<!-- overlaps -->
+| Tags | Together with | Result | Why | Article | Basis |
+| --- | --- | --- | --- | --- | --- |
+| I03 | I05 | I03 prevails | The transfer of an interest that is not a Portfolio Shareholding is an Excluded Equity Gain or Loss, not a GloBE Reorganisation under Article 6.3 | 3.2.1(c), 6.3 | [Stated in the rules](https://doi.org/10.1787/4377e89f-en) (Commentary, Chapter 3, para. 53 and 65) |
+| I03 | I15 | I03 prevails | A fair value change of an interest has already left income in full as Excluded Equity Gain or Loss, so the realisation method has nothing left to change | 3.2.1(c), 3.2.5 | [Derived from the rules](https://doi.org/10.1787/4377e89f-en) (Commentary, Chapter 3, para. 49 and 116) |
+| I10, I12 | W01 | Both count | The first tag changes income and W01 the Substance-based Income Exclusion. They are different inputs, so both count | 3.2.1(i), 3.2.2, 5.3.3 | [Derived from the rules](https://www.oecd.org/taxation/tax-challenges-arising-from-digitalisation-of-the-economy-global-anti-base-erosion-model-rules-pillar-two_782bac33-en.html) |
+| I10, I12, P01 | N00 | Both count | Income is adjusted by the first tag, and the payroll is left out of Eligible Payroll Costs | 5.3.3 | [Derived from the rules](https://www.oecd.org/taxation/tax-challenges-arising-from-digitalisation-of-the-economy-global-anti-base-erosion-model-rules-pillar-two_782bac33-en.html) |
+| P01 | W01 | Both count | Payroll that belongs to a Permanent Establishment is an Eligible Payroll Cost there and not of the Main Entity | 3.4, 5.3.6 | [Stated in the rules](https://www.oecd.org/taxation/tax-challenges-arising-from-digitalisation-of-the-economy-global-anti-base-erosion-model-rules-pillar-two_782bac33-en.html) |
+| P01 | I03, I05, I06, I07, I10, I11, I12, I15, I19 | Both count | A Permanent Establishment is a Constituent Entity of its own, so the income moves there first and is adjusted there | 1.3.2, 3.4 | [Derived from the rules](https://www.oecd.org/taxation/tax-challenges-arising-from-digitalisation-of-the-economy-global-anti-base-erosion-model-rules-pillar-two_782bac33-en.html) |
+| T03 | T02 | T03 prevails | Tax on a dividend from a group company leaves the recipient and moves to the Covered Taxes of the distributing company. Where the tag amount moves only a part, the rest is taken out as T02 says | 4.1.3(a), 4.3.2(e) | [Stated in the rules](https://doi.org/10.1787/4377e89f-en) (Commentary, Chapter 4, para. 11) |
+| T02 | T21, T22, T23, T24, T28 | Both count | The tax moves to the other company first, and is taken out there because it is on income excluded from GloBE Income | 4.1.3(a), 4.3.2 | [Stated in the rules](https://doi.org/10.1787/4377e89f-en) (Commentary, Chapter 4, para. 52.29) |
+| T02 | T05, T06 | T02 prevails | The same tax counts once. Tax on excluded income never becomes a Covered Tax, even when paid later, so T02 takes it out | 4.1.3, 4.1.4 | [Derived from the rules](https://doi.org/10.1787/4377e89f-en) (Commentary, Chapter 4, para. 7 and 18) |
+| T05 | T06 | T05 prevails | The same tax is taken out once. Tax on an uncertain position can be added back when paid, even after three years, so T05 takes it out | 4.1.3(d), 4.1.3(e), 4.1.4 | [Derived from the rules](https://doi.org/10.1787/4377e89f-en) (Commentary, Chapter 4, para. 16 to 18) |
+| T05, T06 | T03, T21, T22, T23, T24, T28 | The first tags prevail | Tax that is uncertain or not paid within three years would not be a Covered Tax after the move either, so it is taken out and not moved | 4.1.3(d), 4.1.3(e), 4.3.2 | [Derived from the rules](https://doi.org/10.1787/4377e89f-en) (Commentary, Chapter 4, para. 52.15 and 52.29) |
+| D10 | D00 | D10 prevails | Article 4.4.3 applies to an asset attributable to a GloBE Loss: it is recast to 15% from below as well | 4.4.1, 4.4.3 | [Stated in the rules](https://doi.org/10.1787/4377e89f-en) (Commentary, Chapter 4, para. 87) |
+| D01, D02, D03, D04, D05, D08, D09 | D00, D10 | The first tags prevail | This deferred tax is excluded in full, so nothing is left to recast at 15% | 4.4.1, 4.4.2 | [Stated in the rules](https://doi.org/10.1787/4377e89f-en) (Commentary, Chapter 4, para. 72 to 79 and 83) |
+| D06 | D00 | D06 prevails | Deferred tax on tax credits is excluded in full, so nothing is left to recast at 15% | 4.4.1(e) | [Stated in the rules](https://doi.org/10.1787/4377e89f-en) (Commentary, Chapter 4, para. 80 to 82) |
+| D01 | D02, D03, D04, D05, D06 | D01 prevails | The exclusions of Article 4.4.1 each take out the same amount in full. It is taken out once, and reported under the one that comes first in the article | 4.1.4, 4.4.1(a)~(e) | [Derived from the rules](https://doi.org/10.1787/4377e89f-en) (Commentary, Chapter 4, para. 18 and 72 to 82) |
+| D02 | D03, D04, D05, D06 | D02 prevails | The exclusions of Article 4.4.1 each take out the same amount in full. It is taken out once, and reported under the one that comes first in the article | 4.1.4, 4.4.1(a)~(e) | [Derived from the rules](https://doi.org/10.1787/4377e89f-en) (Commentary, Chapter 4, para. 18 and 72 to 82) |
+| D03 | D04, D05, D06 | D03 prevails | The exclusions of Article 4.4.1 each take out the same amount in full. It is taken out once, and reported under the one that comes first in the article | 4.1.4, 4.4.1(a)~(e) | [Derived from the rules](https://doi.org/10.1787/4377e89f-en) (Commentary, Chapter 4, para. 18 and 72 to 82) |
+| D04 | D05, D06 | D04 prevails | The exclusions of Article 4.4.1 each take out the same amount in full. It is taken out once, and reported under the one that comes first in the article | 4.1.4, 4.4.1(a)~(e) | [Derived from the rules](https://doi.org/10.1787/4377e89f-en) (Commentary, Chapter 4, para. 18 and 72 to 82) |
+| D05 | D06 | D05 prevails | The exclusions of Article 4.4.1 each take out the same amount in full. It is taken out once, and reported under the one that comes first in the article | 4.1.4, 4.4.1(a)~(e) | [Derived from the rules](https://doi.org/10.1787/4377e89f-en) (Commentary, Chapter 4, para. 18 and 72 to 82) |
+<!-- /overlaps -->
+
+"Stated in the rules" means that the source says so. "Derived from the rules" is our own reading of what the articles do to the amount. Paragraphs are those of the OECD Consolidated Commentary of 2026, counted within each chapter.
+
+## Balances brought forward and other amounts that change the tax
+
+They go in the sheet Brought forward, apart from the managed items. A tag is better where there is one, because it stays with the amount.
+
+<!-- brought -->
+| Item | Name | Article | Given for | Value | Year / counterparty | XML element | Note |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `C01` | Excess Negative Tax Expense Carry-forward brought forward | 4.1.5, 5.2.1 | jurisdiction | amount |  | `OverallComputation/ExcessNegTaxExpense/PriorYearBalance` |  |
+| `C02` | GloBE Loss Deferred Tax Asset brought forward | 4.5 | jurisdiction | amount |  | `OverallComputation/AdjustedCoveredTax/Adjustments (GIR2702)` | Counts only where the GloBE Loss Election applies |
+| `C03` | UTPR Top-up Tax of earlier years not yet collected | 2.4.2, 2.6.3 | jurisdiction | amount |  | `UTPRAttribution/Attribution/UTPRTopUpTaxCarryForward` | A UTPR jurisdiction with such an amount has a UTPR Percentage of zero, unless all of them have one |
+| `C05` | Undistributed Net GloBE Income for the Tested Year, owners' share | 7.6 | company | amount |  | `LowTaxJurisdiction/LTCE` | The Investment Entity. 15% of the amount is Top-up Tax where the Taxable Distribution Method applies |
+| `C06` | Deferred tax expense in the accounts on assets and liabilities whose GloBE carrying value differs | 4.4, 9.1 | company | amount |  | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/DiffCarryValue` | At the lower of the tax rate and 15%. It is replaced by C07 |
+| `C07` | Deferred tax expense on the same assets and liabilities by their GloBE carrying value | 4.4, 9.1 | company | amount |  | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/GLoBEValue` | At the lower of the tax rate and 15% |
+| `GIR2002` | Excluded Dividends | 3.2.1(b) | company | amount |  | `CEComputation/NetGlobeIncome/Adjustments` | Usually given by a tag |
+| `GIR2003` | Excluded Equity Gain or Loss | 3.2.1(c) | company | amount |  | `CEComputation/NetGlobeIncome/Adjustments` | Usually given by a tag |
+| `GIR2004` | Included Revaluation Method Gain or Loss | 3.2.1(d) | company | amount |  | `CEComputation/NetGlobeIncome/Adjustments` | Usually given by a tag |
+| `GIR2005` | Gain or loss from disposition of assets and liabilities excluded under Article 6.3 | 3.2.1(e), 6.3 | company | amount |  | `CEComputation/NetGlobeIncome/Adjustments` | Usually given by a tag |
+| `GIR2006` | Asymmetric Foreign Currency Gains or Losses | 3.2.1(f) | company | amount |  | `CEComputation/NetGlobeIncome/Adjustments` | Usually given by a tag |
+| `GIR2007` | Policy Disallowed Expenses | 3.2.1(g) | company | amount |  | `CEComputation/NetGlobeIncome/Adjustments` | Usually given by a tag |
+| `GIR2008` | Prior Period Errors | 3.2.1(h) | company | amount |  | `CEComputation/NetGlobeIncome/Adjustments` | Usually given by a tag |
+| `GIR2009` | Changes in Accounting Principles | 3.2.1(h) | company | amount |  | `CEComputation/NetGlobeIncome/Adjustments` | Usually given by a tag |
+| `GIR2010` | Accrued Pension Expense | 3.2.1(i) | company | amount |  | `CEComputation/NetGlobeIncome/Adjustments` | Usually given by a tag |
+| `GIR2011` | Debt releases | 3.2.1 | company | amount |  | `CEComputation/NetGlobeIncome/Adjustments` | Usually given by a tag |
+| `GIR2012` | Stock-based compensation | 3.2.2 | company | amount |  | `CEComputation/NetGlobeIncome/Adjustments` | Usually given by a tag |
+| `GIR2013` | Arm’s length adjustments | 3.2.3 | company | amount | The other group company | `CEComputation/NetGlobeIncome/Adjustments` | Usually given by a tag |
+| `GIR2014` | Qualified Refundable Tax Credit or Marketable Transferable Tax Credit | 3.2.4 | company | amount |  | `CEComputation/NetGlobeIncome/Adjustments` | Usually given by a tag |
+| `GIR2015` | Election for Gains and losses using realisation principle | 3.2.5 | company | amount |  | `CEComputation/NetGlobeIncome/Adjustments` | Usually given by a tag |
+| `GIR2016` | Election for Adjusted Asset Gain | 3.2.6 | company | amount |  | `CEComputation/NetGlobeIncome/Adjustments` | No tag gives this item |
+| `GIR2017` | Intragroup Financing Arrangement expense | 3.2.7 | company | amount | The other group company | `CEComputation/NetGlobeIncome/Adjustments` | Usually given by a tag |
+| `GIR2018` | Election for intragroup transactions in same jurisdiction | 3.2.8 | company | amount |  | `CEComputation/NetGlobeIncome/Adjustments` | No tag gives this item |
+| `GIR2019` | Insurance company taxes charged to policyholders | 3.2.9 | company | amount |  | `CEComputation/NetGlobeIncome/Adjustments` | Usually given by a tag |
+| `GIR2020` | Increase/decrease to equity attributed to Additional Tier One and Restricted Tier One Capital distributions paid/payable or received/receivable | 3.2.10 | company | amount |  | `CEComputation/NetGlobeIncome/Adjustments` | Usually given by a tag |
+| `GIR2021` | Constituent Entities joining and leaving an MNE Group | 3.2.11, 6.2 | company | amount |  | `CEComputation/NetGlobeIncome/Adjustments` | No tag gives this item |
+| `GIR2022` | Reduction of GloBE Income of the UPE that is a Flow-through Entity | 3.2.11, 7.1 | company | amount |  | `CEComputation/NetGlobeIncome/Adjustments` | No tag gives this item |
+| `GIR2023` | Reduction of GloBE Income of the UPE that is subject to a Deductible Dividend Regime | 3.2.11, 7.2 | company | amount |  | `CEComputation/NetGlobeIncome/Adjustments` | No tag gives this item |
+| `GIR2024` | Taxable Distribution Method election | 3.2.11, 7.6 | company | amount |  | `CEComputation/NetGlobeIncome/Adjustments` | No tag gives this item |
+| `GIR2025` | International Shipping Income | 3.3 | company | amount |  | `CEComputation/NetGlobeIncome/Adjustments` | No tag gives this item |
+| `GIR2026` | Transactions between Constituent Entities | 9.1.3 | company | amount |  | `CEComputation/NetGlobeIncome/Adjustments` | No tag gives this item |
+| `GIR2401` | Covered Tax accrued as an expense in the profit before taxation in the financial accounts | 4.1.2(a) | company | amount |  | `CEComputation/AdjustedCoveredTax/Adjustments` | Usually given by a tag |
+| `GIR2402` | Covered Taxes for uncertain tax position recorded as a reduction to Covered Taxes in prior year | 4.1.2(c) | company | amount |  | `CEComputation/AdjustedCoveredTax/Adjustments` | Usually given by a tag |
+| `GIR2403` | Qualified Refundable Tax Credit or Marketable Transferable Tax Credits recorded as a reduction to current tax expense | 4.1.2(d) | company | amount |  | `CEComputation/AdjustedCoveredTax/Adjustments` | Usually given by a tag |
+| `GIR2404` | Qualified Flow-through Tax Benefits of Qualified Ownership Interests | 3.2.1(c) | company | amount |  | `CEComputation/AdjustedCoveredTax/Adjustments` | Usually given by a tag |
+| `GIR2405` | Current tax expense on income excluded from GloBE Income or Loss | 4.1.3(a) | company | amount |  | `CEComputation/AdjustedCoveredTax/Adjustments` | Usually given by a tag |
+| `GIR2406` | Non-Qualified Refundable Tax Credit, Non-Marketable Transferable Tax Credit or Other Tax Credits not recorded as a reduction to current tax expense | 4.1.3(b) | company | amount |  | `CEComputation/AdjustedCoveredTax/Adjustments` | Usually given by a tag |
+| `GIR2407` | Covered Taxes refunded or credited (except for any Qualified Refundable Tax Credit, or Marketable Transferable Tax Credits) not treated as an adjustment to current tax expense | 4.1.3(c) | company | amount |  | `CEComputation/AdjustedCoveredTax/Adjustments` | Usually given by a tag |
+| `GIR2408` | Current tax expense related to uncertain tax position | 4.1.3(d) | company | amount |  | `CEComputation/AdjustedCoveredTax/Adjustments` | Usually given by a tag |
+| `GIR2409` | Current tax expense not expected to be paid within three years | 4.1.3(e) | company | amount |  | `CEComputation/AdjustedCoveredTax/Adjustments` | Usually given by a tag |
+| `GIR2410` | Post-filing adjustments | 4.6.1 | company | amount |  | `CEComputation/AdjustedCoveredTax/Adjustments` | Usually given by a tag |
+| `GIR2411` | Covered Taxes relating to Net Asset Gain or Net Asset Loss | 3.2.6 | company | amount |  | `CEComputation/AdjustedCoveredTax/Adjustments` | No tag gives this item |
+| `GIR2412` | Reduction of Covered Taxes of the UPE that is a Flow-through Entity | 7.1 | company | amount |  | `CEComputation/AdjustedCoveredTax/Adjustments` | No tag gives this item |
+| `GIR2413` | Covered Taxes for GloBE Income of the UPE that is reduced under a Deductible Dividend Regime | 7.2.2 | company | amount |  | `CEComputation/AdjustedCoveredTax/Adjustments` | No tag gives this item |
+| `GIR2414` | Deemed Distribution Tax | 7.3 | company | amount |  | `CEComputation/AdjustedCoveredTax/Adjustments` | No tag gives this item |
+| `GIR2415` | Taxable Distribution Method election | 7.6 | company | amount |  | `CEComputation/AdjustedCoveredTax/Adjustments` | No tag gives this item |
+| `GIR2417` | Increase or decrease in Covered Taxes recorded in equity or Other Comprehensive Income relating to amounts included in GloBE Income or Loss that will be subject to tax under local tax rules | 4.1.1(c) | company | amount |  | `CEComputation/AdjustedCoveredTax/Adjustments` | Usually given by a tag |
+| `GIR2501` | Deferred tax expense related to items excluded from GloBE Income or Loss | 4.4.1(a) | company | amount |  | `CEComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustment` | Usually given by a tag |
+| `GIR2502` | Deferred tax expense related to Disallowed Accruals | 4.4.1(b) | company | amount |  | `CEComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustment` | Usually given by a tag |
+| `GIR2503` | Deferred tax expense related to Unclaimed Accruals | 4.4.1(b) | company | amount |  | `CEComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustment` | Usually given by a tag |
+| `GIR2504` | Valuation adjustment or accounting recognition adjustment related to a deferred tax asset | 4.4.1(c) | company | amount |  | `CEComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustment` | Usually given by a tag |
+| `GIR2505` | Deferred tax expense arising from a re-measurement related to changes in the tax rate | 4.4.1(d) | company | amount |  | `CEComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustment` | Usually given by a tag |
+| `GIR2506` | Deferred tax expense related to the generation and use of tax credits | 4.4.1(e) | company | amount |  | `CEComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustment` | Usually given by a tag |
+| `GIR2507` | Substitute Loss Carry Forward DTA or deemed Substitute Loss Carry Forward DTA | 4.4.1(e) | company | amount |  | `CEComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustment` | No tag gives this item |
+| `GIR2508` | Disallowed Accruals or Unclaimed Accruals paid during the fiscal year | 4.4.2(a) | company | amount |  | `CEComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustment` | Usually given by a tag |
+| `GIR2509` | Recapture Deferred Tax Liability paid during the fiscal year | 4.4.2(b) | company | amount |  | `CEComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustment` | Usually given by a tag |
+| `GIR2510` | Recognition of a loss Deferred Tax Asset not included in the financials | 4.4.2(c) | company | amount |  | `CEComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustment` | No tag gives this item |
+| `GIR2511` | Deferred tax expense adjustment resulting from a reduction to a tax rate | 4.6.2 | company | amount |  | `CEComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustment` | No tag gives this item |
+| `GIR2512` | Deferred tax expense adjustment resulting from an increase to a tax rate | 4.6.3 | company | amount |  | `CEComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustment` | No tag gives this item |
+| `GIR2513` | Constituent Entities joining and leaving an MNE Group | 6.2 | company | amount |  | `CEComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustment` | No tag gives this item |
+| `GIR2514` | Deferred tax expense of the UPE that is a Flow-through Entity | 7.1 | company | amount |  | `CEComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustment` | No tag gives this item |
+| `GIR2515` | Deferred tax expense of the UPE that is subject to Deductible Dividend Regime | 7.2 | company | amount |  | `CEComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustment` | No tag gives this item |
+| `GIR2516` | Deferred tax adjustment resulting from transactions between Constituent Entities | 9.1.3 | company | amount |  | `CEComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustment` | No tag gives this item |
+<!-- /brought -->
+
+An earlier year that is calculated again (Article 5.4) has a sheet of its own, Recalculations.
+
+## Managed items
+
+They go into the XML and **do not change the calculation**. The engine takes the value of the year as it is and does not roll it forward. An item without a place in the return, for instance because the jurisdiction is under a safe harbour, is listed.
+
+<!-- managed -->
+| Item | Name | Article | Given for | Value | Year / counterparty | XML element | Note |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `M01` | Owner's investment in Qualified Ownership Interests: balance from earlier years | 3.2.1(c) | jurisdiction | amount |  | `Election/Art3.2.1.c/QualOwnerIntentBalance` |  |
+| `M02` | Owner's investment in Qualified Ownership Interests: additions | 3.2.1(c) | jurisdiction | amount |  | `Election/Art3.2.1.c/Additions` |  |
+| `M03` | Owner's investment in Qualified Ownership Interests: reductions | 3.2.1(c) | jurisdiction | amount |  | `Election/Art3.2.1.c/Reductions` |  |
+| `M04` | Owner's investment in Qualified Ownership Interests: balance outstanding | 3.2.1(c) | jurisdiction | amount |  | `Election/Art3.2.1.c/OutstandingBalance` |  |
+| `M11` | Deferred tax liabilities subject to recapture claimed in the fifth preceding year | 4.4.4 | jurisdiction | amount |  | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustments/RecaptureDeferred/DTLRFYMinus5` |  |
+| `M12` | Recaptured Deferred Tax Liability for the fifth preceding year | 4.4.4 | jurisdiction | amount |  | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustments/RecaptureDeferred/RecapDTLRFYMinus5` | Its tax effect is entered in Recalculations with Article 4.4.4 |
+| `M13` | Deferred tax liabilities subject to recapture claimed this year | 4.4.4 | jurisdiction | amount |  | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustments/RecaptureDeferred/DTLRFY` |  |
+| `M14` | Recapture accounts this year: pre-Transition Year liabilities | 4.4.4 | jurisdiction | amount |  | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustments/RecaptureDeferred/AggregateDTL/ReportingFiscalYear/AmountPreTransition` |  |
+| `M15` | Recapture accounts this year: outstanding balance | 4.4.4 | jurisdiction | amount |  | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustments/RecaptureDeferred/AggregateDTL/ReportingFiscalYear/AmountOutBalance` |  |
+| `M16` | Recapture accounts this year: unjustified balance | 4.4.4 | jurisdiction | amount |  | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustments/RecaptureDeferred/AggregateDTL/ReportingFiscalYear/AmountUnjustified` |  |
+| `M17` | Recapture accounts of the prior year: pre-Transition Year liabilities | 4.4.4 | jurisdiction | amount |  | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustments/RecaptureDeferred/AggregateDTL/PriorFiscalYear/AmountPreTransition` |  |
+| `M18` | Recapture accounts of the prior year: outstanding balance | 4.4.4 | jurisdiction | amount |  | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustments/RecaptureDeferred/AggregateDTL/PriorFiscalYear/AmountOutBalance` |  |
+| `M19` | Recapture accounts of the prior year: unjustified balance | 4.4.4 | jurisdiction | amount |  | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustments/RecaptureDeferred/AggregateDTL/PriorFiscalYear/AmountUnjustified` |  |
+| `M20` | Transition Year | 9.1 | jurisdiction | yes | The Transition Year | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Transition/Year` | Reported every year. The amounts M21 to M30 are reported in the Transition Year only |
+| `M21` | Deferred tax liabilities at the start of the Transition Year | 9.1.1 | jurisdiction | amount | The Transition Year | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Transition/DeferredTaxLiabilityStart` |  |
+| `M22` | The same liabilities recast at the Minimum Rate | 9.1.1 | jurisdiction | amount | The Transition Year | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Transition/DeferredTaxLiabilityRecast` |  |
+| `M23` | Deferred tax assets in total | 9.1.1 | jurisdiction | amount | The Transition Year | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Transition/DeferredTaxAssets/Total` |  |
+| `M24` | Deferred tax assets at the start of the Transition Year | 9.1.1 | jurisdiction | amount | The Transition Year | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Transition/DeferredTaxAssets/DeferredTaxAssetStart` |  |
+| `M25` | The same assets recast at the Minimum Rate | 9.1.1 | jurisdiction | amount | The Transition Year | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Transition/DeferredTaxAssets/DeferredTaxAssetRecast` |  |
+| `M26` | Deferred tax assets excluded under Article 9.1.2 | 9.1.2 | jurisdiction | amount | The Transition Year | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Transition/DeferredTaxAssets/DeferredTaxAssetExcluded` |  |
+| `M27` | Pre-transition transfers: net deferred tax in the accounts of the disposing company | 9.1.3 | jurisdiction | amount | The Transition Year / Jurisdiction of the disposing company | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Transition/Disposal/NetDTADTL` |  |
+| `M28` | Pre-transition transfers: GloBE carrying value of the assets | 9.1.3 | jurisdiction | amount | The Transition Year / Jurisdiction of the disposing company | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Transition/Disposal/CarryingValue` |  |
+| `M29` | Pre-transition transfers: tax paid | 9.1.3 | jurisdiction | amount | The Transition Year / Jurisdiction of the disposing company | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Transition/Disposal/TaxPaid` |  |
+| `M30` | Pre-transition transfers: net deferred tax for GloBE purposes | 9.1.3 | jurisdiction | amount | The Transition Year / Jurisdiction of the disposing company | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Transition/Disposal/DTADTL` |  |
+| `M31` | Loss carried back: deferred tax assets treated as reversed | 4.6.1 | jurisdiction | amount | The earlier year it belongs to | `OverallComputation/AdjustedCoveredTax/PostFilingAdjust/DeferTaxAsset` |  |
+| `M32` | Loss carried back: refund of Covered Taxes | 4.6.1 | jurisdiction | amount | The earlier year it belongs to | `OverallComputation/AdjustedCoveredTax/PostFilingAdjust/CoveredTaxRefund` |  |
+| `M41` | Deemed Distribution Tax Recapture Account: at the start of the year | 7.3 | jurisdiction | amount | The year of the account | `OverallComputation/AdjustedCoveredTax/DeemedDistTax/Election/Recapture/StartAmount` |  |
+| `M42` | Deemed Distribution Tax paid or used this year | 7.3 | jurisdiction | amount | The year of the account | `OverallComputation/AdjustedCoveredTax/DeemedDistTax/Election/Recapture/DDTYear-0` |  |
+| `M43` | Deemed Distribution Tax paid or used in the 1st preceding year | 7.3 | jurisdiction | amount | The year of the account | `OverallComputation/AdjustedCoveredTax/DeemedDistTax/Election/Recapture/DDTYear-1` |  |
+| `M44` | Deemed Distribution Tax paid or used in the 2nd preceding year | 7.3 | jurisdiction | amount | The year of the account | `OverallComputation/AdjustedCoveredTax/DeemedDistTax/Election/Recapture/DDTYear-2` |  |
+| `M45` | Deemed Distribution Tax paid or used in the 3rd preceding year | 7.3 | jurisdiction | amount | The year of the account | `OverallComputation/AdjustedCoveredTax/DeemedDistTax/Election/Recapture/DDTYear-3` |  |
+| `M46` | Deemed Distribution Tax Recapture Account: outstanding at the end of the year | 7.3 | jurisdiction | amount | The year of the account | `OverallComputation/AdjustedCoveredTax/DeemedDistTax/Election/Recapture/EndAmount` |  |
+| `M47` | Reduction of Adjusted Covered Taxes of earlier years | 7.3 | jurisdiction | amount |  | `OverallComputation/AdjustedCoveredTax/DeemedDistTax/Election/Reduction` | Its tax effect is entered in Recalculations with Article 7.3.5 or 7.3.7 |
+| `M48` | Incremental Top-up Tax on departure | 7.3.7 | jurisdiction | amount |  | `OverallComputation/AdjustedCoveredTax/DeemedDistTax/Election/IncrementalTopUpTax` |  |
+| `M49` | Disposition Recapture Ratio (%) | 7.3.8 | jurisdiction | percent |  | `OverallComputation/AdjustedCoveredTax/DeemedDistTax/Election/Ratio` |  |
+| `M51` | QDMTT: accounting standard | 10.1 | jurisdiction | text |  | `OverallComputation/QDMTT/FAS` | Empty: the standard of the consolidated statements |
+| `M52` | QDMTT: minimum rate, if above 15% (%) | 10.1 | jurisdiction | percent |  | `OverallComputation/QDMTT/MinRate` |  |
+| `M53` | QDMTT: basis for blending, if different from the GloBE Rules | 10.1 | jurisdiction | text |  | `OverallComputation/QDMTT/BasisforBlending` |  |
+| `M54` | QDMTT: Substance-based Income Exclusion available | 10.1 | jurisdiction | yes |  | `OverallComputation/QDMTT/SBIEAvailable` | Empty: yes |
+| `M55` | QDMTT: de minimis exclusion available | 10.1 | jurisdiction | yes |  | `OverallComputation/QDMTT/DeMinAvailable` | Empty: yes |
+| `M56` | QDMTT: currency | 10.1 | jurisdiction | text |  | `OverallComputation/QDMTT/Currency` | Three letters. Empty: the group currency |
+| `M57` | QDMTT: currency election | 10.1 | jurisdiction | code | The Election Year | `OverallComputation/QDMTT/CurrencyElection` | GIR3101 local currency, GIR3102 currency of the consolidated statements |
+| `M58` | Local currency, where the jurisdiction is computed in it | – | jurisdiction | text |  | `LocalCurrency` | Three letters |
+| `M61` | UTPR: additional cash tax expense of the year | 2.4.1 | jurisdiction | amount |  | `UTPRAttribution/Attribution/AddCashTaxExpense` | Empty: all of the tax allotted and brought forward |
+| `M71` | Accounting standard of the company, if another than that of the group | 3.1.3 | company | text |  | `CEComputation/OtherFAS` |  |
+| `M72` | Debt release election | 3.2.1 | company | yes |  | `CEComputation/Elections/Art3.2.1` | The amount itself carries tag I11 |
+| `M73` | Fair value election of Article 6.3.4: how the net amount is included | 6.3.4 | company | code | The year of the triggering event | `CEComputation/Elections/Art6.3.4` | i: in that year, ii: over five years |
+| `M74` | Taxable Distribution Method: actual and deemed distributions received | 7.6 | company | amount | The Investment Entity | `CEComputation/Elections/Art7.6/ActualDeemedDist` |  |
+| `M75` | Taxable Distribution Method: Local Creditable Tax Gross-up | 7.6 | company | amount | The Investment Entity | `CEComputation/Elections/Art7.6/LocalCreditableTaxGross` |  |
+| `M76` | Taxable Distribution Method: share of the Undistributed Net GloBE Income (%) | 7.6 | company | percent | The Investment Entity | `CEComputation/Elections/Art7.6/ShareOfUndistNetGlobeInc` |  |
+| `M81` | International Shipping Income: category | 3.3.2 | company | code |  | `CEComputation/NetGlobeIncome/IntShippingIncome/InternationalShipIncome/Category` | A code of the schema. The income itself is taken out with GIR2025 |
+| `M82` | International Shipping Income: revenue | 3.3.2 | company | amount |  | `CEComputation/NetGlobeIncome/IntShippingIncome/InternationalShipIncome/Revenue` |  |
+| `M83` | International Shipping Income: costs | 3.3.2 | company | amount |  | `CEComputation/NetGlobeIncome/IntShippingIncome/InternationalShipIncome/Costs` |  |
+| `M84` | Qualified Ancillary International Shipping Income: category | 3.3.3 | company | code |  | `CEComputation/NetGlobeIncome/IntShippingIncome/QualifiedAncShipIncome/Category` | A code of the schema |
+| `M85` | Qualified Ancillary International Shipping Income: revenue | 3.3.3 | company | amount |  | `CEComputation/NetGlobeIncome/IntShippingIncome/QualifiedAncShipIncome/Revenue` |  |
+| `M86` | Qualified Ancillary International Shipping Income: costs | 3.3.3 | company | amount |  | `CEComputation/NetGlobeIncome/IntShippingIncome/QualifiedAncShipIncome/Costs` |  |
+| `M87` | Shipping: payroll costs left out of the Substance-based Income Exclusion | 3.3.5 | company | amount |  | `CEComputation/NetGlobeIncome/IntShippingIncome/SubstanceExclusion/PayrollCosts` |  |
+| `M88` | Shipping: tangible assets left out of the Substance-based Income Exclusion | 3.3.5 | company | amount |  | `CEComputation/NetGlobeIncome/IntShippingIncome/SubstanceExclusion/TangibleAssets` |  |
+| `M89` | Shipping: Covered Taxes on the income | 3.3 | company | amount |  | `CEComputation/NetGlobeIncome/IntShippingIncome/CoveredTaxes` |  |
+<!-- /managed -->
+
+## Elections
+
+<!-- elections -->
+| Election | Article | Name | Given for | Term | Note |
+| --- | --- | --- | --- | --- | --- |
+| `3.2.2` | 3.2.2 | Stock-based compensation deducted as for tax | jurisdiction | five years | Deducts the amount allowed for tax in the jurisdiction in place of the accounting expense. |
+| `3.2.5` | 3.2.5 | Realisation method for fair value and impairment | jurisdiction | five years | Fair value and impairment gains or losses leave income, and the whole gain or loss is taken on disposal. |
+| `3.2.8` | 3.2.8 | Consolidation of intragroup transactions in a tax group | jurisdiction | five years | Eliminates transactions between companies of one jurisdiction. Enter the amount as GIR2018. |
+| `4.3.2` | 4.3.2 | No allocation of cross-border deferred tax | jurisdiction | five years | Deferred tax that would move to a company in another jurisdiction is not moved. |
+| `4.5` | 4.5 | GloBE Loss Election | jurisdiction | first return | In place of deferred tax, 15% of a loss is carried forward and added to Covered Taxes in years with income. Only with the first return that includes the jurisdiction. |
+| `3.2.6` | 3.2.6 | Aggregate Asset Gain spread over five years | jurisdiction | one year | Enter the amounts as GIR2016 and GIR2411. |
+| `4.1.5` | 4.1.5 | Excess Negative Tax Expense carry-forward | jurisdiction | one year | Where there is no income and Covered Taxes are below the expected amount, reduces later Covered Taxes in place of paying Additional Current Top-up Tax now. |
+| `4.6.1` | 4.6.1 | Immaterial decrease in Covered Taxes taken this year | jurisdiction | one year | For a decrease below EUR 1 million. Enter the decrease as GIR2410 where it is not to count this year. |
+| `5.3.1` | 5.3.1 | Substance-based Income Exclusion not applied | jurisdiction | one year | No payroll and tangible asset data are needed, but Top-up Tax may be higher. |
+| `7.3.1` | 7.3.1 | Deemed Distribution Tax election | jurisdiction | one year | For jurisdictions that tax on distribution. Enter the amount as GIR2414. |
+| `tcsh` | 8.2 | Transitional CbCR Safe Harbour | jurisdiction | one year | Top-up Tax is zero where one of the three tests on Country-by-Country Report data is passed. |
+| `5.5.1` | 5.5.1 | De minimis exclusion | jurisdiction | one year | Top-up Tax is zero where three-year average revenue is below EUR 10 million and average income below EUR 1 million. |
+| `3.2.1b` | 3.2.1(b) | Portfolio dividends included in income | entity | five years | Holding periods of shareholdings below 10% need not be tracked, but income is higher. |
+| `3.2.1c` | 3.2.1(c) | Equity Investment Inclusion Election | entity | five years | Enter the gains, losses and taxes with tags or as GIR2003 and GIR2404. |
+| `3.2.1c-fx` | 3.2.1(c) | Hedge of a net investment excluded from income | entity | five years | Foreign exchange gains or losses on hedges of equity interests. Tag them as I03. |
+| `4.4.7` | 4.4.7 | Unclaimed Accrual election | entity | one year | Deferred tax liabilities not expected to be paid within five years are not claimed. Tag them as D03. The five-year form for a whole account or category (Commentary, para. 112.3) is given here each year. |
+| `1.5.3` | 1.5.3 | Entity not treated as an Excluded Entity | entity | five years | Only for Excluded Entities under Article 1.5.2, which then enter the calculation. |
+| `7.5` | 7.5 | Investment Entity Tax Transparency Election | entity | five years | Income of the Investment Entity belongs to its owners. Recorded for the return; move the income in the trial balance. |
+| `7.6` | 7.6 | Taxable Distribution Method election | entity | five years | Income of the Investment Entity stays out of the ETR, and its dividends to other companies of the group count as income. Enter deemed distributions and the Local Creditable Tax Gross-up as GIR2024 and GIR2415, and undistributed income of the Tested Year as C05. |
+| `4.5.6` | 4.5.6 | GloBE Loss Election of a Flow-through UPE | entity | five years | For a UPE that is a Flow-through Entity. Recorded for the return, not calculated. |
+| `nmce` | 8.2 | Simplified calculations for Non-Material Constituent Entities | entity | one year | Recorded for the return, not calculated. |
+| `8.1.4` | 8.1.4 | Transitional simplified jurisdictional reporting | jurisdiction | one year | Recorded for the return, which still shows each company. |
+| `utprsh` | 8.2 | Transitional UTPR Safe Harbour | group | one year | Where the nominal rate of the UPE jurisdiction is at least 20%, its Top-up Tax is not subject to the UTPR for years up to 2025. |
+| `sbs` | 8.2 | Side-by-Side Safe Harbour | group | one year | From 2026, no Top-up Tax under the IIR and the UTPR where the UPE is in a jurisdiction with a Qualified Side-by-Side Regime. QDMTTs remain. |
+<!-- /elections -->
+
+Whether an election may be made or revoked is checked from the years stated in the input. Earlier returns are not part of it.
+
+## What does not fit
+
+| | What happens |
+| --- | --- |
+| Unknown company, account without a mapping, unknown counterparty, debits unlike credits, wrong year | The whole trial balance of that company stays out, with every reason. No XML is made |
+| Tag missing, unknown or not possible on the account, tag amount or rate missing | The amount stays in on a stated assumption and is listed. The XML can be made, with a warning |
+| Interests or control that contradict each other | No calculation until they are corrected |
+| Difference from the optional plain trial balance | Listed by account. The tagged one is used |
+
+## What comes back
+
+- **GIR as XML**, checked against the OECD schema 1.0, and the same content as a workbook.
+- **Top-up Tax entries** for each company that pays, in its own accounts and currency, less what its books already hold.
 
 <!-- posting -->
-| 열 | 이름 |
+| Column | Name |
 | --- | --- |
-| `company` | 회사코드 |
-| `date` | 전기일 |
-| `currency` | 통화 |
-| `reference` | 참조번호 |
-| `description` | 전표 적요 |
-| `line` | 줄번호 |
-| `account` | 계정 |
-| `debit` | 차변 |
-| `credit` | 대변 |
+| `company` | Company code |
+| `date` | Posting date |
+| `currency` | Currency |
+| `reference` | Reference |
+| `description` | Description |
+| `line` | Line |
+| `account` | Account |
+| `debit` | Debit |
+| `credit` | Credit |
 <!-- /posting -->
 
-참조번호(`P2-2025-84` 같은 값)는 **그대로** 올립니다. 다음에 원장을 가져올 때 이 번호로 알아보고 두 번 세지 않습니다.
+- **Figures for next year:** the balances C01 to C03 after this year, what arose and what was used, the revenue and income that the de minimis exclusion asks for, and the reference ID of every record of the XML.
 
-## 모델 입력값과의 대응
+## What the ERP has to keep
 
-모델의 입력값이 어디서 오는지 셋으로 나눴습니다.
+The engine cannot find these in the figures of one year, so the company keeps them.
 
-### 원장과 태그에서 오는 것
+- Excess Negative Tax Expense Carry-forward, GloBE Loss Deferred Tax Asset and UTPR Top-up Tax not yet collected (C01, C02, C03)
+- Undistributed Net GloBE Income of Investment Entities by Tested Year (C05)
+- GloBE carrying values of assets and liabilities that differ from the accounts (C06, C07)
+- Deferred tax liabilities by the year they arose, to recapture those not paid within five years (M11 to M19)
+- Transition Year of each jurisdiction and its deferred tax (M20 to M30)
+- Deemed Distribution Tax Recapture Accounts (M41 to M49)
+- Income, taxes and Top-up Tax as reported for each earlier year, in case it is calculated again
+- GloBE Revenue, GloBE Income and accounting profit of the two preceding years, by jurisdiction
+- Years in which the Transitional CbCR Safe Harbour was not applied
+- Election Years and Revocation Years
+- Dates of changes in ownership and status
+- Reference IDs of every message and record sent
+
+## Where each model input comes from
+
+### The tagged trial balance
 
 <!-- tagged -->
-| 입력값 | 내용 | 태그나 계정 |
+| Input | Content | Accounts or tags |
 | --- | --- | --- |
-| fanil | 회계상 순이익 | 모든 손익 계정 |
-| income-tax, defer-expense | 당기법인세비용과 이연법인세비용 | 당기법인세·이연법인세 계정, D00, D10 |
-| payroll | 적격 인건비 | W01, I10, I12 |
-| tangible | 적격 유형자산 | 유형자산 계정, A01 |
-| Def^hi, Def^lo | 이연법인세를 15%로 다시 계산한 차이 | D00, D10의 태그 세율 |
-| transfer: GIR1701 | 본점과 고정사업장 사이의 소득 (3.4) | P01 |
-| tax-transfer: GIR2301~2305, 2308 | 다른 회사의 대상조세로 옮기는 세금 (4.3.2, 4.3.4) | T21, T22, T23, T24, T03, T28 |
-| cross-border | 정상가격 조정과 그룹내 금융약정 (3.2.3, 3.2.7) | I13, I17 |
-| GIR2001 | 순조세비용 (3.2.1(a)) | 당기·이연법인세 계정, T04, T08 |
-| GIR2002 | 제외배당 (3.2.1(b)) | I02 |
-| GIR2003 | 제외지분손익 (3.2.1(c)) | I03 |
-| GIR2004 | 재평가손익 (3.2.1(d)) | I04 |
-| GIR2005 | 조직재편 자산·부채 처분손익 (3.2.1(e), 6.3) | I05 |
-| GIR2006 | 비대칭 외환손익 (3.2.1(f)) | I06 |
-| GIR2007 | 정책적 부인비용 (불법 지급, 벌금) (3.2.1(g)) | I07 |
-| GIR2008 | 전기오류 수정 (3.2.1(h)) | I08 |
-| GIR2009 | 회계정책 변경 (3.2.1(h)) | I09 |
-| GIR2010 | 발생연금비용 (3.2.1(i)) | I10 |
-| GIR2011 | 채무면제이익 (3.2.1) | I11 |
-| GIR2012 | 주식기준보상 (3.2.2) | I12 |
-| GIR2013 | 정상가격 조정 (3.2.3) | I13 |
-| GIR2014 | 적격환급가능·시장양도가능 세액공제 (3.2.4) | T09, T10 |
-| GIR2015 | 공정가치·손상 손익의 실현주의 (3.2.5) | I15 |
-| GIR2017 | 그룹내 금융약정 비용 (3.2.7) | I17 |
-| GIR2018 | 같은 나라 그룹내 거래 (3.2.8) | 같은 나라 그룹사와의 거래 줄 (상대 그룹사). 태그는 필요 없음 |
-| GIR2019 | 보험계약자에게 청구한 세금 (3.2.9) | I19 |
-| GIR2020 | 기타·제한 기본자본 분배금 (3.2.10) | I20 |
-| GIR2401 | 비용으로 처리한 대상조세 (4.1.2(a)) | T04 |
-| GIR2402 | 불확실한 세무처리 세금의 납부 (4.1.2(c)) | T07 |
-| GIR2403 | 세금에서 뺀 적격 세액공제 (4.1.2(d)) | T09 |
-| GIR2404 | 적격투과 세제혜택 (3.2.1(c)) | T11 |
-| GIR2405 | 제외소득에 대한 당기법인세 (4.1.3(a)) | T02 |
-| GIR2406 | 수익으로 처리한 비적격 세액공제 (4.1.3(b)) | T10 |
-| GIR2407 | 세금에서 빼지 않은 환급세액 (4.1.3(c)) | T08 |
-| GIR2408 | 불확실한 세무처리 관련 당기법인세 (4.1.3(d)) | T05 |
-| GIR2409 | 3년 안에 내지 않을 당기법인세 (4.1.3(e)) | T06 |
-| GIR2410 | 신고 후 조정 (4.6.1) | T12 |
-| GIR2416 | 총이연법인세조정금액 (4.1.1(b), 4.4.1) | 이연법인세 줄의 합 (D 태그) |
-| GIR2417 | 자본·기타포괄손익에 인식한 세금 (4.1.1(c)) | T17 |
-| GIR2501 | 제외소득 관련 이연법인세 (4.4.1(a)) | D01 |
-| GIR2502 | 부인된 발생액 (4.4.1(b)) | D02 |
-| GIR2503 | 미청구 발생액 (4.4.1(b)) | D03 |
-| GIR2504 | 평가·인식 조정 (4.4.1(c)) | D04 |
-| GIR2505 | 세율 변경에 따른 재측정 (4.4.1(d)) | D05 |
-| GIR2506 | 세액공제의 발생과 사용 (4.4.1(e)) | D06 |
-| GIR2508 | 부인·미청구 발생액의 납부 (4.4.2(a)) | D08 |
-| GIR2509 | 환입된 이연법인세부채의 납부 (4.4.2(b)) | D09 |
+| fanil | Financial Accounting Net Income or Loss | All income and expense accounts |
+| income-tax, defer-expense | Current and deferred tax expense | Accounts of current and deferred tax, D00, D10 |
+| payroll | Eligible Payroll Costs | W01 |
+| tangible | Eligible Tangible Assets | Accounts of tangible assets, A01 |
+| Def^hi, Def^lo | Deferred tax recast at the Minimum Rate | Tag rate of D00 and D10 |
+| transfer: GIR1701 | Income of a Main Entity and its Permanent Establishment (3.4) | P01 |
+| tax-transfer: GIR2301-2305, 2308 | Covered Taxes allocated to another company (4.3.2, 4.3.4) | T21, T22, T23, T24, T03, T28 |
+| cross-border | Arm’s length adjustments and Intragroup Financing Arrangements (3.2.3, 3.2.7) | I13, I17 with the counterparty |
+| GIR2001 | Net Taxes Expense (3.2.1(a)) | Accounts of current and deferred tax, T04, T08 |
+| GIR2002 | Excluded Dividends (3.2.1(b)) | I02 |
+| GIR2003 | Excluded Equity Gain or Loss (3.2.1(c)) | I03 |
+| GIR2004 | Included Revaluation Method Gain or Loss (3.2.1(d)) | I04 |
+| GIR2005 | Gain or loss from disposition of assets and liabilities excluded under Article 6.3 (3.2.1(e), 6.3) | I05 |
+| GIR2006 | Asymmetric Foreign Currency Gains or Losses (3.2.1(f)) | I06 |
+| GIR2007 | Policy Disallowed Expenses (3.2.1(g)) | I07 |
+| GIR2008 | Prior Period Errors (3.2.1(h)) | I08 |
+| GIR2009 | Changes in Accounting Principles (3.2.1(h)) | I09 |
+| GIR2010 | Accrued Pension Expense (3.2.1(i)) | I10 |
+| GIR2011 | Debt releases (3.2.1) | I11 |
+| GIR2012 | Stock-based compensation (3.2.2) | I12 |
+| GIR2013 | Arm’s length adjustments (3.2.3) | I13 |
+| GIR2014 | Qualified Refundable Tax Credit or Marketable Transferable Tax Credit (3.2.4) | T09, T10 |
+| GIR2015 | Election for Gains and losses using realisation principle (3.2.5) | I15 |
+| GIR2017 | Intragroup Financing Arrangement expense (3.2.7) | I17 |
+| GIR2019 | Insurance company taxes charged to policyholders (3.2.9) | I19 |
+| GIR2020 | Increase/decrease to equity attributed to Additional Tier One and Restricted Tier One Capital distributions paid/payable or received/receivable (3.2.10) | I20 |
+| GIR2401 | Covered Tax accrued as an expense in the profit before taxation in the financial accounts (4.1.2(a)) | T04 |
+| GIR2402 | Covered Taxes for uncertain tax position recorded as a reduction to Covered Taxes in prior year (4.1.2(c)) | T07 |
+| GIR2403 | Qualified Refundable Tax Credit or Marketable Transferable Tax Credits recorded as a reduction to current tax expense (4.1.2(d)) | T09 |
+| GIR2404 | Qualified Flow-through Tax Benefits of Qualified Ownership Interests (3.2.1(c)) | T11 |
+| GIR2405 | Current tax expense on income excluded from GloBE Income or Loss (4.1.3(a)) | T02 |
+| GIR2406 | Non-Qualified Refundable Tax Credit, Non-Marketable Transferable Tax Credit or Other Tax Credits not recorded as a reduction to current tax expense (4.1.3(b)) | T10 |
+| GIR2407 | Covered Taxes refunded or credited (except for any Qualified Refundable Tax Credit, or Marketable Transferable Tax Credits) not treated as an adjustment to current tax expense (4.1.3(c)) | T08 |
+| GIR2408 | Current tax expense related to uncertain tax position (4.1.3(d)) | T05 |
+| GIR2409 | Current tax expense not expected to be paid within three years (4.1.3(e)) | T06 |
+| GIR2410 | Post-filing adjustments (4.6.1) | T12 |
+| GIR2416 | Total Deferred Tax Adjustment Amount (4.1.1(b), 4.4.1) | The deferred tax rows together (D tags) |
+| GIR2417 | Increase or decrease in Covered Taxes recorded in equity or Other Comprehensive Income relating to amounts included in GloBE Income or Loss that will be subject to tax under local tax rules (4.1.1(c)) | T17 |
+| GIR2501 | Deferred tax expense related to items excluded from GloBE Income or Loss (4.4.1(a)) | D01 |
+| GIR2502 | Deferred tax expense related to Disallowed Accruals (4.4.1(b)) | D02 |
+| GIR2503 | Deferred tax expense related to Unclaimed Accruals (4.4.1(b)) | D03 |
+| GIR2504 | Valuation adjustment or accounting recognition adjustment related to a deferred tax asset (4.4.1(c)) | D04 |
+| GIR2505 | Deferred tax expense arising from a re-measurement related to changes in the tax rate (4.4.1(d)) | D05 |
+| GIR2506 | Deferred tax expense related to the generation and use of tax credits (4.4.1(e)) | D06 |
+| GIR2508 | Disallowed Accruals or Unclaimed Accruals paid during the fiscal year (4.4.2(a)) | D08 |
+| GIR2509 | Recapture Deferred Tax Liability paid during the fiscal year (4.4.2(b)) | D09 |
 <!-- /tagged -->
 
-### 회사나 그룹 자료에서 오는 것
-
-원장에 있을 수 없는 자료라 태그로 받지 않습니다.
+### Other sheets
 
 <!-- data -->
-| 입력값 | 내용 | 넣는 곳 |
+| Input | Content | Where it is entered |
 | --- | --- | --- |
-| X0, C0 | 직접 지분율과 지배관계 | 회사 시트, 법인·지분 화면 |
-| jur, cjur, pe, fte, ie, ee, upe | 소재지국과 법인의 종류 | 회사 시트, 법인·지분 화면 |
-| iir, qiir, dom-iir, qutpr, qdmtt | 국가별 제도 | 국가별 제도 화면 |
-| elections | 선택 규정과 세이프하버 | 필라2 의사결정 화면 |
-| rev, pbt, tax, d_R, d_P | 국가별보고서 숫자와 소액 기준 | 장부에서 계산하고 의사결정 화면에서 덮어씀 |
-| emp | 종업원 수 | 회사 시트 |
-| ente-prior, loss-dta | 앞 연도에서 넘어온 초과 음의 조세비용과 결손 이연법인세자산 | 앞 연도의 계산 |
-| filing, TIN, ee-type | 신고하는 회사, 납세자번호, 제외기업 종류 | 필라2 신고서 화면 |
+| X0 | Direct Ownership Interests | Ownership |
+| C0, jur, cjur, pe, fte, ie, ee, upe | Direct control, location and kind of each company | Control |
+| iir, qiir, dom-iir, qutpr, qdmtt | Rules in force | Jurisdictions |
+| rev, pbt, tax, d_R, d_P | Country-by-Country Report and de minimis figures | Jurisdictions; this year's from the trial balances where empty |
+| elections | Elections and safe harbours | Elections |
+| emp | Employees | Control |
+| ente-prior, loss-dta, utpr-carry | Balances of earlier years that change the tax | Brought forward: C01, C02, C03 |
+| def-diff | Deferred tax by GloBE carrying values | Brought forward: C06, C07 |
+| art-7.6 | Undistributed Net GloBE Income of the Tested Year | Brought forward: C05; managed items M74 to M76 |
+| recalc | Earlier years calculated again (GIR2601 to GIR2606) | Recalculations |
+| Recapture | Recapture of deferred tax liabilities (4.4.4) | Managed items M11 to M19; the tax through Recalculations |
+| ddt-* | Deemed Distribution Tax Recapture Account (7.3) | Managed items M41 to M49; the tax as GIR2414 |
+| transition, art-6.3.4 | Transition Year and fair value election | Managed items M20 to M30 and M73 |
+| ship-*, anc-* | International shipping (3.3) | Managed items M81 to M89; the income taken out as GIR2025 |
+| filing, TIN, ee-type, change | Filer, TINs, kinds of Excluded Entity, dates of changes | Settings, Control, Ownership |
+| GIR2016 | Election for Adjusted Asset Gain (3.2.6) | Brought forward: GIR2016 |
+| GIR2018 | Election for intragroup transactions in same jurisdiction (3.2.8) | Brought forward: GIR2018 |
+| GIR2021 | Constituent Entities joining and leaving an MNE Group (3.2.11, 6.2) | Brought forward: GIR2021 |
+| GIR2022 | Reduction of GloBE Income of the UPE that is a Flow-through Entity (3.2.11, 7.1) | Brought forward: GIR2022 |
+| GIR2023 | Reduction of GloBE Income of the UPE that is subject to a Deductible Dividend Regime (3.2.11, 7.2) | Brought forward: GIR2023 |
+| GIR2024 | Taxable Distribution Method election (3.2.11, 7.6) | Brought forward: GIR2024 |
+| GIR2025 | International Shipping Income (3.3) | Brought forward: GIR2025 |
+| GIR2026 | Transactions between Constituent Entities (9.1.3) | Brought forward: GIR2026 |
+| GIR2411 | Covered Taxes relating to Net Asset Gain or Net Asset Loss (3.2.6) | Brought forward: GIR2411 |
+| GIR2412 | Reduction of Covered Taxes of the UPE that is a Flow-through Entity (7.1) | Brought forward: GIR2412 |
+| GIR2413 | Covered Taxes for GloBE Income of the UPE that is reduced under a Deductible Dividend Regime (7.2.2) | Brought forward: GIR2413 |
+| GIR2414 | Deemed Distribution Tax (7.3) | Brought forward: GIR2414 |
+| GIR2415 | Taxable Distribution Method election (7.6) | Brought forward: GIR2415 |
+| GIR2507 | Substitute Loss Carry Forward DTA or deemed Substitute Loss Carry Forward DTA (4.4.1(e)) | Brought forward: GIR2507 |
+| GIR2510 | Recognition of a loss Deferred Tax Asset not included in the financials (4.4.2(c)) | Brought forward: GIR2510 |
+| GIR2511 | Deferred tax expense adjustment resulting from a reduction to a tax rate (4.6.2) | Brought forward: GIR2511 |
+| GIR2512 | Deferred tax expense adjustment resulting from an increase to a tax rate (4.6.3) | Brought forward: GIR2512 |
+| GIR2513 | Constituent Entities joining and leaving an MNE Group (6.2) | Brought forward: GIR2513 |
+| GIR2514 | Deferred tax expense of the UPE that is a Flow-through Entity (7.1) | Brought forward: GIR2514 |
+| GIR2515 | Deferred tax expense of the UPE that is subject to Deductible Dividend Regime (7.2) | Brought forward: GIR2515 |
+| GIR2516 | Deferred tax adjustment resulting from transactions between Constituent Entities (9.1.3) | Brought forward: GIR2516 |
 <!-- /data -->
 
-### 아직 출처가 없는 것
-
-여러 연도, 투자자 자료, 그룹 전체의 한도가 필요해 줄 하나의 태그로 정해지지 않거나, 계산을 아직 만들지 않은 것입니다.
+### Not yet
 
 <!-- missing -->
-| 입력값 | 내용 | 지금은 |
+| Input | Content | At present |
 | --- | --- | --- |
-| transfer: GIR1702~1704 | 투과기업 소득을 고정사업장과 투자자에게 배분 (3.5) | 계산하지 않음 |
-| tax-transfer: GIR2306, 2307, 2309 | 수동소득 한도(4.3.3)와 혼합 CFC 배분 | 계산하지 않음. T23, T24에는 한도 안의 금액을 적음 |
-| ship-*, anc-* | 국제해운소득과 부수소득의 수익, 비용, 인건비, 유형자산, 세금 (3.3) | GIR2025 금액만 필라2 조정으로 입력 |
-| upe-adj, upe-owner | 투과기업이나 배당공제제도인 최종모기업의 투자자별 차감 (7.1, 7.2) | 금액만 필라2 조정으로 입력 |
-| art-7.5, art-7.6 | 투자기업의 투과 취급과 과세분배방법 | 선택 여부만 기록 |
-| recalc | 앞 연도 실효세율의 재계산 (GIR2601~2606) | 계산하지 않음 |
-| def-diff, Recapture | 이연법인세부채의 5년 환입 (4.4.4) | 계산하지 않음 |
-| ddt-* | 간주배당세 환입 계정 (7.3) | 계산하지 않음 |
-| transition, art-6.3.4 | 전환기 이연법인세와 공정가치 조정 (9.1, 6.3.4) | 계산하지 않음 |
-| nm-rev, nm-simplified | 중요하지 않은 구성기업의 간이 계산 | 선택 여부만 기록 |
-| change | 연도 중 지분 변동 | 기록하지 않음 |
-| utpr-carry, utpr-cash | 아직 걷지 못한 소득산입보완규칙 추가세액 (2.6) | 계산하지 않음 |
-| GIR2016 | 부동산 처분이익 5년 배분 (3.2.6) | 금액만 필라2 조정으로 입력 |
-| GIR2021 | 그룹 편입·이탈 (3.2.11, 6.2) | 금액만 필라2 조정으로 입력 |
-| GIR2022 | 투과기업인 최종모기업의 소득 차감 (3.2.11, 7.1) | 금액만 필라2 조정으로 입력 |
-| GIR2023 | 배당공제제도 최종모기업의 소득 차감 (3.2.11, 7.2) | 금액만 필라2 조정으로 입력 |
-| GIR2024 | 과세분배방법 선택 (3.2.11, 7.6) | 금액만 필라2 조정으로 입력 |
-| GIR2025 | 국제해운소득 (3.3) | 금액만 필라2 조정으로 입력 |
-| GIR2026 | 전환기 이전 그룹내 자산 이전 (9.1.3) | 금액만 필라2 조정으로 입력 |
-| GIR2411 | 부동산 순처분손익 관련 세금 (3.2.6) | 금액만 필라2 조정으로 입력 |
-| GIR2412 | 투과기업인 최종모기업의 세금 차감 (7.1) | 금액만 필라2 조정으로 입력 |
-| GIR2413 | 배당공제제도 최종모기업의 세금 차감 (7.2.2) | 금액만 필라2 조정으로 입력 |
-| GIR2414 | 간주분배세 (7.3) | 금액만 필라2 조정으로 입력 |
-| GIR2415 | 과세분배방법 선택 관련 세금 (7.6) | 금액만 필라2 조정으로 입력 |
-| GIR2507 | 대체 이월결손금 이연법인세자산 (4.4.1(e)) | 금액만 필라2 조정으로 입력 |
-| GIR2510 | 인식하지 않은 결손금 이연법인세자산 (4.4.2(c)) | 금액만 필라2 조정으로 입력 |
-| GIR2511 | 세율 인하 (4.6.2) | 금액만 필라2 조정으로 입력 |
-| GIR2512 | 세율 인상 (4.6.3) | 금액만 필라2 조정으로 입력 |
-| GIR2513 | 그룹 편입·이탈 (6.2) | 금액만 필라2 조정으로 입력 |
-| GIR2514 | 투과기업인 최종모기업의 이연법인세 (7.1) | 금액만 필라2 조정으로 입력 |
-| GIR2515 | 배당공제제도 최종모기업의 이연법인세 (7.2) | 금액만 필라2 조정으로 입력 |
-| GIR2516 | 전환기 이전 그룹내 자산 이전 (9.1.3) | 금액만 필라2 조정으로 입력 |
+| transfer: GIR1702-1704 | Income of a Flow-through Entity allocated to its owners and Permanent Establishments (3.5) | Not calculated |
+| tax-transfer: GIR2306, 2307, 2309 | Limit for Passive Income (4.3.3) and Blended CFC regimes | Not calculated. With T23 and T24, enter the amount within the limit |
+| CEComputation/AdjustedFANIL/Adjustment/UPEAdjustments | Reductions of a Flow-through UPE or one under a Deductible Dividend Regime by owner (Articles 7.1, 7.2). The amounts themselves can be entered as GIR2022 and GIR2023 | Not in the return |
+| CEComputation/Elections/AggregatedReporting | Aggregated reporting of a tax consolidation group | Not in the return |
+| OverallComputation/AdjustedCoveredTax/TransBlendCFC | Taxes under a Blended CFC Tax Regime | Not in the return |
+| OverallComputation/SubstanceExclusion/PEAllocation, FTEAllocation | Substance allocated to Permanent Establishments and Flow-through Entities, by owner | Not in the return |
+| ETRComputation/Non-MaterialCE | Simplified calculations for Non-Material Constituent Entities | Not in the return |
+| JurWithTaxingRights/ReportDifference, Summary/JurWithTaxingRights/DiffDomesticTut | Differences between the GloBE Rules and domestic rules | Not in the return |
+| AdditionalDataPoint | Only on the basis of approved governmental guidance | Not in the return |
 <!-- /missing -->
 
-국제해운소득의 수익과 비용은 원장에 있으므로 태그로 받을 수 있습니다. 다만 나라 전체의 50% 한도와 신고서의 전용 항목을 함께 만들어야 해서 태그만 먼저 두지는 않았습니다.
+## Assumptions and limits
 
-## 가정과 한계
+- Fiscal years run from January to December.
+- One company code is one legal entity. A Permanent Establishment is a company of its own; its income in the books of the Main Entity carries `P01` and the counterparty. Its tangible assets are not moved.
+- The calculation uses the interests held at the end of the year. Changes during the year are reported but do not split the calculation. A company that left the group during the year is not reported.
+- The trial balance follows the accounting standard of the consolidated statements, before consolidation entries. The engine does not consolidate.
+- A tag missing on an account that normally needs none, such as a fine among other expenses, cannot be found from the form of the data.
+- GIR schema 1.0 of January 2025. Exchanges use version 2.0 from 25 June 2028, and the Side-by-Side Safe Harbour can only be reported there.
 
-- 회계연도는 1월부터 12월까지만 받습니다.
-- 회사코드 하나가 법인 하나라고 봅니다. 본점 장부에 섞인 고정사업장은 회사로 따로 등록하고, 그 손익 줄에 `P01`과 상대 그룹사를 적습니다. 고정사업장의 유형자산은 옮기지 않습니다.
-- 태그는 줄마다 하나입니다. 한 금액에 처리가 둘이면 전표에서 줄을 나눕니다.
-- 태그가 빠진 줄은 위에 적은 계정에서만 드러납니다. 벌과금처럼 평소 태그가 필요 없는 계정에서 태그가 빠지면 형식으로는 알 수 없습니다.
-- 원장은 연결재무제표의 회계기준으로 작성되어 있다고 봅니다.
-- 연결 조정은 이 도구가 다시 만듭니다. ERP의 연결 결과를 가져오지 않습니다.
-- ERP에 직접 접속하지 않고 파일로 주고받습니다.
-
-태그의 조문은 OECD 모델규정이며 [Pillar Two Portal](https://www.pillartwoportal.com/wiki/full-etr)에서 확인했습니다. 조정 항목의 번호는 OECD가 공개한 GIR XML 스키마 1.0의 것입니다.
+Articles are those of the OECD Model Rules, read with the [Consolidated Commentary of 2026](https://doi.org/10.1787/4377e89f-en).

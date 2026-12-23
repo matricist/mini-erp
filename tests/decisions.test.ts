@@ -1,12 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { readdirSync, readFileSync } from "node:fs";
-import { type Database, migrate, openPglite } from "../src/db/client.ts";
-import { elect, erase, revoke, saveJurisdictionInputs, saveYearInputs } from "../src/db/decisions.ts";
-import { effect, loadYear, pillar2, taxDue } from "../src/db/queries.ts";
-import { seed } from "../src/db/seed.ts";
-import { type ElectionKey, type ElectionRecord, inForce, refusal, revocableFrom } from "../src/lib/pillar2/elections.ts";
+/** The terms of elections, the tests of the safe harbours, and what both do to the tax of the sample group. */
+import { describe, expect, it } from "vitest";
+import { effect, type Pillar2, pillar2, taxDue, type YearData } from "../src/lib/pillar2/calculate.ts";
+import { type ElectionKey, type ElectionRecord, inForce, refusal, revocableFrom, tooSoon } from "../src/lib/pillar2/elections.ts";
 import { type Figures, groupSafeHarbour, type JurisdictionInputs, safeHarbours } from "../src/lib/pillar2/safe-harbours.ts";
 import type { Structure } from "../src/lib/pillar2/structure.ts";
+import { sample } from "../src/lib/sample.ts";
+import { type Book, run as engine } from "../src/node.ts";
+import { add, change, set } from "./pair.ts";
 
 const YEAR = 2025;
 const record = (election: ElectionKey, electionYear: number, revocationYear: number | null = null): ElectionRecord =>
@@ -18,16 +18,15 @@ describe("terms of an election", () => {
     expect([2023, 2024, 2028, 2035].map((y) => inForce(r, y))).toEqual([false, true, true, true]);
     expect(revocableFrom(r)).toBe(2029);
     expect([2028, 2029].map((y) => inForce({ ...r, revocationYear: 2029 }, y))).toEqual([true, false]);
+    expect([2028, 2029].map((y) => refusal({ ...r, revocationYear: y }, 2030) !== null)).toEqual([true, false]);
   });
   it("bars a new election for the year of the revocation and the four after it", () => {
-    const r = record("3.2.2", 2024, 2029);
-    expect([2029, 2033].map((y) => refusal("3.2.2", [r], y) !== null)).toEqual([true, true]);
-    expect(refusal("3.2.2", [r], 2034)).toBeNull();
+    const old = record("3.2.2", 2024, 2029), again = (y: number) => { const r = record("3.2.2", y); return tooSoon([old, r], r); };
+    expect([2029, 2033, 2034].map(again)).toEqual([2034, 2034, null]);
   });
-  it("makes an annual election for its own year only, and a loss election once", () => {
+  it("makes an annual election for its own year only", () => {
     expect([2025, 2026].map((y) => inForce(record("5.3.1", 2025), y))).toEqual([true, false]);
-    expect(refusal("5.3.1", [record("5.3.1", 2025)], 2026)).toBeNull();
-    expect(refusal("4.5", [record("4.5", 2024, 2026)], 2040)).toContain("한 번만");
+    expect([refusal(record("5.3.1", 2025), 2025), refusal(record("5.3.1", 2024), 2025) !== null]).toEqual([null, true]);
   });
 });
 
@@ -78,38 +77,27 @@ describe("safe harbour tests", () => {
 });
 
 describe("decisions on the sample group", () => {
-  let db: Database;
-  beforeAll(async () => { db = await openPglite(); await migrate(db); await seed(db); }, 60_000);
-  afterAll(() => db.close());
-  const read = async () => { const d = await loadYear(db, YEAR); return { d, p: pillar2(d) }; };
+  const read = (b: Book): { d: YearData; p: Pillar2; said: string } => { const r = engine(b, { now: new Date("2026-12-22T00:00:00Z") }); return { d: r.data!, p: r.result!, said: r.problems.map((x) => x.text).join("\n") }; };
   const at = (jurisdiction: string | null) => ({ jurisdiction, entityId: null });
-  const make = (election: string, jurisdiction: string | null, electionYear = YEAR) => elect(db, { election, ...at(jurisdiction), electionYear }, YEAR);
-  const last = async () => Math.max(...(await loadYear(db, YEAR)).elections.map((r) => r.id));
+  const elect = (b: Book, election: string, country: string | null, from = YEAR, more: Record<string, string | number> = {}) => add(b, "elections", { election, country, from, ...more });
 
-  it("foresees what an election does to the tax", async () => {
-    const before = await read(), foreseen = effect(before.d, before.p, "5.3.1", at("VN"));
+  it("foresees what an election does to the tax", () => {
+    const before = read(sample()), foreseen = effect(before.d, before.p, "5.3.1", at("VN")), after = read(elect(sample(), "5.3.1", "VN"));
     expect(foreseen).toBeGreaterThan(0);
-    await make("5.3.1", "VN");
-    const after = await read();
     expect(taxDue(after.p) - taxDue(before.p)).toBeCloseTo(foreseen, 0);
     expect(after.p.groups.find((g) => g.jurisdiction === "VN")!.sbie).toBe(0);
     expect(effect(after.d, after.p, "5.3.1", at("VN"))).toBeCloseTo(-foreseen, 0);
-    await erase(db, await last(), YEAR);
   });
-  it("sets the tax of a country to zero under a safe harbour it passes", async () => {
-    const before = await read();
+  it("sets the tax of a jurisdiction to zero under a safe harbour it passes", () => {
+    const before = read(sample()), b = elect(sample(), "tcsh", "VN");
     expect(before.p.groups.find((g) => g.jurisdiction === "VN")!.gross).toBeGreaterThan(0);
-    await make("tcsh", "VN");
-    expect((await read()).p.tests.find((u) => u.jurisdiction === "VN")!.tcsh).toMatchObject({ elected: true, applied: false });
-    await saveJurisdictionInputs(db, YEAR, { jurisdiction: "VN", onceOut: false, cbcrRevenue: null, cbcrProfit: 0, cbcrTax: null, revenue1: null, income1: null, revenue2: null, income2: null });
-    const after = await read();
+    expect(read(b).p.tests.find((u) => u.jurisdiction === "VN")!.tcsh).toMatchObject({ elected: true, applied: false });
+    const after = read(change(b, "countries", (c) => c.country === "VN", { cbcrProfit: 0 }));
     expect(after.p.groups.some((g) => g.jurisdiction === "VN")).toBe(false);
     expect(taxDue(after.p)).toBeLessThan(taxDue(before.p));
-    await erase(db, await last(), YEAR);
-    await db.query("delete from p2_jurisdiction_inputs");
   });
-  it("keeps the QDMTT but drops the other charges under Side-by-Side", async () => {
-    const { d } = await read(), upe = d.entities.find((e) => e.isUpe)!;
+  it("keeps the QDMTT but drops the other charges under Side-by-Side", () => {
+    const { d } = read(sample()), upe = d.entities.find((e) => e.isUpe)!;
     const later = { ...d, fiscalYear: { ...d.fiscalYear, year: 2026 }, entities: d.entities.map((e) => (e === upe ? { ...e, jurisdiction: "US" } : e)) };
     const base = pillar2(later), p = pillar2({ ...later, elections: [{ id: 1, election: "sbs" as const, ...at(null), electionYear: 2026, revocationYear: null }] });
     expect(base.iir.flat().some((x) => x > 1)).toBe(true);
@@ -117,42 +105,19 @@ describe("decisions on the sample group", () => {
     expect(p.utpr.total).toBe(0);
     expect(p.qdmttTax).toEqual(base.qdmttTax);
   });
-  it("refuses what the rules do not allow", async () => {
-    await make("3.2.2", "KR", 2024);
-    await expect(make("3.2.2", "KR")).rejects.toThrow("이미 선택");
-    await expect(revoke(db, await last(), YEAR)).rejects.toThrow("2029년부터");
-    await expect(revoke(db, await last(), 2029)).resolves.toBeUndefined();
-    await erase(db, await last(), 2029); // takes back the revocation only
-    expect((await loadYear(db, YEAR)).elections).toMatchObject([{ election: "3.2.2", electionYear: 2024, revocationYear: null }]);
-    await erase(db, await last(), YEAR);
-    await expect(make("3.2.2", null)).rejects.toThrow("국가를");
-    await expect(make("3.2.2", "FR")).rejects.toThrow("회사가 없습니다");
-    await expect(make("5.3.1", "KR", 2024)).rejects.toThrow("올해");
-    await expect(make("nothing", "KR")).rejects.toThrow("규정");
-    await expect(elect(db, { election: "1.5.3", jurisdiction: null, entityId: 1, electionYear: YEAR }, YEAR)).rejects.toThrow("제외기업");
+  it.each<[string, Book, RegExp]>([
+    ["one of an earlier year where it is annual", elect(sample(), "5.3.1", "KR", 2024), /one year at a time/], ["one revoked too early", elect(sample(), "3.2.2", "KR", 2024, { until: 2025 }), /revoked from 2029/], ["one without its jurisdiction", elect(sample(), "3.2.2", null), /jurisdiction, which is missing/],
+    ["one nobody knows", elect(sample(), "nothing", "KR"), /Unknown election/], ["one for a jurisdiction without a company", elect(sample(), "3.2.2", "FR"), /no company in FR/], ["Article 1.5.3 for an ordinary company", elect(sample(), "1.5.3", null, YEAR, { company: "1100" }), /Excluded Entity/],
+    ["the same twice", elect(elect(sample(), "3.2.2", "KR"), "3.2.2", "KR"), /there twice/],
+  ])("leaves out %s, and says so", (_, b, why) => {
+    const r = read(b);
+    expect(r.said).toMatch(why);
+    expect(r.d.elections.length).toBeLessThan(b.elections!.length);
   });
-  it("tests euro thresholds only once the rate is there", async () => {
-    await saveYearInputs(db, YEAR, { eurRate: null, upeTaxRate: null });
-    const { p } = await read();
+  it("tests euro thresholds only once the rate is there", () => {
+    const { p } = read(set(sample(), { eur_rate: null, upe_tax_rate: null }));
     expect(p.tests.every((u) => u.deMinimis.passes === null)).toBe(true);
-    expect(p.groupHarbours.utprsh.blocked).toContain("법인세율");
-    await saveYearInputs(db, YEAR, { eurRate: 1_500, upeTaxRate: 0.24 });
-    expect((await read()).p.groupHarbours.utprsh.blocked).toBeNull();
+    expect(p.groupHarbours.utprsh.blocked).toContain("nominal corporate tax rate");
+    expect(read(sample()).p.groupHarbours.utprsh.blocked).toBeNull();
   });
 });
-
-it("carries over what the earlier tables held", async () => {
-  const db = await openPglite(), dir = new URL("../supabase/migrations/", import.meta.url);
-  const files = readdirSync(dir).sort();
-  for (const f of files.filter((x) => x < "0010")) await db.exec(readFileSync(new URL(f, dir), "utf8"));
-  await db.exec(`insert into fiscal_years (year, upe_safe_harbour) values (2025, true);
-    insert into entities (code, name, currency, jurisdiction) values ('A', 'A', 'KRW', 'KR');
-    insert into jurisdiction_rules (fiscal_year, jurisdiction, name, cbcr_safe_harbour) values (2025, 'KR', 'KR', true);
-    insert into p2_elections (fiscal_year, jurisdiction, article) values (2025, 'KR', '3.2.5');
-    insert into p2_portfolio_elections (fiscal_year, entity_id) values (2025, 1);`);
-  await db.exec(readFileSync(new URL("0010_decisions.sql", dir), "utf8"));
-  expect(await db.query("select election, jurisdiction, entity_id, election_year from p2_election_records order by election")).toEqual([
-    { election: "3.2.1b", jurisdiction: null, entity_id: 1, election_year: 2025 }, { election: "3.2.5", jurisdiction: "KR", entity_id: null, election_year: 2025 },
-    { election: "tcsh", jurisdiction: "KR", entity_id: null, election_year: 2025 }, { election: "utprsh", jurisdiction: null, entity_id: null, election_year: 2025 }]);
-  await db.close();
-}, 60_000);

@@ -18,7 +18,7 @@ export function leontief(X: Matrix): Matrix {
     let p = c;
     for (let r = c + 1; r < n; r++) if (Math.abs(a[r][c]) > Math.abs(a[p][c])) p = r;
     if (Math.abs(a[p][c]) < 1e-12) {
-      throw new Error("지분 구조에 외부 주주가 없는 순환 출자가 있어 계산할 수 없습니다.");
+      throw new Error("The interests form a circle without outside owners, so they cannot be calculated.");
     }
     [a[c], a[p]] = [a[p], a[c]];
     const d = a[c][c];
