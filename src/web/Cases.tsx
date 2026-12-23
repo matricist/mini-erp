@@ -10,7 +10,7 @@ import { definition, type ElectionKey } from "../lib/pillar2/elections.ts";
 import { type Run, run as engine } from "../lib/run.ts";
 import { countryName, Current, Download, Footer, Head, href, money, percent, unitName, useResult } from "./parts.tsx";
 import { ByCompany, ByJurisdiction } from "./Result.tsx";
-import { Chart, Undrawn } from "./Structure.tsx";
+import { Chart } from "./Structure.tsx";
 
 const PARTS: [Case["part"], string, string][] = [["Structure", "Who owns whom", "Interests, control and rules that decide who pays."], ["Tags", "What an amount is", "Tags of the trial balance that change the income or the taxes, and which of them prevails."]];
 const nothing = () => {};
@@ -77,7 +77,6 @@ function CasePage({ c, at, open }: { c: Case; at: number; open: (b: Book) => voi
         {c.part === "Tags" && <Tagged run={run} book={book} />}
         <h3>Structure</h3>
         <Chart />
-        <Undrawn />
         <Rules run={run} book={book} />
                 <Payers />
         {c.part === "Tags" && <><ByJurisdiction /><p className="soft small">This table is in full EUR.</p></>}

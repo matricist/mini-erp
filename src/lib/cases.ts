@@ -162,7 +162,7 @@ export const CASES: Case[] = [
   {
     id: "shares-held-in-a-circle", part: "Structure", title: "Shares held in a circle",
     question: "Outside owners hold 18% of the holding in both variants. Why is it a Partially-Owned Parent Entity in one of them?",
-    facts: "Holding A owns Island Sub, whose Top-up Tax is 15 million, and 80% of Company B. In the second variant Company B holds 10% of Holding A, so the two companies own each other. The chart shows control only, so this interest is named below it.",
+    facts: "Holding A owns Island Sub, whose Top-up Tax is 15 million, and 80% of Company B. In the second variant Company B holds 10% of Holding A, so the two companies own each other. The chart draws control. Point at Holding A or tap it to see this interest as well.",
     variants: [{ label: "No shares held back", book: crossGroup(false) }, { label: "Company B holds 10% of Holding A", book: crossGroup(true) }],
     why: [
       "The limit of 20% counts interests held directly or indirectly by persons outside the group. Outside owners also hold 20% of Company B, and through it a part of Holding A.",

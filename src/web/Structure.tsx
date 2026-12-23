@@ -1,4 +1,5 @@
 /** Draws the group from the sheets Control and Ownership, so that a person can see whether they were entered correctly. */
+import { useState } from "react";
 import { layout, select } from "../lib/chart.ts";
 import { countryName, Head, href, NotYet, percent, useEngine, useResult } from "./parts.tsx";
 
@@ -16,10 +17,20 @@ export function Chart() {
   const nodes = select(d.entities, (id) => !hidden.has(code.get(id)!)), skipped = new Map(nodes.map((n) => [n.id, n.skipped])), { placed, columns, levels } = layout(nodes), at = new Map(placed.map((p) => [p.id, p])), index = new Map(d.entities.map((e, i) => [e.id, i]));
   const ratio = (holder: number, investee: number) => d.holdings.filter((h) => h.holderId === holder && h.investeeId === investee).reduce((a, h) => a + h.ratio, 0);
   const x = (c: number) => c * (W + GX), y = (l: number) => l * (H + GY), short = (t: string, n: number) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+  /** Direct interests of companies in the chart that do not control the company directly, by company held. They are drawn on demand. */
+  const [open, setOpen] = useState<number | null>(null), extra = new Map<number, { holderId: number; ratio: number }[]>();
+  for (const h of d.holdings) if (h.ratio > 0 && at.has(h.holderId) && at.has(h.investeeId) && d.entities[index.get(h.investeeId)!].controllerId !== h.holderId) extra.set(h.investeeId, [...(extra.get(h.investeeId) ?? []), h]);
+  const margin = extra.size ? GX : 0;
+  /** From the side of the holder through the gaps between the boxes, into the top or the bottom of the company held. */
+  const route = (holderId: number, heldId: number, k: number) => {
+    const a = at.get(holderId)!, b = at.get(heldId)!, below = b.level < a.level || b.level === 0, gutter = x(a.column) + W + GX / 2 - 4 * (k % 3), end = x(b.column) + (b.column > a.column ? W / 4 : (3 * W) / 4) - 16 * (k % 3);
+    const edge = y(b.level) + (below ? H : 0), gap = below ? edge + 14 + 5 * (k % 3) : edge - 14 - 5 * (k % 3);
+    return { d: `M${x(a.column) + W} ${y(a.level) + H / 2}H${gutter}V${gap}H${end}V${edge + (below ? 7 : -7)}`, head: below ? `M${end - 5} ${edge + 8}L${end} ${edge}L${end + 5} ${edge + 8}Z` : `M${end - 5} ${edge - 8}L${end} ${edge}L${end + 5} ${edge - 8}Z`, x: end + 8, y: gap + (below ? 14 : -5) };
+  };
   const told = (i: number) => `${d.entities[i].name}, ${countryName(d, d.entities[i].jurisdiction)}, ${status(r, i).join(", ") || "Constituent Entity"}`;
   return <>
     <div className="chart">
-      <svg width={x(columns) - GX + 2} height={y(levels) - GY + 2} role="img" aria-label={`Control chart. ${placed.map((p) => told(index.get(p.id)!)).join(". ")}.`}>
+      <svg width={x(columns) - GX + 2 + margin} height={y(levels) - GY + 2 + (levels === 1 ? margin : 0)} role={extra.size ? "group" : "img"} aria-label={`Control chart. ${placed.map((p) => told(index.get(p.id)!)).join(". ")}.`}>
         <g transform="translate(1 1)">
           {placed.map((p) => {
             const up = p.parent === null ? undefined : at.get(p.parent);
@@ -28,27 +39,28 @@ export function Chart() {
             return <g key={p.id}><path d={`M${x1} ${y1}V${mid}H${x2}V${y2}`} fill="none" stroke="var(--rule)" strokeDasharray={left ? "4 4" : undefined} /><text className="s" x={x2 + 6} y={y2 - 8}>{left ? `through ${left} hidden` : percent(ratio(p.parent!, p.id), 1)}</text></g>;
           })}
           {placed.map((p) => {
-            const i = index.get(p.id)!, e = d.entities[i], st = status(r, i), associate = e.equityMethod;
+            const i = index.get(p.id)!, e = d.entities[i], st = status(r, i), associate = e.equityMethod, more = extra.get(p.id);
+            const words = more?.map((h) => `${d.entities[index.get(h.holderId)!].name} holds ${percent(h.ratio, 1)} of ${e.name}`).join(", ");
             return (
-              <g key={p.id} transform={`translate(${x(p.column)} ${y(p.level)})`}>
-                <title>{`${told(i)} (${e.code})`}</title>
+              <g key={p.id} transform={`translate(${x(p.column)} ${y(p.level)})`} {...(more && {
+                className: "more", tabIndex: 0, role: "button", "aria-pressed": open === p.id, "aria-label": `${told(i)}. ${words}`,
+                onPointerEnter: (ev) => ev.pointerType === "mouse" && setOpen(p.id), onPointerLeave: (ev) => ev.pointerType === "mouse" && setOpen(null),
+                onClick: (ev) => (ev.nativeEvent as PointerEvent).pointerType !== "mouse" && setOpen(open === p.id ? null : p.id),
+                onFocus: (ev) => ev.currentTarget.matches(":focus-visible") && setOpen(p.id), onBlur: () => setOpen((now) => (now === p.id ? null : now)),
+              })}>
+                {!more && <title>{`${told(i)} (${e.code})`}</title>}
                 <rect width={W} height={H} rx="6" fill={s.groupUpe[i] ? "var(--accent-soft)" : "var(--card)"} stroke={s.groupUpe[i] ? "var(--accent)" : "var(--rule)"} strokeDasharray={associate ? "5 4" : undefined} />
                 <text className="t" x="12" y="23">{short(e.name, 23)}</text><text className="s" x="12" y="42">{short(countryName(d, e.jurisdiction), 20)} · {e.currency}</text><text className="s" x="12" y="61">{short(st.join(", ") || "Constituent Entity", 28)}</text>
+                {more && <g className="plus"><circle cx={W - 16} cy="16" r="8" /><path d={`M${W - 20} 16h8M${W - 16} 12v8`} /></g>}
               </g>
             );
           })}
+          {open !== null && <g className="extra">{(extra.get(open) ?? []).map((h, k) => { const l = route(h.holderId, open, k); return <g key={k}><path d={l.d} fill="none" /><path className="tip" d={l.head} /><text x={l.x} y={l.y}>{percent(h.ratio, 1)}</text></g>; })}</g>}
         </g>
       </svg>
     </div>
-    <p className="soft small">Lines show direct control, and the percentage is the direct interest of the controlling company. {nodes.some((n) => n.skipped) && "A dashed line is indirect control, through as many companies left out of the chart as it says. "}A dashed box is accounted for by the equity method.</p>
+    <p className="soft small">Lines show direct control, and the percentage is the direct interest of the controlling company. {nodes.some((n) => n.skipped) && "A dashed line is indirect control, through as many companies left out of the chart as it says. "}A dashed box is accounted for by the equity method.{extra.size > 0 && " In a box with a plus, another company of the group holds a direct interest too, without direct control. Point at the box or tap it to see the line."}</p>
   </>;
-}
-
-/** The interests the control chart cannot show: those of a holder that does not control the company directly. */
-export function Undrawn() {
-  const { data: d } = useResult()!, of = new Map(d.entities.map((e) => [e.id, e]));
-  const rest = d.holdings.filter((h) => of.get(h.investeeId)!.controllerId !== h.holderId);
-  return rest.length ? <p>Not drawn above: {rest.map((h) => `${of.get(h.holderId)!.name} holds ${percent(h.ratio, 1)} of ${of.get(h.investeeId)!.name}`).join(", ")}.</p> : null;
 }
 
 /** Who owns each company, for the page of the input, where the chart can leave companies out. */
