@@ -72,39 +72,39 @@ const rules = (articles: string) => `OECD Model Rules, ${articles}`;
 
 // ---------------------------------------------------------------- structure
 const popeGroup = (ratio: number, iir = true) => group("Minority in the holding", {
-  companies: [["P", "Parent", "KR", { kind: "UPE" }], ["H", "Holding", "NL", { by: "P" }], ["S", "Island Sub", "KY", { by: "H" }]],
+  companies: [["P", "HQ", "KR", { kind: "UPE" }], ["H", "Holding", "NL", { by: "P" }], ["S", "Island Sub", "KY", { by: "H" }]],
   holdings: [["P", "H", ratio], ["OUTSIDE", "H", 100 - ratio], ["H", "S", 100]],
   books: { S: earns(100) },
   ...(!iir && { countries: { NL: { iir: "no", qutpr: "no", qdmtt: "no" } } }),
 });
 const crossGroup = (held: boolean) => group("Shares held in a circle", {
-  companies: [["P", "Parent", "KR", { kind: "UPE" }], ["A", "Holding A", "NL", { by: "P" }], ["B", "Company B", "US", { by: "A" }], ["S", "Island Sub", "KY", { by: "A" }]],
+  companies: [["P", "HQ", "KR", { kind: "UPE" }], ["A", "Holding A", "NL", { by: "P" }], ["B", "Company B", "US", { by: "A" }], ["S", "Island Sub", "KY", { by: "A" }]],
   holdings: [["P", "A", held ? 72 : 82], ...(held ? [["B", "A", 10] as [string, string, number]] : []), ["OUTSIDE", "A", 18], ["A", "B", 80], ["OUTSIDE", "B", 20], ["A", "S", 100]],
   books: { S: earns(100) },
 });
 const directGroup = (direct: number, tangible = true) => group("One percent held directly", {
-  companies: [["P", "Parent", "US", { kind: "UPE" }], ["H", "Holding", "NL", { by: "P", employees: 50 }], ["S", "Island Sub", "KY", { by: "H" }]],
+  companies: [["P", "HQ", "US", { kind: "UPE" }], ["H", "Holding", "NL", { by: "P", employees: 50 }], ["S", "Island Sub", "KY", { by: "H" }]],
   holdings: [["P", "H", 100], ["H", "S", 80 - direct], ...(direct ? [["P", "S", direct] as [string, string, number]] : []), ["OUTSIDE", "S", 20]],
   books: { H: tangible ? [["1400", 0, { opening: 10 }]] : [], S: earns(100) },
 });
 const mocGroup = (ratio: number, taxes: [partly: number, wholly: number]) => group("Thirty or thirty-one percent", {
-  companies: [["P", "Parent", "KR", { kind: "UPE" }], ["M", "Partly owned", "PH", { by: "P" }], ["W", "Wholly owned", "PH", { by: "P" }]],
+  companies: [["P", "HQ", "KR", { kind: "UPE" }], ["M", "Partly owned", "PH", { by: "P" }], ["W", "Wholly owned", "PH", { by: "P" }]],
   holdings: [["P", "M", ratio], ["OUTSIDE", "M", 100 - ratio], ["P", "W", 100]],
   books: { M: earns(100, taxes[0]), W: earns(100, taxes[1]) },
 });
 const jvGroup = (ratio: number, more: Company[3]) => group("Half of a company", {
-  companies: [["P", "Parent", "KR", { kind: "UPE" }], ["J", "Half-owned", "PH", more], ["W", "Wholly owned", "PH", { by: "P" }]],
+  companies: [["P", "HQ", "KR", { kind: "UPE" }], ["J", "Half-owned", "PH", more], ["W", "Wholly owned", "PH", { by: "P" }]],
   holdings: [["P", "J", ratio], ["OUTSIDE", "J", 100 - ratio], ["P", "W", 100]],
   books: { J: earns(100, 5), W: earns(100, 25) },
 });
 const homeGroup = (o: Partial<Group> = {}) => group("Low tax at home", {
-  companies: [["P", "Parent", "KR", { kind: "UPE", employees: 900 }], ["G", "Germany Sub", "DE", { by: "P", employees: 100 }]],
+  companies: [["P", "HQ", "KR", { kind: "UPE", employees: 900 }], ["G", "Germany Sub", "DE", { by: "P", employees: 100 }]],
   holdings: [["P", "G", 100]],
   books: { P: [...earns(100, 10), ["1400", 0, { opening: 70 }]], G: [...earns(100, 30), ["1400", 0, { opening: 30 }]] },
   ...o, elections: [{ election: "5.3.1", country: "KR" }, ...(o.elections ?? [])],
 });
 const returnGroup = (through: boolean, o: Partial<Group> = {}) => group("Out and back again", {
-  companies: [["P", "Parent", "KR", { kind: "UPE" }], ["J", "Japan Holding", "JP", { by: "P" }], ["S", "Korea Sub", "KR", { by: through ? "J" : "P", employees: 100 }]],
+  companies: [["P", "HQ", "KR", { kind: "UPE" }], ["J", "Japan Holding", "JP", { by: "P" }], ["S", "Korea Sub", "KR", { by: through ? "J" : "P", employees: 100 }]],
   holdings: [["P", "J", 100], [through ? "J" : "P", "S", 100]],
   books: { S: [...earns(100, 5), ["1400", 0, { opening: 10 }]] },
   ...o, elections: [{ election: "5.3.1", country: "KR" }, ...(o.elections ?? [])],
@@ -113,7 +113,7 @@ const utprHarbour: Partial<Group> = { elections: [{ election: "utprsh" }], setti
 
 // ---------------------------------------------------------------- tags
 const dividendGroup = (tag?: string, base?: number) => group("Tax on a dividend", {
-  companies: [["P", "Parent", "KR", { kind: "UPE" }], ["S", "Manila Sub", "PH", { by: "P" }]],
+  companies: [["P", "HQ", "KR", { kind: "UPE" }], ["S", "Manila Sub", "PH", { by: "P" }]],
   holdings: [["P", "S", 100]],
   books: { P: [...earns(100, 24), ["4020", -80, { with: "S" }], ["5910", 12, { with: "S", tag, base }]], S: [...earns(100, 5), ["3030", 80]] },
 });
@@ -123,23 +123,23 @@ const branchGroup = (income: boolean, local: boolean, home: boolean) => group("A
   books: { P: [["4010", -200], ["5910", 40], ["4010", -100, income ? { with: "E", tag: "P01" } : {}], ["5910", 12, local ? { with: "E", tag: "T21" } : {}], ["5910", 8, home ? { with: "E", tag: "T21" } : {}]] },
 });
 const gainGroup = (gain: Amount[2], tax?: string) => group("Shares in a reorganisation", {
-  companies: [["P", "Parent", "KR", { kind: "UPE" }], ["S", "Manila Sub", "PH", { by: "P" }]],
+  companies: [["P", "HQ", "KR", { kind: "UPE" }], ["S", "Manila Sub", "PH", { by: "P" }]],
   holdings: [["P", "S", 100]],
   books: { S: [...earns(100, 16), ["4050", -100, gain], ["5910", 2, { tag: tax }]] },
 });
 const lossAssetGroup = (tag?: string) => group("A loss at nine percent", {
-  companies: [["P", "Parent", "KR", { kind: "UPE" }], ["S", "Budapest Sub", "HU", { by: "P" }]],
+  companies: [["P", "HQ", "KR", { kind: "UPE" }], ["S", "Budapest Sub", "HU", { by: "P" }]],
   holdings: [["P", "S", 100]],
   books: { S: [["1600", -9, { opening: 9 }], ["4010", -100], ["5920", 9, { tag, rate: tag ? 9 : undefined }]] },
 });
 const optionGroup = (tag: string, elected: boolean) => group("Share options", {
-  companies: [["P", "Parent", "KR", { kind: "UPE" }], ["S", "Manila Sub", "PH", { by: "P" }]],
+  companies: [["P", "HQ", "KR", { kind: "UPE" }], ["S", "Manila Sub", "PH", { by: "P" }]],
   holdings: [["P", "S", 100]],
   books: { S: [...earns(300, 19.6), ["5110", 100, { tag, base: 160 }]] },
   ...(elected && { elections: [{ election: "3.2.2", country: "PH" }] }),
 });
 const lossGroup = (asset: number, elected = false) => group("Top-up Tax on a loss", {
-  companies: [["P", "Parent", "KR", { kind: "UPE" }], ["S", "Belgrade Lab", "RS", { by: "P" }]],
+  companies: [["P", "HQ", "KR", { kind: "UPE" }], ["S", "Belgrade Lab", "RS", { by: "P" }]],
   holdings: [["P", "S", 100]],
   books: { S: [["5130", 100], ["5920", -asset, { tag: "D10", rate: 15 }]] },
   ...(elected && { elections: [{ election: "4.1.5", country: "RS" }] }),
@@ -148,10 +148,10 @@ const lossGroup = (asset: number, elected = false) => group("Top-up Tax on a los
 export const CASES: Case[] = [
   {
     id: "minority-in-the-holding", part: "Structure", title: "One more percent of minority owners",
-    question: "The parent sells one more percent of a holding company. Why does the group pay more tax and not less?",
+    question: "HQ sells one more percent of a holding company. Why does the group pay more tax and not less?",
     facts: "Only Island Sub has Top-up Tax. The holding company above it has some owners from outside the group.",
     variants: [{ label: "Outside owners hold 20%", book: popeGroup(80) }, { label: "Outside owners hold 21%", book: popeGroup(79) }, { label: "21%, and the holding's jurisdiction has no IIR", book: popeGroup(79, false) }],
-    why: ["If only the parent paid, the part of the Top-up Tax that belongs to outside owners would be lost. Once they hold more than 20%, the rules consider that too much to lose. So the holding, now a Partially-Owned Parent Entity, pays first and on its whole share."],
+    why: ["If only HQ paid, the part of the Top-up Tax that belongs to outside owners would be lost. Once they hold more than 20%, the rules consider that too much to lose. So the holding, now a Partially-Owned Parent Entity, pays first and on its whole share."],
     look: ["The change isn't gradual. Up to 20% the outside owners' part isn't charged at all, and one percent later all of it is."],
     sources: [rules("Articles 2.1.3, 2.1.4 and 2.3, and Article 10.1, Partially-Owned Parent Entity"), commentary("Chapter 2", "7 to 9 and 21")],
   },
@@ -161,30 +161,30 @@ export const CASES: Case[] = [
     facts: "Holding A owns Island Sub, the only company with Top-up Tax, and 80% of Company B. In the second variant Company B also holds 10% of Holding A. To see that interest in the chart, point at Holding A or tap it.",
     variants: [{ label: "No shares held back", book: crossGroup(false) }, { label: "Company B holds 10% of Holding A", book: crossGroup(true) }],
     why: ["The 20% limit also counts what outside owners hold indirectly, and they own 20% of Company B. One round through Company B adds 20% × 10%, which makes exactly 20% and is still within the limit. But Company B's stake leads back to Company B itself. If you follow the circle all the way, you get 20% / (1 − 80% × 10%) = 21.7%, which is over the limit."],
-    look: ["We found nothing in the Commentary about companies that own each other. Following the circle all the way is how the model behind this engine reads the rule. If you stopped after one round, only the parent would pay."],
+    look: ["We found nothing in the Commentary about companies that own each other. Following the circle all the way is how the model behind this engine reads the rule. If you stopped after one round, only HQ would pay."],
     sources: [rules("Article 10.1, Partially-Owned Parent Entity, paragraph (b)"), "OECD Pillar Two DX model, Taxing Rights Model, Ownership Interest"],
   },
   {
-    id: "one-percent-held-directly", part: "Structure", title: "One percent held directly by the parent",
-    question: "The parent takes 1% of the low-taxed company out of the holding. Why does this bring the whole share of outside owners into charge?",
-    facts: "The parent's jurisdiction has no IIR, but the Netherlands has both an IIR and a UTPR. In every variant the group owns 80% of Island Sub, the only company with Top-up Tax, and outside owners hold the other 20%.",
+    id: "one-percent-held-directly", part: "Structure", title: "One percent held directly by HQ",
+    question: "HQ takes 1% of the low-taxed company out of the holding. Why does this bring the whole share of outside owners into charge?",
+    facts: "HQ's jurisdiction has no IIR, but the Netherlands has both an IIR and a UTPR. In every variant the group owns 80% of Island Sub, the only company with Top-up Tax, and outside owners hold the other 20%.",
     variants: [
-      { label: "The holding owns all 80%", book: directGroup(0) }, { label: "The holding owns 79%, the parent 1%", book: directGroup(1) },
+      { label: "The holding owns all 80%", book: directGroup(0) }, { label: "The holding owns 79%, HQ 1%", book: directGroup(1) },
       { label: "The same, but no tangible assets in a UTPR jurisdiction", book: directGroup(1, false) },
     ],
-    why: ["The UTPR stays out only if every ownership chain from the parent down to Island Sub has a company on it that applies a Qualified IIR (Article 2.5.2). The parent's direct 1% is a chain without one. The UTPR then takes the full Top-up Tax less what the IIR has charged (Article 2.5.3), so it also collects the outside owners' part. The Commentary accepts this because it keeps the UTPR simple."],
+    why: ["The UTPR stays out only if every ownership chain from HQ down to Island Sub has a company on it that applies a Qualified IIR (Article 2.5.2). HQ's direct 1% is a chain without one. The UTPR then takes the full Top-up Tax less what the IIR has charged (Article 2.5.3), so it also collects the outside owners' part. The Commentary accepts this because it keeps the UTPR simple."],
     look: ["In the third variant, the tangible assets half of the UTPR key is 0/0. The OECD rules don't cover this. The UK uses employees alone, or tangible assets alone if there are no employees, and the engine follows that. If both are zero, there is no answer."],
     sources: [rules("Articles 2.5.2, 2.5.3 and 2.6.1"), commentary("Chapter 2", "72 to 78 and 83"), "HMRC, Multinational Top-up Tax manual, MTT62320"],
   },
   {
     id: "thirty-or-thirty-one-percent", part: "Structure", title: "Thirty or thirty-one percent",
     question: "Two companies in one jurisdiction average exactly 15%. When does the average stop helping?",
-    facts: "The parent controls two companies in the same jurisdiction. It owns 30% or 31% of one and all of the other. Each earns 100 million, but one pays 5% tax and the other 25%.",
+    facts: "HQ controls two companies in the same jurisdiction. It owns 30% or 31% of one and all of the other. Each earns 100 million, but one pays 5% tax and the other 25%.",
     variants: [
       { label: "31% held, taxed at 5%", book: mocGroup(31, [5, 25]) }, { label: "30% held, taxed at 5%", book: mocGroup(30, [5, 25]) }, { label: "30% held, taxed at 25%", book: mocGroup(30, [25, 5]) },
     ],
-    why: ["When the parent owns so little, most of the company belongs to outside owners. If it stayed in the jurisdiction's average, they could end up paying for the low tax of companies they don't own. So at 30% or less, the rules calculate it on its own."],
-    look: ["The separation also works against the parent. If the partly owned company was the one with the high tax, the wholly owned one loses that protection, and the parent pays for all of it."],
+    why: ["When HQ owns so little, most of the company belongs to outside owners. If it stayed in the jurisdiction's average, they could end up paying for the low tax of companies they don't own. So at 30% or less, the rules calculate it on its own."],
+    look: ["The separation also works against HQ. If the partly owned company was the one with the high tax, the wholly owned one loses that protection, and HQ pays for all of it."],
     sources: [rules("Article 5.6.2 and Article 10.1, Minority-Owned Constituent Entity"), commentary("Chapter 5", "97, 102 and 106")],
   },
   {
@@ -201,40 +201,40 @@ export const CASES: Case[] = [
     sources: [rules("Article 6.4.1 and Article 10.1, Joint Venture"), commentary("Chapter 6", "83 to 91")],
   },
   {
-    id: "low-tax-at-home", part: "Structure", title: "The parent itself has low tax",
-    question: "The parent applies a Qualified IIR. Can its own income still be charged elsewhere?",
-    facts: "The Top-up Tax is on the Korean parent's own income. It has one subsidiary, in Germany.",
+    id: "low-tax-at-home", part: "Structure", title: "HQ itself has low tax",
+    question: "HQ applies a Qualified IIR. Can its own income still be charged elsewhere?",
+    facts: "The Top-up Tax is on the Korean HQ's own income. It has one subsidiary, in Germany.",
     variants: [
       { label: "No election", book: homeGroup() },
       { label: "Transitional UTPR Safe Harbour elected", book: homeGroup(utprHarbour) },
       { label: "Assumed: Korea already has a QDMTT", book: homeGroup({ countries: { KR: { qdmtt: "yes" } } }) },
     ],
-    why: ["Under the Model Rules an IIR only looks abroad, so it misses the parent's own low tax. That is where the UTPR comes in. The safe harbour holds it back for a while, so that parent jurisdictions have time to adopt rules of their own. With a QDMTT, the tax simply stays at home."],
-    look: ["The safe harbour asks about the nominal rate, not the effective one. So the parent here, with a nominal rate of 24%, passes however little tax it really pays."],
+    why: ["Under the Model Rules an IIR only looks abroad, so it misses HQ's own low tax. That is where the UTPR comes in. The safe harbour holds it back for a while, so that UPE jurisdictions have time to adopt rules of their own. With a QDMTT, the tax simply stays at home."],
+    look: ["The safe harbour asks about the nominal rate, not the effective one. So HQ here, with a nominal rate of 24%, passes however little tax it really pays."],
     sources: [rules("Articles 2.1.6, 2.5.1 and 2.6.1"), commentary("Chapter 2", "76 and 86"), commentary("Annex A, Chapter 4", "3 to 5")],
   },
   {
     id: "out-and-back-again", part: "Structure", title: "Korea, Japan and Korea again",
-    question: "A Korean parent holds a Korean company through Japan. Who pays for its low tax, if the Korean IIR does not look at Korea?",
+    question: "A Korean HQ holds a Korean company through Japan. Who pays for its low tax, if the Korean IIR does not look at Korea?",
     facts: "Only Korea Sub has Top-up Tax. Korea and Japan both have a Qualified IIR. In 2025 Korea also has a UTPR, while Japan doesn't have one yet.",
     variants: [
-      { label: "The parent holds Korea Sub directly", book: returnGroup(false) },
+      { label: "HQ holds Korea Sub directly", book: returnGroup(false) },
       { label: "Directly, with the Transitional UTPR Safe Harbour", book: returnGroup(false, utprHarbour) },
       { label: "Japan Holding holds Korea Sub", book: returnGroup(true) },
       { label: "Through Japan, with the Transitional UTPR Safe Harbour", book: returnGroup(true, utprHarbour) },
       { label: "Through Japan, assumed: Korea already has a QDMTT", book: returnGroup(true, { countries: { KR: { qdmtt: "yes" } } }) },
     ],
-    why: ["An IIR only looks abroad (Article 2.1.6). Seen from Korea, Korea Sub is at home. Seen from Japan, it is abroad, so Japan Holding pays where the parent can't be charged. And because that is an IIR, a safe harbour for the UTPR doesn't help."],
+    why: ["An IIR only looks abroad (Article 2.1.6). Seen from Korea, Korea Sub is at home. Seen from Japan, it is abroad, so Japan Holding pays where HQ can't be charged. And because that is an IIR, a safe harbour for the UTPR doesn't help."],
     look: [
-      "Article 2.1.3(a) switches off the Intermediate Parent Entity if the parent \"is required to apply a Qualified IIR for that Fiscal Year\", but it doesn't say for which company. If you take that literally, the Korean IIR would switch off the Japanese one here too. The 10 million would then go to the UTPR, or to nobody under the safe harbour.",
-      "The engine looks at each company separately, and gives the parent priority only where the parent itself is charged. That fits the purpose given in the Commentary, which is to prevent double taxation, and there is none here. Still, Article 2.5.2 says \"with respect to that Low-Taxed Constituent Entity\" and Article 2.1.3 doesn't, and we found no example in the Commentary that settles the question.",
+      "Article 2.1.3(a) switches off the Intermediate Parent Entity if the UPE \"is required to apply a Qualified IIR for that Fiscal Year\", but it doesn't say for which company. If you take that literally, the Korean IIR would switch off the Japanese one here too. The 10 million would then go to the UTPR, or to nobody under the safe harbour.",
+      "The engine looks at each company separately, and gives HQ priority only where HQ itself is charged. That fits the purpose given in the Commentary, which is to prevent double taxation, and there is none here. Still, Article 2.5.2 says \"with respect to that Low-Taxed Constituent Entity\" and Article 2.1.3 doesn't, and we found no example in the Commentary that settles the question.",
     ],
     sources: [rules("Articles 2.1.2, 2.1.3, 2.1.6, 2.5.1 and 2.5.2"), commentary("Chapter 2", "10, 17, 18, 24 and 73 to 76"), commentary("Annex A, Chapter 4", "4 and 5"), "OECD Pillar Two DX model, Taxing Rights Model, IIR Payability", "Pillar Two Portal, Japan and Korea (rules in force)"],
   },
   {
     id: "tax-on-a-dividend", part: "Tags", title: "Two tags on the tax on a dividend",
     question: "The dividend is excluded from income. Does its withholding tax disappear with it, or does it count somewhere else?",
-    facts: "Manila Sub earns 100 million, pays 5% tax on it, and distributes a dividend to the parent. The parent bears 12 million of withholding tax on that dividend.",
+    facts: "Manila Sub earns 100 million, pays 5% tax on it, and distributes a dividend to HQ. HQ bears 12 million of withholding tax on that dividend.",
     variants: [
       { label: "No tag", book: dividendGroup() }, { label: "T02", book: dividendGroup("T02") }, { label: "T02 and T03", book: dividendGroup("T02 T03") }, { label: "T02 and T03, 8 million to move", book: dividendGroup("T02 T03", 8) },
     ],
@@ -245,7 +245,7 @@ export const CASES: Case[] = [
   {
     id: "three-tags-in-a-circle", part: "Tags", title: "Three tags that beat each other in turn",
     question: "Each pair of tags has a rule. What happens where all three stand on one amount?",
-    facts: "Manila Sub earns 100 million and pays 5% tax on it, and the parent bears 12 million of withholding tax on its dividend. This time the withholding tax is also in dispute, which makes it an uncertain tax position (T05).",
+    facts: "Manila Sub earns 100 million and pays 5% tax on it, and HQ bears 12 million of withholding tax on its dividend. This time the withholding tax is also in dispute, which makes it an uncertain tax position (T05).",
     variants: [
       { label: "T02 and T03", book: dividendGroup("T02 T03") }, { label: "T03 and T05", book: dividendGroup("T03 T05") }, { label: "T02 and T05", book: dividendGroup("T02 T05") }, { label: "T02, T03 and T05", book: dividendGroup("T02 T03 T05") },
     ],

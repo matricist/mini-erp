@@ -127,7 +127,7 @@ h2 .count { margin-left: 8px; }
 .origin .model { display: flex; gap: 12px; align-items: center; padding: 10px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); text-decoration: none; }
 .origin .model:hover { border-color: var(--accent); } .origin .model b, .origin .model span span { display: block; } .origin .model span span { font-size: 12.5px; color: var(--soft); }
 .cases { max-width: 1180px; margin: 0 auto; } .cases .trail { gap: 20px; margin-bottom: 18px; } .cases .trail a { font-weight: 600; text-decoration: none; } .cases .trail a:hover { text-decoration: underline; }
-.cases h1 { font-size: 26px; } .cases .lead { font-size: 17px; max-width: 62ch; } .cases .two h2 { margin-top: 0; } .cases h3 { margin-top: 24px; } .cases .limit { margin-top: 16px; }
+.cases h1 { font-size: 26px; } .cases .lead { font-size: 17px; max-width: none; } .cases .facts { font-size: 15px; max-width: none; } .cases .two h2 { margin-top: 0; } .cases h3 { margin-top: 24px; } .cases .limit { margin-top: 16px; }
 .cases .list { list-style: none; margin: 12px 0 0; padding: 4px 18px; } .cases .list li { padding: 12px 0; border-top: 1px solid var(--line); } .cases .list li:first-child { border-top: 0; } .cases .list a { font-weight: 600; font-size: 15px; } .cases .list p { margin: 2px 0 0; }
 .variants .n > div { white-space: normal; } .variants thead th { white-space: normal; } .variants tr.on > * { background: var(--accent-soft); font-weight: 600; }
 .chosen { border-top: 2px solid var(--accent); padding-top: 14px; } .chosen .head p { margin: 0; } .chosen .head h2 { margin: 0; font-size: 19px; } .chosen .rules { margin: 14px 0; }
