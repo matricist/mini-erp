@@ -10,7 +10,7 @@ import { definition, type ElectionKey } from "../lib/pillar2/elections.ts";
 import { type Run, run as engine } from "../lib/run.ts";
 import { countryName, Current, Download, Footer, Head, href, money, percent, unitName, useResult } from "./parts.tsx";
 import { ByCompany, ByJurisdiction } from "./Result.tsx";
-import { Chart, Undrawn } from "./Structure.tsx";
+import { Chart } from "./Structure.tsx";
 
 const PARTS: [Case["part"], string, string][] = [["Structure", "Who owns whom", "Interests, control and rules that decide who pays."], ["Tags", "What an amount is", "Tags of the trial balance that change the income or the taxes, and which of them prevails."]];
 const nothing = () => {};
@@ -53,12 +53,11 @@ function CasePage({ c, at, open }: { c: Case; at: number; open: (b: Book) => voi
   const used = charges.filter(([, of]) => compared.some((x) => Math.round(of(x))));
   /** One rule that charges all of it says the same as the Top-up Tax. */
   const total = moves && !(used.length === 1 && compared.every((x) => Math.round(used[0][1](x)) === Math.round(x.topup)));
-  const same = [...(differs ? [] : units.filter((u) => compared[0].units.get(u) !== null).map((u) => `ETR ${u} ${rate(compared[0], u)}`)), ...(moves ? [] : [`Top-up Tax ${million(compared[0].topup)}`])];
   return <>
     <Head title={c.title}><p className="lead">{c.question}</p><p>{c.facts}</p></Head>
 
     <h2>What changes</h2>
-    <p className="soft">Who charges the Top-up Tax, in million EUR. Choose a variant to see it below.{same.length > 0 && <><br />The same in every variant: {same.join(", ")}.</>}</p>
+    <p className="soft">{moves ? "In million EUR." : `Assumed Top-up Tax: EUR ${million(compared[0].topup)} million.`}</p>
     <div className="scroll"><table className="variants"><thead><tr><th>Variant</th>{differs && <th className="n">ETR{units.length === 1 && ` ${units[0]}`}</th>}{total && <th className="n">Top{"\u2011"}up Tax</th>}{used.map(([k]) => <th key={k} className="n">{k}</th>)}</tr></thead><tbody>
       {compared.map((x, i) => <tr key={i} className={i === at ? "on" : undefined}><td><a href={to(i)} aria-current={i === at ? "true" : undefined}>{c.variants[i].label}</a></td>
         {differs && <td className="n">{units.filter((u) => units.length === 1 || x.units.has(u)).map((u) => <div key={u}>{units.length > 1 && <span className="soft">{u.split(": ").pop()} </span>}{rate(x, u)}</div>)}</td>}
@@ -77,7 +76,6 @@ function CasePage({ c, at, open }: { c: Case; at: number; open: (b: Book) => voi
         {c.part === "Tags" && <Tagged run={run} book={book} />}
         <h3>Structure</h3>
         <Chart />
-        <Undrawn />
         <Rules run={run} book={book} />
                 <Payers />
         {c.part === "Tags" && <><ByJurisdiction /><p className="soft small">This table is in full EUR.</p></>}
