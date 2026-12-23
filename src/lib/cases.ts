@@ -33,7 +33,7 @@ const sheet = (kind: SheetKind, list: Cells[]): Row[] => {
 /** Rules in force in 2025, as far as the sources of the engine tell. A case that assumes others says so. */
 const COUNTRIES: Record<string, Cells> = {
   DE: { name: "Germany", iir: "yes", qutpr: "yes", qdmtt: "yes" }, HU: { name: "Hungary", iir: "yes", qutpr: "yes", qdmtt: "yes" }, KR: { name: "Korea", iir: "yes", qutpr: "yes" },
-  KY: { name: "Cayman Islands" }, NL: { name: "Netherlands", iir: "yes", qutpr: "yes", qdmtt: "yes" }, PH: { name: "Philippines" }, RS: { name: "Serbia" }, US: { name: "United States" },
+  JP: { name: "Japan", iir: "yes" }, KY: { name: "Cayman Islands" }, NL: { name: "Netherlands", iir: "yes", qutpr: "yes", qdmtt: "yes" }, PH: { name: "Philippines" }, RS: { name: "Serbia" }, US: { name: "United States" },
 };
 type Company = [code: string, name: string, country: string, more?: { by?: string; kind?: string; equity?: boolean; employees?: number }];
 /** In millions, debit positive. */
@@ -103,6 +103,13 @@ const homeGroup = (o: Partial<Group> = {}) => group("Low tax at home", {
   books: { P: [...earns(100, 10), ["1400", 0, { opening: 70 }]], G: [...earns(100, 30), ["1400", 0, { opening: 30 }]] },
   ...o, elections: [{ election: "5.3.1", country: "KR" }, ...(o.elections ?? [])],
 });
+const returnGroup = (through: boolean, o: Partial<Group> = {}) => group("Out and back again", {
+  companies: [["P", "Parent", "KR", { kind: "UPE" }], ["J", "Japan Holding", "JP", { by: "P" }], ["S", "Korea Sub", "KR", { by: through ? "J" : "P", employees: 100 }]],
+  holdings: [["P", "J", 100], [through ? "J" : "P", "S", 100]],
+  books: { S: [...earns(100, 5), ["1400", 0, { opening: 10 }]] },
+  ...o, elections: [{ election: "5.3.1", country: "KR" }, ...(o.elections ?? [])],
+});
+const utprHarbour: Partial<Group> = { elections: [{ election: "utprsh" }], settings: { upe_tax_rate: 24 } };
 
 // ---------------------------------------------------------------- tags
 const dividendGroup = (tag?: string, base?: number) => group("Tax on a dividend", {
@@ -223,7 +230,7 @@ export const CASES: Case[] = [
     facts: "The Korean parent pays 10% on its own 100 million. Its only subsidiary is in Germany and is taxed at 30%. The Substance-based Income Exclusion is waived for Korea (Article 5.3.1), to keep the figures round.",
     variants: [
       { label: "No election", book: homeGroup() },
-      { label: "Transitional UTPR Safe Harbour elected", book: homeGroup({ elections: [{ election: "utprsh" }], settings: { upe_tax_rate: 24 } }) },
+      { label: "Transitional UTPR Safe Harbour elected", book: homeGroup(utprHarbour) },
       { label: "Assumed: Korea already has a QDMTT", book: homeGroup({ countries: { KR: { qdmtt: "yes" } } }) },
     ],
     why: [
@@ -233,6 +240,29 @@ export const CASES: Case[] = [
     ],
     look: ["The safe harbour looks at the nominal rate and not at the effective one. A parent with a nominal rate of 24% and an effective one of 10% passes it."],
     sources: [rules("Articles 2.1.6, 2.5.1 and 2.6.1"), commentary("Chapter 2", "76 and 86"), commentary("Annex A, Chapter 4", "4 and 5")],
+  },
+  {
+    id: "out-and-back-again", part: "Structure", title: "Korea, Japan and Korea again",
+    question: "A Korean parent holds a Korean company through Japan. Who pays for its low tax, if the Korean IIR does not look at Korea?",
+    facts: "Korea Sub pays 5% on 100 million, so its Top-up Tax is 10 million. The parent applies a Qualified IIR, and so does the holding in Japan. Neither IIR covers companies in its own jurisdiction. In 2025 Korea has a UTPR and Japan has none yet. The Substance-based Income Exclusion is waived for Korea (Article 5.3.1), to keep the figures round.",
+    variants: [
+      { label: "The parent holds Korea Sub directly", book: returnGroup(false) },
+      { label: "Directly, with the Transitional UTPR Safe Harbour", book: returnGroup(false, utprHarbour) },
+      { label: "Japan Holding holds Korea Sub", book: returnGroup(true) },
+      { label: "Through Japan, with the Transitional UTPR Safe Harbour", book: returnGroup(true, utprHarbour) },
+      { label: "Through Japan, assumed: Korea already has a QDMTT", book: returnGroup(true, { countries: { KR: { qdmtt: "yes" } } }) },
+    ],
+    why: [
+      "Article 2.1.6 limits an IIR to companies outside the jurisdiction of the Parent Entity. The parent therefore pays nothing for Korea Sub. Held directly, Korea Sub is left to the UTPR, and here Korea is the only UTPR jurisdiction.",
+      "For Japan Holding, Korea Sub is a foreign company. It is an Intermediate Parent Entity, and nobody above it is charged for Korea Sub. So it applies the IIR and pays the whole 10 million, although the parent applies a Qualified IIR for all other jurisdictions.",
+      "The Transitional UTPR Safe Harbour sets only the UTPR to zero. It takes away the tax where the parent holds Korea Sub directly, and changes nothing where Japan charges it under the IIR.",
+      "A QDMTT in Korea comes before both. The tax stays in Korea and nothing is left for Japan.",
+    ],
+    look: [
+      "Article 2.1.3(a) switches off the Intermediate Parent Entity if the parent \"is required to apply a Qualified IIR for that Fiscal Year\". It does not say for which company. Read word for word, the Korean IIR would switch off the Japanese one here too, and the 10 million would go to the UTPR, or to nobody under the safe harbour.",
+      "The engine decides company by company: a parent has priority only for a company it is itself charged for. The purpose given in the Commentary supports this, since the priority is there to prevent double taxation and here there is none. But Article 2.5.2 says \"with respect to that Low-Taxed Constituent Entity\" and Article 2.1.3 does not, and we found no example in the Commentary that settles it.",
+    ],
+    sources: [rules("Articles 2.1.2, 2.1.3, 2.1.6, 2.5.1 and 2.5.2"), commentary("Chapter 2", "10, 17, 18, 24 and 73 to 76"), commentary("Annex A, Chapter 4", "4 and 5"), "OECD Pillar Two DX model, Taxing Rights Model, IIR Payability", "Pillar Two Portal, Japan and Korea (rules in force)"],
   },
   {
     id: "tax-on-a-dividend", part: "Tags", title: "Two tags on the tax on a dividend",
