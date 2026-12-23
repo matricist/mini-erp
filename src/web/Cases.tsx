@@ -8,8 +8,8 @@ import { resolve } from "../lib/erp/overlaps.ts";
 import type { Book } from "../lib/erp/read.ts";
 import { definition, type ElectionKey } from "../lib/pillar2/elections.ts";
 import { type Run, run as engine } from "../lib/run.ts";
-import { countryName, Current, Download, Footer, Head, href, money, percent, unitName } from "./parts.tsx";
-import { ByCompany, ByJurisdiction, WhoPays } from "./Result.tsx";
+import { countryName, Current, Download, Footer, Head, href, money, percent, unitName, useResult } from "./parts.tsx";
+import { ByCompany, ByJurisdiction } from "./Result.tsx";
 import { Chart, Interests } from "./Structure.tsx";
 
 const PARTS: [Case["part"], string, string][] = [["Structure", "Who owns whom", "Interests, control and rules that decide who pays."], ["Tags", "What an amount is", "Tags of the trial balance that change the income or the taxes, and which of them prevails."]];
@@ -35,6 +35,8 @@ function List() {
   </>;
 }
 
+const million = (x: number) => ((Math.round(x) || 0) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 4 });
+
 /** What the variants are compared by. */
 function figures(run: Run) {
   const r = { data: run.data!, result: run.result!, run }, p = r.result, sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
@@ -45,16 +47,15 @@ function figures(run: Run) {
 function CasePage({ c, at, open }: { c: Case; at: number; open: (b: Book) => void }) {
   const runs = useMemo(() => c.variants.map((v) => engine(v.book, { now: new Date() })), [c]), compared = useMemo(() => runs.map(figures), [runs]);
   const run = runs[at], book = c.variants[at].book, units = [...new Set(compared.flatMap((x) => [...x.units.keys()]))], place = CASES.indexOf(c), to = (i: number) => href(`cases/${c.id}`, { variant: i + 1 });
-  const some = (k: "qdmtt" | "utpr" | "free") => compared.some((x) => Math.round(x[k]));
   return <>
     <Head title={c.title}><p className="lead">{c.question}</p><p>{c.facts}</p></Head>
 
     <h2>What changes</h2>
-    <p className="soft">Amounts in EUR. Choose a variant to see it below.</p>
-    <div className="scroll"><table className="variants"><thead><tr><th>Variant</th>{units.map((u) => <th key={u} className="n">ETR {u}</th>)}<th className="n">Top-up Tax</th>{some("qdmtt") && <th className="n">QDMTT</th>}<th className="n">IIR</th>{some("utpr") && <th className="n">UTPR</th>}{some("free") && <th className="n">Charged to nobody</th>}</tr></thead><tbody>
+    <p className="soft">Amounts in million EUR. Choose a variant to see it below.</p>
+    <div className="scroll"><table className="variants"><thead><tr><th>Variant</th><th className="n">ETR{units.length === 1 && ` ${units[0]}`}</th><th className="n">Top{"\u2011"}up Tax</th><th className="n">Charged by</th></tr></thead><tbody>
       {compared.map((x, i) => <tr key={i} className={i === at ? "on" : undefined}><td><a href={to(i)} aria-current={i === at ? "true" : undefined}>{c.variants[i].label}</a></td>
-        {units.map((u) => <td key={u} className="n">{!x.units.has(u) ? "–" : x.units.get(u) === null ? "Loss" : percent(x.units.get(u))}</td>)}
-        <td className="n">{money(x.topup)}</td>{some("qdmtt") && <td className="n">{money(x.qdmtt)}</td>}<td className="n">{money(x.iir)}</td>{some("utpr") && <td className="n">{money(x.utpr)}</td>}{some("free") && <td className="n">{money(x.free)}</td>}</tr>)}
+        <td className="n">{units.filter((u) => units.length === 1 || x.units.has(u)).map((u) => <div key={u}>{units.length > 1 && <span className="soft">{u.split(": ").pop()} </span>}{!x.units.has(u) ? "–" : x.units.get(u) === null ? "Loss" : percent(x.units.get(u))}</div>)}</td>
+        <td className="n">{million(x.topup)}</td><td className="n by">{([["QDMTT", x.qdmtt], ["IIR", x.iir], ["UTPR", x.utpr], ["Nobody", x.free]] as const).filter(([, v]) => Math.round(v)).map(([k, v]) => <div key={k}><span className="soft">{k}</span> {million(v)}</div>)}{!Math.round(x.topup) && "–"}</td></tr>)}
     </tbody></table></div>
 
     <div className="two part">
@@ -71,8 +72,8 @@ function CasePage({ c, at, open }: { c: Case; at: number; open: (b: Book) => voi
         <Chart />
         <Interests />
         <Rules run={run} book={book} />
-        {c.part === "Tags" && <ByJurisdiction />}
-        <WhoPays />
+                <Payers />
+        {c.part === "Tags" && <><ByJurisdiction /><p className="soft small">This table is in full EUR.</p></>}
         {c.part === "Tags" && <details className="part"><summary>From the accounts to income and taxes, by company</summary><ByCompany /></details>}
       </section>
     </Current.Provider>
@@ -83,6 +84,22 @@ function CasePage({ c, at, open }: { c: Case; at: number; open: (b: Book) => voi
       {place > 0 ? <a href={href(`cases/${CASES[place - 1].id}`)}>← {CASES[place - 1].title}</a> : <a href={href("cases")}>← All cases</a>}
       {place < CASES.length - 1 ? <a href={href(`cases/${CASES[place + 1].id}`)}>{CASES[place + 1].title} →</a> : <a href={href("cases")}>All cases →</a>}
     </nav>
+  </>;
+}
+
+/** Who pays, one charge in a row. The page of the result has the rest: what is brought forward, collected and carried forward. */
+function Payers() {
+  const { data: d, result: p } = useResult()!, place = (code: string) => countryName(d, code), shares = p.utpr.attribution.filter((a) => a.tax >= 0.5);
+  const rows = p.payable.flatMap((x, i) => [...(x.qdmtt >= 0.5 ? [{ i, rule: "QDMTT", on: place(d.entities[i].jurisdiction), tax: x.qdmtt }] : []), ...p.iir[i].flatMap((v, j) => (v >= 0.5 ? [{ i, rule: "IIR", on: d.entities[j].name, tax: v }] : []))]);
+  return <>
+    <h2>Who pays</h2>
+    {!rows.length && !shares.length && <p className="soft">Nobody pays Top-up Tax in this variant.</p>}
+    {rows.length > 0 && <div className="scroll"><table className="variants"><thead><tr><th>Company</th><th>Rule</th><th>For the income of</th><th className="n">Million EUR</th></tr></thead><tbody>
+      {rows.map((x, k) => <tr key={k}><td>{d.entities[x.i].name}<div className="soft small">{place(d.entities[x.i].jurisdiction)}</div></td><td>{x.rule}</td><td>{x.on}</td><td className="n">{million(x.tax)}</td></tr>)}
+    </tbody></table></div>}
+    {shares.length > 0 && <><h3>UTPR by jurisdiction</h3><div className="scroll"><table><thead><tr><th>Jurisdiction</th><th className="n">Share</th><th className="n">Million EUR</th></tr></thead><tbody>
+      {shares.map((a) => <tr key={a.jurisdiction}><td>{place(a.jurisdiction)}<div className="soft small">{money(a.employees)} employees, tangible assets of {million(a.tangible)} million</div></td><td className="n">{percent(a.share)}</td><td className="n">{million(a.tax)}</td></tr>)}
+    </tbody></table></div></>}
   </>;
 }
 
@@ -103,7 +120,7 @@ function Tagged({ run, book }: { run: Run; book: Book }) {
           <td>{issue ? <><b>To review.</b> {issue}</> : notes.length ? notes.map((n) => <div key={n}>{n}</div>) : apply.map((t) => <div key={t}>{t} {p2Code(t)?.name} counts</div>)}</td></tr>;
       })}
     </tbody></table></div>
-    <p className="soft small">Debit is positive. A tag crossed out gives way to another one on the same amount.</p>
+    <p className="soft small">Amounts are in full EUR, debit is positive. A tag crossed out gives way to another one on the same amount.</p>
   </>;
 }
 
