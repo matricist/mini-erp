@@ -23,13 +23,13 @@ export const readBook = (): Book => JSON.parse(readFileSync(new URL("./fixtures/
 
 /** What a tag of the fixture is called in the interface. */
 export const TAGS: Record<string, string> = {
-  no_adjustment: "N00", dividend_included: "I01", dividend_excluded: "I02", equity_gain: "I03", revaluation: "I04", asymmetric_fx: "I06", policy_disallowed: "I07", prior_error: "I08", policy_change: "I09",
-  pension: "I10", debt_release: "I11", stock_compensation: "I12", fair_value: "I15", intragroup_financing: "I17", capital_distribution: "I20", covered_tax: "T01", tax_on_excluded_income: "T02", tax_of_payer: "T03",
+  no_adjustment: "N00", dividend_included: "N00", dividend_excluded: "I02", equity_gain: "I03", revaluation: "I04", asymmetric_fx: "I06", policy_disallowed: "I07", prior_error: "I08", policy_change: "I09",
+  pension: "I10", debt_release: "I11", stock_compensation: "I12", fair_value: "I15", intragroup_financing: "I17", capital_distribution: "I20", covered_tax: "N00", tax_on_excluded_income: "T02", tax_of_payer: "T03",
   tax_in_expenses: "T04", tax_uncertain: "T05", tax_late: "T06", tax_uncertain_paid: "T07", tax_refund_in_income: "T08", credit_qualified_in_tax: "T09", credit_other_in_income: "T10", tax_in_equity: "T17",
   deferred: "D00", deferred_loss: "D10", deferred_excluded_income: "D01", deferred_disallowed: "D02", deferred_unclaimed: "D03", deferred_valuation: "D04", deferred_rate_change: "D05", deferred_credit: "D06",
   deferred_disallowed_paid: "D08", deferred_recapture_paid: "D09", reorganisation: "I05", arms_length: "I13", policyholder_tax: "I19", of_establishment: "P01", tax_flow_through_benefit: "T11", tax_prior_year: "T12",
   tax_of_establishment: "T21", tax_transparent: "T22", tax_cfc: "T23", tax_hybrid: "T24", tax_to_main_entity: "T28",
-  payroll_local: "W01", payroll_abroad: "W02",
+  payroll_local: "W01", payroll_abroad: "N00",
 };
 /** Each chart numbers the same accounts in its own way, so the same number means something else in another company. */
 export function accountNumber(b: Book, chart: string, account: string): string {

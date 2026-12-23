@@ -32,8 +32,8 @@ export const ITEM_INPUTS: Input[] = ADJUSTMENTS.map(({ code, name, article }) =>
 
 export const INPUTS: Input[] = [
   ledger("fanil", "회계상 순이익", "모든 손익 계정"),
-  ledger("income-tax, defer-expense", "당기법인세비용과 이연법인세비용", "T01, D00, D10"),
-  ledger("payroll", "적격 인건비", "W01, W02, I10, I12"),
+  ledger("income-tax, defer-expense", "당기법인세비용과 이연법인세비용", "당기법인세·이연법인세 계정, D00, D10"),
+  ledger("payroll", "적격 인건비", "W01, I10, I12"),
   ledger("tangible", "적격 유형자산", "유형자산 계정, A01"),
   ledger("Def^hi, Def^lo", "이연법인세를 15%로 다시 계산한 차이", "D00, D10의 태그 세율"),
   ledger("transfer: GIR1701", "본점과 고정사업장 사이의 소득 (3.4)", "P01"),

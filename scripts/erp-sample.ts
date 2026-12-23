@@ -60,7 +60,7 @@ export async function sampleRows(db: Queryable): Promise<Record<SheetKind, Out[]
     if (l.role === "payroll") return l.type === "pension" ? ["I10", String(l.values.contribution), ""] : l.type === "stock_compensation" ? ["I12", String(l.values.deduction), ""] : ["W01", "", ""];
     if (l.role === "dividend_income") return l.text === "대한부품 결산배당" ? ["I02", String(-Number(l.values.excluded)), ""] : ["", "", ""];
     if (l.role === "investment_gain") return [l.values.treatment === "excluded" ? "I03" : "N00", "", ""];
-    if (l.role === "current_tax") return [l.partner === null ? "T01" : "T03", "", ""];
+    if (l.role === "current_tax") return [l.partner === null ? "" : "T03", "", ""];
     if (l.role === "deferred_tax") return ["D00", "", ""];
     if (l.role === "oci") return l.type === "revaluation" ? ["I04", "", ""] : ["T17", "", String(l.values.rate)];
     return ["", "", ""];
