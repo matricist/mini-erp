@@ -259,6 +259,24 @@ describe("amounts beside the trial balance", () => {
     expect(made.p.topupTax[1]).toBeCloseTo(30e6, 0);
     expect([x.value("ElectionYear"), x.n("ActualDeemedDist"), x.n("LocalCreditableTaxGross"), x.n("ShareOfUndistNetGlobeInc"), x.all("InvestmentEntityTIN").length]).toEqual(["2023-01-01", 10e6, 0, 1, 1]);
   });
+  it("keeps what an Investment Entity distributes in the income of its owner under Article 7.6", () => {
+    const b = add(add(company(simple(), "3000", { kind: "INVESTMENT" }), "accounts", { account: "43", target: "4020" }), "balances", ...year([["43", -300e6, undefined, undefined, "3000"]]));
+    const income = (x: Book) => file(x).p.base.get(file(x).d.entities[0].id)!;
+    expect([income(b).income, income(b).items.GIR2002]).toEqual([-7, -300e6]);
+    const made = elect(b, "7.6", { company: "3000", from: 2023 });
+    expect([income(made).income, income(made).items.GIR2002]).toEqual([300e6 - 7, 0]);
+  });
+  it("shares out the tax of an Investment Entity in full, as others' part has already left it (Commentary to 7.4.5, para. 86)", async () => {
+    const b = change(company(simple(), "3000", { kind: "INVESTMENT" }), "holdings", () => true, { ratio: 60 }), made = await valid(b), x = made.section("VN").deep("ParentEntity")[0];
+    expect([x.n("InclusionRatio"), x.n("OtherOwnershipAllocation")]).toEqual([1, 0]);
+    expect(x.n("TopUpTax")).toBe(overall(made, "VN").n("TopUpTax"));
+    const plain = (await valid(change(simple(), "holdings", () => true, { ratio: 60 }))).section("VN").deep("ParentEntity")[0];
+    expect([plain.n("InclusionRatio"), plain.n("OtherOwnershipAllocation")]).toEqual([0.6, 400e6]);
+  });
+  it("creates the income that Additional Current Top-up Tax is shared out by (Article 5.4.3)", async () => {
+    const made = await valid(pair([...year([["65", 7]]), ...year([["65", 100e6], ["91", -18e6]], "3000")])), x = made.section("VN").deep("IIR")[0];
+    expect([x.n("TopUpTax"), x.n("NetGlobeIncome")]).toEqual([3e6, 20e6]);
+  });
   it("counts the taxes of an Investment Entity with the group's share", async () => {
     const b = change(company(simple([["91", 20e6, "T02"]]), "3000", { kind: "INVESTMENT" }), "holdings", () => true, { ratio: 60 }), made = await valid(b), o = overall(made, "VN");
     expect(o.n("AdjustedCoveredTax/Total")).toBe(30e6);

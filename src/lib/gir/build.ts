@@ -14,7 +14,7 @@ import type { GlobeResult } from "../pillar2/globe.ts";
 import { ADJUSTMENTS, type ItemCode, type ItemGroup } from "../pillar2/items.ts";
 import type { Amounts, UnitTest } from "../pillar2/safe-harbours.ts";
 import type { Structure } from "../pillar2/structure.ts";
-import { sbieRates } from "../pillar2/topup.ts";
+import { MINIMUM_RATE, sbieRates } from "../pillar2/topup.ts";
 import { amount, document, type Element, group, share, text, value, whole } from "./xml.ts";
 
 export interface Problem {
@@ -479,19 +479,26 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
   const initialPhase = () => {
     if (!d.fiscalYear.initialPhase) return null;
     const assets = new Map<string, number>();
-    for (const i of N) if (s.ce[i] && !s.ie[i]) assets.set(jurOf(i), (assets.get(jurOf(i)) ?? 0) + base(i).tangible);
+    for (const i of N) if (s.ce[i] && !s.ie[i]) assets.set(jurOf(i), (assets.get(jurOf(i)) ?? 0) + base(i).netBook);
     const [first, ...others] = [...assets].sort((a, b) => Number(a[0] === STATELESS) - Number(b[0] === STATELESS) || b[1] - a[1]), began = phaseStart?.startsWith(String(year));
     const row = ([j, x]: [string, number]) => [value("ResCountryCode", j), amount("TangibleAssetValue", x)];
     return group("InitialIntActivity", value("StartDate", phaseStart), group("ReferenceJurisdiction", row(first)), others.map((o) => group("OtherJurisdiction", row(o))),
       !began && [amount("RFYNumberOfJurisdictions", assets.size), amount("RFYSumTangibleAssetValue", sum(others.map(([, x]) => x)))]);
   };
+  /**
+   * The GloBE Income that Article 2.2.2 shares out. Additional Current Top-up Tax in a year without Net GloBE Income creates
+   * its own: the tax divided by the Minimum Rate, and the loss is disregarded (5.4.2, 5.4.3; Commentary, para. 71).
+   */
+  const shared = (i: number, u: Unit) => (u.calculated!.netIncome > 0 ? base(i).income : p.topupTax[i] / MINIMUM_RATE);
+  /** The Inclusion Ratio. The tax of an Investment Entity is already that on the group's share (Commentary to 7.4.5, para. 86). */
+  const inclusion = (k: number, i: number) => (s.ie[i] && s.alpha[i] > 0 ? Math.min(s.Gross[k][i] / s.alpha[i], 1) : s.Gross[k][i]);
   const allocation = (j: string) => {
     const calculated = unitsIn(j).filter((u) => u.calculated), topup = sum(calculated.map((u) => u.calculated!.topup)), members = calculated.flatMap((u) => u.members), left = undertaxed(members);
     if (whole(topup) <= 0) return null;
-    return group("LowTaxJurisdiction", amount("TopUpTaxAmount", topup), members.filter((i) => p.topupTax[i] > 0).map((i) => group("LTCE", tin(i),
-      group("IIR", amount("NetGlobeIncome", base(i).income), amount("TopUpTax", p.topupTax[i]), N.filter((k) => charging(k, i)).map((k) => group("ParentEntity", tin(k), value("ResCountryCode", jurOf(k)),
-        amount("OtherOwnershipAllocation", (1 - s.Gross[k][i]) * base(i).income), share("InclusionRatio", s.Gross[k][i]),
-        amount("TopUpTaxShare", p.iirGross[k][i]), amount("IIROffSet", p.iirGross[k][i] - p.iir[k][i]), amount("TopUpTax", p.iir[k][i])))))),
+    return group("LowTaxJurisdiction", amount("TopUpTaxAmount", topup), calculated.flatMap((u) => u.members.filter((i) => p.topupTax[i] > 0).map((i) => group("LTCE", tin(i),
+      group("IIR", amount("NetGlobeIncome", shared(i, u)), amount("TopUpTax", p.topupTax[i]), N.filter((k) => charging(k, i)).map((k) => group("ParentEntity", tin(k), value("ResCountryCode", jurOf(k)),
+        amount("OtherOwnershipAllocation", (1 - inclusion(k, i)) * shared(i, u)), share("InclusionRatio", inclusion(k, i)),
+        amount("TopUpTaxShare", p.iirGross[k][i]), amount("IIROffSet", p.iirGross[k][i] - p.iir[k][i]), amount("TopUpTax", p.iir[k][i]))))))),
       group("UTPR", p.groupHarbours.utprsh.applied && upe !== null && j === s.jur[upe] ? group("UTPRSafeHarbour", share("CITRate", d.yearInputs.upeTaxRate ?? 0))
         : whole(left) > 0 && group("UTPRCalculation", amount("TotalUTPRTopUpTax", left), amount("Article2.5.1TopUpTax", left))));
   };

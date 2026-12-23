@@ -88,16 +88,18 @@ export function pillar2(d: YearData) {
     return r.average;
   };
   const rateOf = (id: number) => rate(at.get(id)!);
-  const ledger: LedgerLine[] = d.lines.map((l) => ({ ...l, amount: l.amount * rateOf(l.entityId), p2Amount: l.p2Amount === null ? null : l.p2Amount * rateOf(l.entityId) }));
+  // Article 7.6: the income and taxes of the Investment Entity stay out of every ETR; its undistributed income is taxed at the Minimum Rate.
+  const distributing = d.entities.map((e) => (e.investment || e.insurance) && electedIn(d, "7.6", { entityId: e.id }));
+  /** What it distributes is no Excluded Dividend, unless the owner is an Investment Entity itself (Article 10.1; Commentary to 3.2.1(b), para. 46, and to 7.6.2, para. 103). */
+  const included = (l: Line) => l.p2Tag === "excluded_dividend" && l.partnerId !== null && distributing[at.get(l.partnerId)!] && !d.entities[at.get(l.entityId)!].investment && !d.entities[at.get(l.entityId)!].insurance;
+  const ledger: LedgerLine[] = d.lines.map((l) => ({ ...l, p2Tag: included(l) ? "included_dividend" : l.p2Tag, amount: l.amount * rateOf(l.entityId), p2Amount: l.p2Amount === null ? null : l.p2Amount * rateOf(l.entityId) }));
   const adjustments: AdjustmentLine[] = d.adjustments
     .filter((a) => !a.election || electedIn(d, a.election, { jurisdiction: d.entities[at.get(a.entityId)!].jurisdiction }))
     .map((a) => ({ entityId: a.entityId, item: a.item, amount: a.amount * rateOf(a.sourceId), assumed: a.assumed, other: a.other }));
   const base = globe(d.entities.map((e) => e.id), d.accounts, ledger, adjustments, d.fiscalYear.year,
     d.carrying.map((c) => ({ entityId: c.entityId, accounting: c.accounting * rateOf(c.entityId), globe: c.globe * rateOf(c.entityId) })));
-  // Article 7.6: the income and taxes of the Investment Entity stay out of every ETR; its undistributed income is taxed at the Minimum Rate.
-  const distributing = d.entities.map((e) => (e.investment || e.insurance) && electedIn(d, "7.6", { entityId: e.id }));
   d.entities.forEach((e, i) => distributing[i] && leave(base.get(e.id)!));
-  const item = (k: "income" | "sbie" | "tangible") => d.entities.map((e) => base.get(e.id)![k]);
+  const item = (k: "income" | "sbie" | "netBook") => d.entities.map((e) => base.get(e.id)![k]);
 
   const tests = safeHarbours(structure, {
     year: d.fiscalYear.year, figures: figures(d, ledger, base, structure.alpha), inputs: d.jurisdictionInputs, eurRate: d.yearInputs.eurRate,
@@ -165,7 +167,7 @@ export function pillar2(d: YearData) {
   // Side-by-Side: neither the IIR nor the UTPR applies to the group. What a QDMTT collects stays.
   if (groupHarbours.sbs.applied) for (const m of [top.iir, top.iirGross]) for (const row of m) row.fill(0);
   const undertaxed = utpr(structure, groupHarbours.sbs.applied ? top.topupTax.map(() => 0) : top.topupTax, {
-    law, employees: d.entities.map((e) => e.employees), tangible: item("tangible"),
+    law, employees: d.entities.map((e) => e.employees), tangible: item("netBook"),
     upeSafeHarbour: groupHarbours.utprsh.applied, initialPhase: d.fiscalYear.initialPhase, created: d.entities.map((e) => e.jurisdiction),
     uncollected: Object.fromEntries(d.brought.filter((b) => b.item === "C03").map((b) => [b.jurisdiction, b.amount])), collected: d.utprCash,
   });

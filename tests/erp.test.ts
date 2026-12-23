@@ -209,6 +209,16 @@ describe("the tags", () => {
   });
 });
 
+describe("figures that are possible, but more often a mistake", () => {
+  const said = (b: Book) => go(b).problems.filter((p) => !p.stops).map((p) => p.text).join("\n"), rows: Rows = [...year([["61", 100, "I10 W01", 70]]), ...year([["41", -50]], "3000")];
+  it("are named, and still calculated", () => {
+    expect(said(pair(rows))).not.toMatch(/count twice|ten times|for one euro/);
+    expect(said(pair([...rows, ...rows]))).toMatch(/Parent: 2 pairs of rows are the same/);
+    expect(said(pair([...year([["61", 100, "I10 W01", 7000]]), ...year([["41", -50]], "3000")]))).toMatch(/7,000 is more than ten times/);
+    expect(said({ ...pair(rows), settings: [...pair(rows).settings!.filter((r) => r.cells.field !== "eur_rate"), ...sheet("settings", [{ field: "eur_rate", value: 1.5 }])], rates: sheet("rates", [{ year: 2025, currency: "EUR", average: 1550 }]) })).toMatch(/1\.5, but Exchange rates has 1550/);
+  });
+});
+
 describe("the specification", () => {
   it("in docs is the one the app follows (npm run spec)", () => {
     for (const name of Object.keys(DOCS)) {

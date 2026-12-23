@@ -179,6 +179,8 @@ export function readBook(book: Book): Reading {
     if (!(Number(average) > 0)) { fault("rates", r.row, "The average rate must be above 0"); continue; }
     rates.push({ currency: unit, average: average! });
   }
+  const euro = currency === "EUR" ? 1 : rates.find((r) => r.currency === "EUR")?.average, given = info.eur_rate;
+  if (euro && typeof given === "number" && Math.abs(given / euro - 1) > 0.5) fault("settings", null, `Group currency for one euro is ${given}, but ${currency === "EUR" ? "the group currency is the euro" : `Exchange rates has ${euro} for EUR`}. Check it, because the euro thresholds depend on it`, false);
   const unrated = [...new Set(entities.map((e) => e.currency))].filter((c) => c && c !== currency && !rates.some((r) => r.currency === c));
   if (unrated.length) fault("rates", null, `Exchange rates are missing: ${unrated.join(", ")}`);
 
@@ -249,6 +251,15 @@ export function readBook(book: Book): Reading {
     }
     if (reasons.length || !e || id === null) { held.push({ company: code || "–", name: e?.name ?? null, reasons: [...new Set(reasons)], unmapped }); continue; }
     seen.add(id);
+    // What is possible, but more often a mistake.
+    const first = new Map<string, number>(), twice: string[] = [];
+    for (const x of parsed) {
+      if (!x.opening && !x.movement) continue;
+      const k = JSON.stringify([x.account, x.partnerId, x.tag, x.opening, x.movement, x.base, x.rate]), before = first.get(k);
+      if (before === undefined) first.set(k, x.r.row); else twice.push(`${before} and ${x.r.row}`);
+      if (x.base !== null && Math.abs(x.base) > 10 * Math.abs(x.movement)) fault("balances", x.r.row, `The tag amount ${show(x.base)} is more than ten times the movement of the year, ${show(x.movement)}`, false);
+    }
+    if (twice.length) fault("balances", null, `${e.name}: ${twice.length > 1 ? `${twice.length} pairs of rows are` : "two rows are"} the same and count twice, such as rows ${twice[0]}`, false);
     for (const x of parsed) {
       const target = x.map!.account!, role = target.role, tag = x.tag ?? x.map!.code, partner = x.partnerId;
       tagged.set(`${id}|${x.account}`, cents((tagged.get(`${id}|${x.account}`) ?? 0) + x.opening + x.movement));
@@ -372,5 +383,5 @@ function value(e: Entry, x: Cell): string | number | boolean | null | undefined 
   }
 }
 /** The tags an amount may carry on an account, for the screens. */
-export const tagsFor = (a: Account, codes: { code: string; roles: string[] }[]) => codes.filter((c) => c.roles.includes(a.role));
+export const tagsFor = <T extends { roles: string[] }>(a: Account, codes: T[]) => codes.filter((c) => c.roles.includes(a.role));
 export const namesOf = (code: string | null) => codesOf(code).map((c) => p2Code(c)?.name ?? c).join(", ");
