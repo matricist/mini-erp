@@ -21,7 +21,7 @@ Every sheet, tag and item is described in **[Input and output](docs/interface.md
 
 ## Case studies
 
-[Thirteen small groups](https://engine.pillartwoportal.com/#/cases) show how the rules behave at their edges: one percent that moves the whole tax, companies that own each other, tags that beat each other in turn, a loss that is taxed. Each case compares variants that differ in one fact, with the structure, the tags and the result the engine calculates, and names what the rules leave open. Every variant can be opened in the engine or downloaded as input. They are in [`src/lib/cases.ts`](src/lib/cases.ts), and [`tests/cases.test.ts`](tests/cases.test.ts) compares them with figures worked out by hand.
+[Fourteen small groups](https://engine.pillartwoportal.com/#/cases) show how the rules behave at their edges: one percent that moves the whole tax, companies that own each other, tags that beat each other in turn, a loss that is taxed. Each case compares variants that differ in one fact, with the structure, the tags and the result the engine calculates, and names what the rules leave open. Every variant can be opened in the engine or downloaded as input. They are in [`src/lib/cases.ts`](src/lib/cases.ts), and [`tests/cases.test.ts`](tests/cases.test.ts) compares them with figures worked out by hand.
 
 ## Run it yourself
 
