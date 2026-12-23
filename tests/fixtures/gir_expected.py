@@ -293,8 +293,7 @@ def flat(c, more=None):
                 offset = THROUGH_P.get(k, 0) * due[k] if parent == "H" else 0
                 put("KR", *at, f"T-{parent}", "ResCountryCode")
                 put(part * share, *at, f"T-{parent}", "InclusionRatio")       # Commentary to 7.4.5, paragraph 86: 1.0 for the group's only owner of a fund
-                if k not in SHARED:
-                    put((1 - part) * gained, *at, f"T-{parent}", "OtherOwnershipAllocation")
+                put((1 - part * share) * gained, *at, f"T-{parent}", "OtherOwnershipAllocation")
                 put(part * share * due[k], *at, f"T-{parent}", "TopUpTaxShare")
                 put(offset, *at, f"T-{parent}", "IIROffSet")
                 put(part * share * due[k] - offset, *at, f"T-{parent}", "TopUpTax")

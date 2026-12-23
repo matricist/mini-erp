@@ -1180,7 +1180,7 @@
         <globe:LTCE>
           <globe:TIN issuedBy="IN" TypeOfTIN="GIR3001">AAAAA0012A</globe:TIN>
           <globe:IIR>
-            <globe:NetGlobeIncome>-5542000000</globe:NetGlobeIncome>
+            <globe:NetGlobeIncome>3678666667</globe:NetGlobeIncome>
             <globe:TopUpTax>551800000</globe:TopUpTax>
             <globe:ParentEntity>
               <globe:TIN issuedBy="KR" TypeOfTIN="GIR3001">110-81-00001</globe:TIN>
@@ -1894,8 +1894,8 @@
             <globe:ParentEntity>
               <globe:TIN issuedBy="KR" TypeOfTIN="GIR3001">110-81-00001</globe:TIN>
               <globe:ResCountryCode>KR</globe:ResCountryCode>
-              <globe:OtherOwnershipAllocation>4544000000</globe:OtherOwnershipAllocation>
-              <globe:InclusionRatio>0.6</globe:InclusionRatio>
+              <globe:OtherOwnershipAllocation>0</globe:OtherOwnershipAllocation>
+              <globe:InclusionRatio>1</globe:InclusionRatio>
               <globe:TopUpTaxShare>596400000</globe:TopUpTaxShare>
               <globe:IIROffSet>0</globe:IIROffSet>
               <globe:TopUpTax>596400000</globe:TopUpTax>
@@ -2715,10 +2715,10 @@
         <globe:ResCountryCode>KR</globe:ResCountryCode>
         <globe:UTPRTopUpTaxCarryForward>0</globe:UTPRTopUpTaxCarryForward>
         <globe:Employees>3380</globe:Employees>
-        <globe:TangibleAssetValue>526450000000</globe:TangibleAssetValue>
-        <globe:UTPRPercentage>0.8976</globe:UTPRPercentage>
-        <globe:UTPRTopUpTaxAttributed>10171192195</globe:UTPRTopUpTaxAttributed>
-        <globe:AddCashTaxExpense>10171192195</globe:AddCashTaxExpense>
+        <globe:TangibleAssetValue>536350000000</globe:TangibleAssetValue>
+        <globe:UTPRPercentage>0.8985</globe:UTPRPercentage>
+        <globe:UTPRTopUpTaxAttributed>10180528756</globe:UTPRTopUpTaxAttributed>
+        <globe:AddCashTaxExpense>10180528756</globe:AddCashTaxExpense>
         <globe:UTPRTopUpTaxCarriedForward>0</globe:UTPRTopUpTaxCarriedForward>
       </globe:Attribution>
       <globe:Attribution>
@@ -2726,10 +2726,10 @@
         <globe:UTPRTopUpTaxCarryForward>0</globe:UTPRTopUpTaxCarryForward>
         <globe:Employees>400</globe:Employees>
         <globe:TangibleAssetValue>57780000000</globe:TangibleAssetValue>
-        <globe:UTPRPercentage>0.1024</globe:UTPRPercentage>
-        <globe:UTPRTopUpTaxAttributed>1159841883</globe:UTPRTopUpTaxAttributed>
+        <globe:UTPRPercentage>0.1015</globe:UTPRPercentage>
+        <globe:UTPRTopUpTaxAttributed>1150505322</globe:UTPRTopUpTaxAttributed>
         <globe:AddCashTaxExpense>400000000</globe:AddCashTaxExpense>
-        <globe:UTPRTopUpTaxCarriedForward>759841883</globe:UTPRTopUpTaxCarriedForward>
+        <globe:UTPRTopUpTaxCarriedForward>750505322</globe:UTPRTopUpTaxCarriedForward>
       </globe:Attribution>
       <globe:DocSpec>
         <stf:DocTypeIndic>OECD11</stf:DocTypeIndic>
