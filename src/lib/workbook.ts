@@ -11,6 +11,18 @@ const STYLES = {
   section: { fontWeight: "bold", backgroundColor: "#f0f2ef" }, total: { fontWeight: "bold" }, note: { textColor: "#5b6861" },
 } as const;
 
+/**
+ * Rows that stay in sight, written as Excel writes them. The library adds a split of zero columns (`xSplit="0"`) and makes
+ * a pane active that is then not there. Office does not support a split of zero (MS-OI29500, 2.1.640 e) and offers to repair the file.
+ */
+const frozen = { files: { transform: {
+  "xl/worksheets/sheet{id}.xml": { transform: (xml: string) => xml.replace(/<pane [^>]*\bySplit="(\d+)"[^>]*\/>/, (_, rows: string) => {
+    const first = `A${Number(rows) + 1}`;
+    return `<pane ySplit="${rows}" topLeftCell="${first}" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="${first}" sqref="${first}"/>`;
+  }) },
+  "xl/workbook.xml": { transform: (xml: string) => xml.replace("<definedNames/>", "") },
+} } };
+
 export async function workbook(pages: Page[]): Promise<Uint8Array> {
   const blob = await writeExcelFile(pages.map((p) => ({
     sheet: p.name, columns: p.widths.map((width) => ({ width })), stickyRowsCount: p.sticky,
@@ -22,7 +34,7 @@ export async function workbook(pages: Page[]): Promise<Uint8Array> {
         return typeof v === "number" ? { value: v, type: Number, format: p.raw ? undefined : l.percent?.includes(i) ? "0.00%" : Number.isInteger(v) ? "#,##0" : "#,##0.########", ...style } : { value: v, type: String, ...style };
       });
     }) as SheetData,
-  }))).toBlob();
+  })), { fontFamily: "Calibri", fontSize: 11, features: [frozen] }).toBlob();
   return new Uint8Array(await blob.arrayBuffer());
 }
 export const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
