@@ -14,7 +14,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "db:migrate": "node scripts/migrate.ts",
-    "fixtures": "python3 tests/fixtures/generate.py ../oecd-pillar2-dx-model",
+    "fixtures": "python3 tests/fixtures/generate.py ../oecd-pillar2-dx-model && python3 tests/fixtures/realistic.py ../oecd-pillar2-dx-model",
     "sample": "node scripts/erp-sample.ts",
     "spec": "node scripts/spec.ts"
   },
