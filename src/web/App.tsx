@@ -6,7 +6,7 @@ import { SHEETS, type SheetKind } from "../lib/erp/spec.ts";
 import { run as engine } from "../lib/run.ts";
 import { Elections } from "./Elections.tsx";
 import { Input } from "./Input.tsx";
-import { Current, Download, href, type State } from "./parts.tsx";
+import { Current, Download, Footer, href, type State } from "./parts.tsx";
 import { Result } from "./Result.tsx";
 import { ReturnPage } from "./Return.tsx";
 import { Review } from "./Review.tsx";
@@ -71,8 +71,6 @@ export function App() {
             <span className="soft small">Everything stays in this browser tab.{unsaved && " Changes are not saved yet."}</span>
           </div>
           <nav aria-label="Pages">
-            <div className="group">Input</div>
-            {SHEETS.map((s) => link(`input/${s.kind}`, s.name))}
             <div className="group">Check</div>
             {link("review", "Review", waiting)}
             {link("structure", "Structure")}
@@ -80,6 +78,8 @@ export function App() {
             {link("result", "Calculation")}
             {link("elections", "Effect of elections")}
             {link("return", "Return and files")}
+            <div className="group">Input</div>
+            {SHEETS.map((s) => link(`input/${s.kind}`, s.name))}
             <div className="group">Reference</div>
             {link("tags", "Tags and items")}
           </nav>
@@ -87,6 +87,7 @@ export function App() {
         <main>
           {failed && <div className="note bad" role="alert"><p>{failed}</p></div>}
           {(pages[page] ?? (() => <Review />))()}
+          <Footer />
         </main>
       </div>
     </Current.Provider>

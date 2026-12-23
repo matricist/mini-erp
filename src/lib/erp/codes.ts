@@ -56,7 +56,7 @@ export const P2_CODES: P2Code[] = [
     meaning: "Reviewed, and kept at the accounting amount. A dividend stays in income, current tax counts as a Covered Tax of this company, and payroll is left out of Eligible Payroll Costs" },
 
   { code: "I02", name: "Excluded Dividends", article: "3.2.1(b)", items: ["GIR2002"], roles: ["dividend_income"], tag: "excluded_dividend",
-    meaning: "Excluded Dividends. A dividend from a group company counts as one without a tag",
+    meaning: "Excluded Dividends. A dividend from a group company counts as one without a tag, except from an Investment Entity under Article 7.6",
     base: { what: "The excluded part, where only part of the dividend is excluded", required: false }, adjust: (_, b) => (b === null ? [] : [{ item: "GIR2002", amount: b }]) },
   { code: "I03", name: "Excluded Equity Gain or Loss", article: "3.2.1(c)", items: ["GIR2003"], roles: ["investment_gain", "asset_gain", "other_income", "expense"],
     meaning: "Fair value and disposal gains or losses on interests that count as Excluded Equity Gain or Loss", adjust: (a) => [{ item: "GIR2003", amount: a }] },
@@ -136,8 +136,8 @@ export const P2_CODES: P2Code[] = [
   outOfDeferred("D03", "GIR2503", "4.4.1(b)", "Unclaimed Accruals", "Deferred tax liability not expected to be paid within five years and elected not to be claimed"),
   outOfDeferred("D04", "GIR2504", "4.4.1(c)", "Valuation or recognition adjustment", "Valuation or accounting recognition adjustment of a deferred tax asset"),
   outOfDeferred("D05", "GIR2505", "4.4.1(d)", "Re-measurement for a change of tax rate", "Deferred tax re-measured because the tax rate changed"),
-  outOfDeferred("D06", "GIR2506", "4.4.1(e)", "Generation and use of tax credits", "Deferred tax asset for tax credits carried forward"),
-  outOfDeferred("D08", "GIR2508", "4.4.2(a)", "Disallowed or Unclaimed Accruals paid", "Reversal of deferred tax excluded with D02 or D03, paid this year"),
+  outOfDeferred("D06", "GIR2506", "4.4.1(e)", "Generation and use of tax credits", "Deferred tax asset for tax credits carried forward. A Substitute Loss Carry-forward DTA is not excluded: tag it D10 (Commentary, para. 82.2 and 82.3)"),
+  outOfDeferred("D08", "GIR2508", "4.4.2(a)", "Disallowed or Unclaimed Accruals paid", "Reversal of an Unclaimed Accrual excluded with D03, paid this year. The reversal of a Disallowed Accrual carries D02 like its increase (Commentary, para. 83)"),
   outOfDeferred("D09", "GIR2509", "4.4.2(b)", "Recaptured Deferred Tax Liability paid", "Reversal of a liability recaptured under Article 4.4.4, paid this year"),
 
   { code: "W01", name: "Eligible Payroll Costs", article: "5.3.3", items: [], roles: ["payroll"], tag: "eligible_payroll", meaning: "Payroll of employees working in the jurisdiction of the company" },

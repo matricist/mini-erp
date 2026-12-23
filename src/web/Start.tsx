@@ -1,9 +1,7 @@
 import { template } from "../lib/erp/files.ts";
 import type { Book } from "../lib/erp/read.ts";
 import { sample } from "../lib/sample.ts";
-import { Download } from "./parts.tsx";
-
-const SOURCE = "https://github.com/matricist/mini-erp";
+import { Download, Footer, SOURCE } from "./parts.tsx";
 
 export function Start({ open, start, failed }: { open: (files: FileList | null) => void; start: (b: Book, page: string) => void; failed: string | null }) {
   return (
@@ -25,9 +23,10 @@ export function Start({ open, start, failed }: { open: (files: FileList | null) 
       <p className="soft small">The sample is an invented group of seven companies in five jurisdictions. A few points are left open on purpose.</p>
       <p className="soft small">
         Rather type it in? <button type="button" className="link" onClick={() => start({ settings: [] }, "input/settings")}>Start with an empty input</button>.
-        {" "}How to prepare the files: <a href={`${SOURCE}/blob/main/docs/interface.md`}>input and output</a>. <a href={SOURCE}>Source code</a>, free for non-commercial use with attribution.
+        {" "}How to prepare the files: <a href={`${SOURCE}/blob/main/docs/interface.md`}>input and output</a>.
       </p>
       <p className="soft small">This is a model for study and review. It is not tax advice and has not been tested by a tax administration.</p>
+      <Footer />
     </main>
   );
 }

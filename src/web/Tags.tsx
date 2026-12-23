@@ -19,7 +19,7 @@ export function Tags() {
     {!t && <><h2>Several tags on one amount</h2>
       <p className="soft">A pair that is not here goes to review.</p>
       <div className="scroll"><table><thead><tr><th>Tags</th><th>With</th><th>Result</th><th>Why</th><th>Source</th></tr></thead><tbody>
-        {OVERLAPS.map((o, i) => <tr key={i}><td>{o.a.join(", ")}</td><td>{o.b.join(", ")}</td><td>{o.result === "both" ? "Both count" : "The first prevails"}</td><td>{o.why}</td><td>{o.article}. {BASIS[o.basis]}</td></tr>)}
+        {OVERLAPS.map((o, i) => <tr key={i}><td>{o.a.join(", ")}</td><td>{o.b.join(", ")}</td><td>{o.result === "both" ? "Both count" : "The first prevails"}</td><td>{o.why}</td><td>{o.article}. {BASIS[o.basis]}{o.source.match(/\((.+)\)$/) && `: ${o.source.match(/\((.+)\)$/)![1]}`}</td></tr>)}
       </tbody></table></div></>}
     {([["tax", "Items that change the tax", "Balances brought forward and adjustments without a tag."], ["return", "Managed items", "They go into the XML and do not change the calculation."]] as const).map(([effect, title, what]) => <section key={effect}>
       <h2>{title}</h2><p className="soft">{what}</p>

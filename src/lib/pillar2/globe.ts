@@ -52,6 +52,8 @@ export interface GlobeResult {
   deferred: number;
   payroll: number;
   tangible: number;
+  /** Tangible assets as recorded, revaluations included: the UTPR and Article 9.3 use this value, and only the exclusion of Article 5.3 disregards revaluations (Article 10.1; Commentary to Chapter 5, para. 52). */
+  netBook: number;
   sbie: number;
   /** The net amount of each adjustment. */
   items: Record<ItemCode, number>;
@@ -69,7 +71,7 @@ export interface GlobeResult {
 }
 
 const blank = (): GlobeResult => ({
-  fanil: 0, income: 0, currentTax: 0, transferred: 0, allocated: 0, covered: 0, deferredExpense: 0, recast: 0, recastHigher: 0, recastLower: 0, deferred: 0, payroll: 0, tangible: 0, sbie: 0,
+  fanil: 0, income: 0, currentTax: 0, transferred: 0, allocated: 0, covered: 0, deferredExpense: 0, recast: 0, recastHigher: 0, recastLower: 0, deferred: 0, payroll: 0, tangible: 0, netBook: 0, sbie: 0,
   items: Object.fromEntries(ADJUSTMENTS.map((a) => [a.code, 0])) as Record<ItemCode, number>, additions: {}, reductions: {}, allocations: [], transfers: [], cross: [], carrying: { accounting: 0, globe: 0 }, open: [],
 });
 function add(g: GlobeResult, item: ItemCode, amount: number) {
@@ -132,6 +134,7 @@ export function globe(entityIds: number[], accounts: Account[], lines: LedgerLin
         break;
       case "tangible":
         // Average of the opening and the closing balance, without revaluations.
+        g.netBook += l.opening ? l.amount : l.amount / 2;
         if (l.p2Tag !== "not_eligible_tangible") g.tangible += l.opening ? l.amount : l.amount / 2;
         break;
     }

@@ -493,15 +493,17 @@ def pillar_two(c, scope):
     for code in CODES:
         # Financial Accounting Net Income: every revenue and expense account.
         fanil = -sum(l["amount"] for d in c[code].docs for l in d["lines"] if ACCOUNTS[l["account"]][2] in "re") * won[code]
-        carrying = {"ppe": 1, "accdep": 1}                        # 5.3.4: a revaluation does not count
-        start = sum(l["amount"] for l in c[code].opening if l["account"] in carrying)
-        change = sum(l["amount"] for d in c[code].docs for l in d["lines"] if l["account"] in carrying)
-        tangible = (start + start + change) / 2 * won[code]       # 5.3.5: the average of the opening and the closing value
+        def average(*accounts):                                   # 5.3.5: the average of the opening and the closing value
+            start = sum(l["amount"] for l in c[code].opening if l["account"] in accounts)
+            change = sum(l["amount"] for d in c[code].docs for l in d["lines"] if l["account"] in accounts)
+            return (start + start + change) / 2 * won[code]
+        tangible = average("ppe", "accdep")                       # 5.3.4: a revaluation does not count for the exclusion
+        recorded = average("ppe", "accdep", "ppe_reval")          # 10.1, Net Book Value: as recorded, for the UTPR
         i = items[code]
         out[code] = {
             "fanil": fanil, "income": fanil + income_moved[code] + sum(v for k, v in i.items() if k < "GIR2100"),
             "covered": current[code] + moved[code] + deferred[code] + sum(v for k, v in i.items() if "GIR2400" < k < "GIR2500"),
-            "deferred": deferred[code], "moved": moved[code], "payroll": wages[code], "tangible": tangible, "sbie": .096 * wages[code] + .076 * tangible, "items": i,
+            "deferred": deferred[code], "moved": moved[code], "payroll": wages[code], "tangible": tangible, "recorded": recorded, "sbie": .096 * wages[code] + .076 * tangible, "items": i,
         }
     return out
 
@@ -570,7 +572,7 @@ def top_up(R, base, c):
     inverse = lambda x: 1 / x if x > 1e-9 else 0
     iir = {f"{CODES[i]}>{CODES[j]}": R.Net[i, j] * inverse(R.alpha[j]) * tt[j] for i in range(n) for j in range(n) if R.Net[i, j] * tt[j] > 0}
     undertaxed = float(R.ratio @ tt)
-    keys = {j: [sum(g[9] for g in GROUP if g[2] == j and R.ce[at[g[0]]] and not R.ie[at[g[0]]]), sum(base[g[0]]["tangible"] for g in GROUP if g[2] == j and R.ce[at[g[0]]] and not R.ie[at[g[0]]])]
+    keys = {j: [sum(g[9] for g in GROUP if g[2] == j and R.ce[at[g[0]]] and not R.ie[at[g[0]]]), sum(base[g[0]]["recorded"] for g in GROUP if g[2] == j and R.ce[at[g[0]]] and not R.ie[at[g[0]]])]
             for j in LAW if "qutpr" in LAW[j]}
     total = [sum(v[x] for v in keys.values()) for x in (0, 1)]
     return {"groups": result, "tests": tests, "qdmtt": dict(zip(CODES, qdmtt.tolist())), "iir": iir, "utpr": {j: undertaxed * (a / total[0] + b / total[1]) / 2 for j, (a, b) in keys.items()}}
