@@ -13,7 +13,7 @@ function status({ data: d, result: { structure: s } }: Shown, i: number): string
 
 /** The control chart. Companies left out of it are passed over, not cut off. Codes help to check it against the input, and mean nothing in a case study. */
 export function Chart({ codes = false }: { codes?: boolean }) {
-  const H = codes ? 96 : 78, line = codes ? 18 : 0;
+  const H = codes ? 93 : 78, line = codes ? 15 : 0;
   const r = useResult()!, { hidden } = useEngine(), { data: d, result: { structure: s } } = r, code = new Map(d.entities.map((e) => [e.id, e.code]));
   const nodes = select(d.entities, (id) => !hidden.has(code.get(id)!)), skipped = new Map(nodes.map((n) => [n.id, n.skipped])), { placed, columns, levels } = layout(nodes), at = new Map(placed.map((p) => [p.id, p])), index = new Map(d.entities.map((e, i) => [e.id, i]));
   const ratio = (holder: number, investee: number) => d.holdings.filter((h) => h.holderId === holder && h.investeeId === investee).reduce((a, h) => a + h.ratio, 0);
@@ -51,7 +51,7 @@ export function Chart({ codes = false }: { codes?: boolean }) {
               })}>
                 {!more && <title>{`${told(i)} (${e.code})`}</title>}
                 <rect width={W} height={H} rx="6" fill={s.groupUpe[i] ? "var(--accent-soft)" : "var(--card)"} stroke={s.groupUpe[i] ? "var(--accent)" : "var(--rule)"} strokeDasharray={associate ? "5 4" : undefined} />
-                <text className="t" x="12" y="23">{short(e.name, 23)}</text>{codes && <text className="s" x="12" y="42">Code {short(e.code, 22)}</text>}<text className="s" x="12" y={42 + line}>{short(countryName(d, e.jurisdiction), 20)} · {e.currency}</text><text className="s" x="12" y={61 + line}>{short(st.join(", ") || "Constituent Entity", 28)}</text>
+                {codes && <text className="s code" x="12" y="19">Code {short(e.code, 22)}</text>}<text className="t" x="12" y={23 + line}>{short(e.name, 23)}</text><text className="s" x="12" y={42 + line}>{short(countryName(d, e.jurisdiction), 20)} · {e.currency}</text><text className="s" x="12" y={61 + line}>{short(st.join(", ") || "Constituent Entity", 28)}</text>
                 {more && <g className="plus"><circle cx={W - 16} cy="16" r="8" /><path d={`M${W - 20} 16h8M${W - 16} 12v8`} /></g>}
               </g>
             );
