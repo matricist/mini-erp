@@ -190,7 +190,7 @@ export const CASES: Case[] = [
       { label: "49%, equity method", book: jvGroup(49, { equity: true }) }, { label: "50%, equity method, but itself the UPE of another group in scope", book: jvGroup(50, { equity: true, kind: "NOT_JV" }) },
     ],
     why: ["A company under the equity method isn't a Constituent Entity. Without a special rule, two groups could own half of it each and neither would be charged. So the rules bring it in from 50%, but calculate it apart from the rest of the group. If the company is itself the UPE of a group in scope, it is already covered there, so it doesn't count as a Joint Venture here."],
-    look: ["That makes the middle the worst place to be. With control, the company would share an average with its neighbour. With one percent less, it would be outside the rules."],
+    look: ["Being a Joint Venture is the most expensive of these positions. With control, the company's 5% would be averaged with the other company's 25%. At 49%, it would be outside the rules altogether."],
     engine: "Paragraphs (a) to (d) of the definition leave out some companies held at 50%. The engine recognises an Excluded Entity, but it can't tell from the books whether (a), (c) or (d) applies. If one does, enter the kind NOT_JV in the sheet Control.",
     sources: [rules("Article 6.4.1 and Article 10.1, Joint Venture"), commentary("Chapter 6", "83 to 91"), commentary("Chapter 10", "46 to 52")],
   },
