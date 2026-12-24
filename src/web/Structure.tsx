@@ -51,7 +51,7 @@ export function Chart({ codes = false }: { codes?: boolean }) {
               })}>
                 {!more && <title>{`${told(i)} (${e.code})`}</title>}
                 <rect width={W} height={H} rx="6" fill={s.groupUpe[i] ? "var(--accent-soft)" : "var(--card)"} stroke={s.groupUpe[i] ? "var(--accent)" : "var(--rule)"} strokeDasharray={associate ? "5 4" : undefined} />
-                {codes && <text className="s code" x="12" y="19">Code {short(e.code, 22)}</text>}<text className="t" x="12" y={23 + line}>{short(e.name, 23)}</text><text className="s" x="12" y={42 + line}>{short(countryName(d, e.jurisdiction), 20)} · {e.currency}</text><text className="s" x="12" y={61 + line}>{short(st.join(", ") || "Constituent Entity", 28)}</text>
+                {codes && <text className="s code" x="12" y="19">Code {short(e.code, 22)}</text>}<text className="t" x="12" y={23 + line}>{short(e.name, 23)}</text><text className="s" x="12" y={42 + line}>{short(countryName(d, e.jurisdiction), 26)}</text><text className="s" x="12" y={61 + line}>{short(st.join(", ") || "Constituent Entity", 28)}</text>
                 {more && <g className="plus"><circle cx={W - 16} cy="16" r="8" /><path d={`M${W - 20} 16h8M${W - 16} 12v8`} /></g>}
               </g>
             );
