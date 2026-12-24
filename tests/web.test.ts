@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { sample } from "../scripts/sample-data.ts";
+import { trialBalance } from "../src/lib/balance.ts";
 import { layout, type Node, select } from "../src/lib/chart.ts";
 import { readFile, run, schemaErrors } from "../src/node.ts";
 
@@ -48,4 +49,28 @@ describe("sample file of the start page", () => {
     expect(r.review.open).toHaveLength(3);
     expect(r.review.held).toHaveLength(0);
   });
+});
+
+describe("separate trial balance", () => {
+  const book = sample(), codes = [...new Set(book.balances!.map((r) => String(r.cells.company)))];
+
+  it("holds every row of the company once and balances", () => {
+    for (const code of codes) {
+      const b = trialBalance(book, code)!, rows = b.sections.flatMap((s) => s.accounts).flatMap((a) => a.parts.map((p) => p.row));
+      expect(rows.sort((x, y) => x - y)).toEqual(book.balances!.filter((r) => r.cells.company === code).map((r) => r.row).sort((x, y) => x - y));
+      for (const k of ["opening", "movement", "closing"] as const) expect(b.debit[k] + b.credit[k]).toBeCloseTo(0, 2);
+    }
+  });
+  it("adds up the rows of an account that is split by tag", () => {
+    const row = (n: number, account: string, code: string | null, opening: number | null, closing: number) => ({ row: n, cells: { company: "0100", account, code, opening, closing, partner: null, name: null } });
+    const b = trialBalance({
+      companies: [{ row: 2, cells: { company: "100", name: "A" } }],
+      accounts: [{ row: 2, cells: { account: "10", target: "1010", name: "Bank" } }, { row: 3, cells: { account: "61", target: "5110", name: "Wages" } }],
+      balances: [row(2, "10", null, 50, -50), row(3, "61", "W01", null, 70), row(4, "61", "I12 W01", null, 30), row(5, "99", null, -50, -50)],
+    }, "100")!;
+    expect(b.sections.map((s) => [s.category, s.sum.closing])).toEqual([["asset", -50], ["expense", 100], [null, -50]]);
+    expect(b.sections[1].accounts).toMatchObject([{ account: "61", name: "Wages", movement: 100, parts: [{ tags: ["W01"] }, { tags: ["I12", "W01"] }] }]);
+    expect([b.debit.closing, b.credit.closing]).toEqual([100, -100]);
+  });
+  it("is missing where the input has none", () => expect(trialBalance(book, "nobody")).toBeNull());
 });
