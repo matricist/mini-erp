@@ -3,7 +3,7 @@ import { useState } from "react";
 import { layout, select } from "../lib/chart.ts";
 import { countryName, Head, href, NotYet, percent, useEngine, useResult } from "./parts.tsx";
 
-const W = 190, H = 78, GX = 22, GY = 58;
+const W = 190, GX = 22, GY = 58;
 
 type Shown = NonNullable<ReturnType<typeof useResult>>;
 /** What a company is for the rules. */
@@ -11,8 +11,9 @@ function status({ data: d, result: { structure: s } }: Shown, i: number): string
   return [s.groupUpe[i] && "UPE", s.pope[i] && "POPE", s.ipe[i] && "Intermediate Parent Entity", s.mocId[i] >= 0 && "Minority-Owned", s.jv[i] && "Joint Venture", s.jvsub[i] && "JV Subsidiary", s.ee[i] && "Excluded Entity", s.ie[i] && "Investment Entity", s.stateless[i] && "Stateless", d.entities[i].pe && "PE", !s.ce[i] && !s.ee[i] && !s.jvmember[i] && "Outside the group"].filter(Boolean) as string[];
 }
 
-/** The control chart. Companies left out of it are passed over, not cut off. */
-export function Chart() {
+/** The control chart. Companies left out of it are passed over, not cut off. Codes help to check it against the input, and mean nothing in a case study. */
+export function Chart({ codes = false }: { codes?: boolean }) {
+  const H = codes ? 96 : 78, line = codes ? 18 : 0;
   const r = useResult()!, { hidden } = useEngine(), { data: d, result: { structure: s } } = r, code = new Map(d.entities.map((e) => [e.id, e.code]));
   const nodes = select(d.entities, (id) => !hidden.has(code.get(id)!)), skipped = new Map(nodes.map((n) => [n.id, n.skipped])), { placed, columns, levels } = layout(nodes), at = new Map(placed.map((p) => [p.id, p])), index = new Map(d.entities.map((e, i) => [e.id, i]));
   const ratio = (holder: number, investee: number) => d.holdings.filter((h) => h.holderId === holder && h.investeeId === investee).reduce((a, h) => a + h.ratio, 0);
@@ -50,7 +51,7 @@ export function Chart() {
               })}>
                 {!more && <title>{`${told(i)} (${e.code})`}</title>}
                 <rect width={W} height={H} rx="6" fill={s.groupUpe[i] ? "var(--accent-soft)" : "var(--card)"} stroke={s.groupUpe[i] ? "var(--accent)" : "var(--rule)"} strokeDasharray={associate ? "5 4" : undefined} />
-                <text className="t" x="12" y="23">{short(e.name, 23)}</text><text className="s" x="12" y="42">{short(countryName(d, e.jurisdiction), 20)} · {e.currency}</text><text className="s" x="12" y="61">{short(st.join(", ") || "Constituent Entity", 28)}</text>
+                <text className="t" x="12" y="23">{short(e.name, 23)}</text>{codes && <text className="s" x="12" y="42">Code {short(e.code, 22)}</text>}<text className="s" x="12" y={42 + line}>{short(countryName(d, e.jurisdiction), 20)} · {e.currency}</text><text className="s" x="12" y={61 + line}>{short(st.join(", ") || "Constituent Entity", 28)}</text>
                 {more && <g className="plus"><circle cx={W - 16} cy="16" r="8" /><path d={`M${W - 20} 16h8M${W - 16} 12v8`} /></g>}
               </g>
             );
@@ -100,7 +101,7 @@ export function StructurePage() {
         })}
       </div>
     </details>
-    {nodes.length === 0 ? <p className="note">No company is chosen.</p> : <Chart />}
+    {nodes.length === 0 ? <p className="note">No company is chosen.</p> : <Chart codes />}
     <h2>Interests and status</h2>
     <Interests />
     {dated.length > 0 && <><h2>Changes during the year</h2>
