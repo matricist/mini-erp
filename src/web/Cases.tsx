@@ -135,7 +135,7 @@ function Tagged({ run, book }: { run: Run; book: Book }) {
 function Rules({ run, book }: { run: Run; book: Book }) {
   const d = run.data!, here = [...new Set(d.entities.map((e) => e.jurisdiction))];
   return <dl className="pairs rules">
-    {here.map((j) => { const r = d.rules.find((x) => x.jurisdiction === j), on = [r?.iir && "IIR", r?.qutpr && "UTPR", r?.qdmtt && "QDMTT"].filter(Boolean); return <Fragment key={j}><dt>Rules in {countryName(d, j)}</dt><dd>{on.join(", ") || "None"}</dd></Fragment>; })}
+    {here.map((j) => { const r = d.rules.find((x) => x.jurisdiction === j), on = [r?.iir && (r.domesticIir ? "IIR (also for domestic companies)" : "IIR"), r?.qutpr && "UTPR", r?.qdmtt && "QDMTT"].filter(Boolean); return <Fragment key={j}><dt>Rules in {countryName(d, j)}</dt><dd>{on.join(", ") || "None"}</dd></Fragment>; })}
     {(book.elections ?? []).map((e) => <Fragment key={e.row}><dt>Election{e.cells.country && `, ${countryName(d, String(e.cells.country))}`}</dt><dd>{definition(e.cells.election as ElectionKey).name} ({definition(e.cells.election as ElectionKey).article})</dd></Fragment>)}
   </dl>;
 }

@@ -17,8 +17,8 @@ const HAND: Record<string, Expected[]> = {
   // (5 + 25) / 200; apart, (15% − 5%) × 100 times 30% or 100%.
   "thirty-or-thirty-one-percent": [{ ...none, etr: { PH: 15 } }, { topup: 10, iir: { P: 3 }, etr: { M: 5, PH: 25 } }, { topup: 10, iir: { P: 10 }, etr: { M: 25, PH: 5 } }],
   "half-of-a-company": [{ ...none, etr: { PH: 15 } }, { topup: 10, iir: { P: 5 }, etr: { J: 5, PH: 25 } }, { ...none, etr: { PH: 25 } }, { ...none, etr: { PH: 25 } }],
-  // (15% − 5%) × 100, by the UTPR, by nobody, by the IIR of Japan twice, by the QDMTT. Employees 900 to 100 and assets 70 to 30 give 80% and 20%.
-  "out-and-back-again": [{ topup: 10, utpr: { KR: 8, DE: 2 }, etr: { KR: 5, DE: 30 } }, { topup: 10, etr: { KR: 5, DE: 30 } }, { topup: 10, iir: { J: 10 }, etr: { KR: 5, DE: 30 } }, { topup: 10, iir: { J: 10 }, etr: { KR: 5, DE: 30 } }, { topup: 10, qdmtt: { S: 10 }, etr: { KR: 5, DE: 30 } }],
+  // (15% − 5%) × 100, by the UTPR, by nobody, by a domestic IIR of Korea, by the IIR of Japan twice, by the QDMTT. Employees 900 to 100 and assets 70 to 30 give 80% and 20%.
+  "out-and-back-again": [{ topup: 10, utpr: { KR: 8, DE: 2 }, etr: { KR: 5, DE: 30 } }, { topup: 10, etr: { KR: 5, DE: 30 } }, { topup: 10, iir: { P: 10 }, etr: { KR: 5, DE: 30 } }, { topup: 10, iir: { J: 10 }, etr: { KR: 5, DE: 30 } }, { topup: 10, iir: { J: 10 }, etr: { KR: 5, DE: 30 } }, { topup: 10, qdmtt: { S: 10 }, etr: { KR: 5, DE: 30 } }],
   // HQ (24 + 12) / 100 or 24; Manila Sub 5, 5 + 12 or 5 + 8.
   "tax-on-a-dividend": [{ topup: 10, iir: { P: 10 }, etr: { KR: 36, PH: 5 }, review: 1 }, { topup: 10, iir: { P: 10 }, etr: { KR: 24, PH: 5 } }, { ...none, etr: { KR: 24, PH: 17 } }, { topup: 2, iir: { P: 2 }, etr: { KR: 24, PH: 13 } }],
   "three-tags-in-a-circle": [{ ...none, etr: { KR: 24, PH: 17 } }, { topup: 10, iir: { P: 10 }, etr: { KR: 24, PH: 5 } }, { topup: 10, iir: { P: 10 }, etr: { KR: 24, PH: 5 } }, { topup: 10, iir: { P: 10 }, etr: { KR: 36, PH: 5 }, review: 1 }],
