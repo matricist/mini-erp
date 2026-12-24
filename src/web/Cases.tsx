@@ -114,6 +114,7 @@ function Payers() {
 function Tagged({ run, book }: { run: Run; book: Book }) {
   const { open, settled } = run.review, names = new Map(run.data!.entities.map((e) => [e.code, e.name]));
   const rows = (book.balances ?? []).filter((r) => r.cells.code || open.some((o) => o.row === r.row));
+  const crossed = rows.some((r) => { const codes = codesOf(r.cells.code as string | null), { apply, clash } = resolve(codes, accountOf(String(r.cells.account))!.role); return !clash && apply.length < codes.length; });
   if (!rows.length) return <p className="note">No amount carries a tag in this variant.</p>;
   return <>
     <h3>Tags</h3>
@@ -127,7 +128,7 @@ function Tagged({ run, book }: { run: Run; book: Book }) {
           <td>{issue ? <><b>To review.</b> {issue}</> : notes.length ? notes.map((n) => <div key={n}>{n}</div>) : apply.map((t) => <div key={t}>{t} {p2Code(t)?.name} counts</div>)}</td></tr>;
       })}
     </tbody></table></div>
-    <p className="soft small">Amounts are in full EUR, debit is positive. A tag crossed out gives way to another one on the same amount.</p>
+    <p className="soft small">Amounts are in full EUR, debit is positive.{crossed && " A tag crossed out gives way to another one on the same amount."}</p>
   </>;
 }
 
