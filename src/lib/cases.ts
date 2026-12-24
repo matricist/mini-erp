@@ -97,16 +97,10 @@ const jvGroup = (ratio: number, more: Company[3]) => group("Half of a company", 
   holdings: [["P", "J", ratio], ["OUTSIDE", "J", 100 - ratio], ["P", "W", 100]],
   books: { J: earns(100, 5), W: earns(100, 25) },
 });
-const homeGroup = (o: Partial<Group> = {}) => group("Low tax at home", {
-  companies: [["P", "HQ", "KR", { kind: "UPE", employees: 900 }], ["G", "Germany Sub", "DE", { by: "P", employees: 100 }]],
-  holdings: [["P", "G", 100]],
-  books: { P: [...earns(100, 10), ["1400", 0, { opening: 70 }]], G: [...earns(100, 30), ["1400", 0, { opening: 30 }]] },
-  ...o, elections: [{ election: "5.3.1", country: "KR" }, ...(o.elections ?? [])],
-});
 const returnGroup = (through: boolean, o: Partial<Group> = {}) => group("Out and back again", {
-  companies: [["P", "HQ", "KR", { kind: "UPE" }], ["J", "Japan Holding", "JP", { by: "P" }], ["S", "Korea Sub", "KR", { by: through ? "J" : "P", employees: 100 }]],
-  holdings: [["P", "J", 100], [through ? "J" : "P", "S", 100]],
-  books: { S: [...earns(100, 5), ["1400", 0, { opening: 10 }]] },
+  companies: [["P", "HQ", "KR", { kind: "UPE" }], ["J", "Japan Holding", "JP", { by: "P" }], ["S", "Korea Sub", "KR", { by: through ? "J" : "P", employees: 900 }], ["G", "Germany Sub", "DE", { by: "P", employees: 100 }]],
+  holdings: [["P", "J", 100], [through ? "J" : "P", "S", 100], ["P", "G", 100]],
+  books: { S: [...earns(100, 5), ["1400", 0, { opening: 70 }]], G: [...earns(100, 30), ["1400", 0, { opening: 30 }]] },
   ...o, elections: [{ election: "5.3.1", country: "KR" }, ...(o.elections ?? [])],
 });
 const utprHarbour: Partial<Group> = { elections: [{ election: "utprsh" }], settings: { upe_tax_rate: 24 } };
@@ -201,22 +195,9 @@ export const CASES: Case[] = [
     sources: [rules("Article 6.4.1 and Article 10.1, Joint Venture"), commentary("Chapter 6", "83 to 91")],
   },
   {
-    id: "low-tax-at-home", part: "Structure", title: "HQ itself has low tax",
-    question: "HQ applies a Qualified IIR. Can its own income still be charged elsewhere?",
-    facts: "The Top-up Tax is on the Korean HQ's own income. It has one subsidiary, in Germany.",
-    variants: [
-      { label: "No election", book: homeGroup() },
-      { label: "Transitional UTPR Safe Harbour elected", book: homeGroup(utprHarbour) },
-      { label: "Assumed: Korea already has a QDMTT", book: homeGroup({ countries: { KR: { qdmtt: "yes" } } }) },
-    ],
-    why: ["Under the Model Rules an IIR only looks abroad, so it misses HQ's own low tax. That is where the UTPR comes in. The safe harbour holds it back for a while, so that UPE jurisdictions have time to adopt rules of their own. With a QDMTT, the tax simply stays at home."],
-    look: ["The safe harbour asks about the nominal rate, not the effective one. So HQ here, with a nominal rate of 24%, passes however little tax it really pays."],
-    sources: [rules("Articles 2.1.6, 2.5.1 and 2.6.1"), commentary("Chapter 2", "76 and 86"), commentary("Annex A, Chapter 4", "3 to 5")],
-  },
-  {
-    id: "out-and-back-again", part: "Structure", title: "Korea, Japan and Korea again",
-    question: "A Korean HQ holds a Korean company through Japan. Who pays for its low tax, if the Korean IIR does not look at Korea?",
-    facts: "Only Korea Sub has Top-up Tax. Korea and Japan both have a Qualified IIR. In 2025 Korea also has a UTPR, while Japan doesn't have one yet.",
+    id: "out-and-back-again", part: "Structure", title: "Low tax in HQ's own jurisdiction",
+    question: "The Korean IIR doesn't look at Korea. Who pays for the low tax of a Korean company, and does it matter if HQ holds it through Japan?",
+    facts: "Only Korea Sub has Top-up Tax. Korea, Japan and Germany all have a Qualified IIR. In 2025 Korea and Germany also have a UTPR, while Japan doesn't have one yet.",
     variants: [
       { label: "HQ holds Korea Sub directly", book: returnGroup(false) },
       { label: "Directly, with the Transitional UTPR Safe Harbour", book: returnGroup(false, utprHarbour) },
@@ -224,12 +205,14 @@ export const CASES: Case[] = [
       { label: "Through Japan, with the Transitional UTPR Safe Harbour", book: returnGroup(true, utprHarbour) },
       { label: "Through Japan, assumed: Korea already has a QDMTT", book: returnGroup(true, { countries: { KR: { qdmtt: "yes" } } }) },
     ],
-    why: ["An IIR only looks abroad (Article 2.1.6). Seen from Korea, Korea Sub is at home. Seen from Japan, it is abroad, so Japan Holding pays where HQ can't be charged. And because that is an IIR, a safe harbour for the UTPR doesn't help."],
+    why: ["An IIR only looks abroad (Article 2.1.6), so the Korean one misses Korea Sub. The UTPR is there to catch what is left, and Korea and Germany share it. Seen from Japan, however, Korea Sub is abroad, so Japan Holding pays under its IIR and nothing is left for the UTPR. That is also why the safe harbour doesn't help there: it only holds back the UTPR, to give UPE jurisdictions time to adopt rules of their own. With a QDMTT, the tax simply stays at home."],
     look: [
+      "If the low tax is HQ's own, there is no company above it that could apply an IIR. Then only the UTPR or a QDMTT can charge it.",
+      "The safe harbour asks about the nominal rate, which is 24% here, and not the effective one. So it applies however little tax is really paid.",
       "Article 2.1.3(a) switches off the Intermediate Parent Entity if the UPE \"is required to apply a Qualified IIR for that Fiscal Year\", but it doesn't say for which company. If you take that literally, the Korean IIR would switch off the Japanese one here too. The 10 million would then go to the UTPR, or to nobody under the safe harbour.",
       "The engine looks at each company separately, and gives HQ priority only where HQ itself is charged. That fits the purpose given in the Commentary, which is to prevent double taxation, and there is none here. Still, Article 2.5.2 says \"with respect to that Low-Taxed Constituent Entity\" and Article 2.1.3 doesn't, and we found no example in the Commentary that settles the question.",
     ],
-    sources: [rules("Articles 2.1.2, 2.1.3, 2.1.6, 2.5.1 and 2.5.2"), commentary("Chapter 2", "10, 17, 18, 24 and 73 to 76"), commentary("Annex A, Chapter 4", "4 and 5"), "OECD Pillar Two DX model, Taxing Rights Model, IIR Payability", "Pillar Two Portal, Japan and Korea (rules in force)"],
+    sources: [rules("Articles 2.1.2, 2.1.3, 2.1.6, 2.5.1, 2.5.2 and 2.6.1"), commentary("Chapter 2", "10, 17, 18, 24, 73 to 76 and 86"), commentary("Annex A, Chapter 4", "3 to 5"), "OECD Pillar Two DX model, Taxing Rights Model, IIR Payability", "Pillar Two Portal, Japan and Korea (rules in force)"],
   },
   {
     id: "tax-on-a-dividend", part: "Tags", title: "Two tags on the tax on a dividend",
