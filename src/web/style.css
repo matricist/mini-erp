@@ -135,6 +135,7 @@ h2 .count { margin-left: 8px; }
 .cases section.chosen { margin-top: 40px; } .tagged td:last-child { min-width: 260px; }
 .chart .pick { cursor: pointer; outline: none; } .chart .pick:hover > rect { fill: var(--accent-soft); } .chart .pick:focus-visible > rect { stroke-width: 3; } .chart .pick.on > rect { stroke: var(--accent); stroke-width: 3; }
 .chart .pick.found > rect { stroke: var(--accent); stroke-width: 3; }
+.chart .more.open > rect { fill: var(--warn-soft); stroke-width: 3; } .chart .more.open .plus circle { fill: var(--warn); } .chart .more.open .plus path { stroke: var(--card); }
 .viewer svg, .glance svg { overflow: visible; } .glance { cursor: pointer; overflow: hidden; } .glance svg.fit { max-width: 100%; max-height: 380px; }
 html:has(.viewer[open]) { overflow: hidden; }
 .viewer { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--paper); color: var(--ink); } .viewer[open] { display: flex; flex-direction: column; }

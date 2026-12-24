@@ -73,7 +73,7 @@ export function Drawing({ codes = false, stack = 0, scale = 1, picked = null, fo
           const words = more?.map((h) => `${d.entities[index.get(h.holderId)!].name} holds ${percent(h.ratio, 1)} of ${e.name}`).join(", ");
           return (
             <g key={p.id} transform={`translate(${p.x} ${p.y})`} {...((more || pick) && {
-              id: `${prefix}-${p.id}`, className: [more && "more", pick && "pick", picked === p.id && "on", found === p.id && "found"].filter(Boolean).join(" "), tabIndex: prefix === "glance" ? -1 : 0, role: "button", "aria-pressed": pick ? picked === p.id : open === p.id, "aria-label": [told(i), words].filter(Boolean).join(". "),
+              id: `${prefix}-${p.id}`, className: [more && "more", more && lines === p.id && "open", pick && "pick", picked === p.id && "on", found === p.id && "found"].filter(Boolean).join(" "), tabIndex: prefix === "glance" ? -1 : 0, role: "button", "aria-pressed": pick ? picked === p.id : open === p.id, "aria-label": [told(i), words].filter(Boolean).join(". "),
               onPointerEnter: (ev) => ev.pointerType === "mouse" && setOpen(p.id), onPointerLeave: (ev) => ev.pointerType === "mouse" && setOpen(null),
               onKeyDown: (ev) => { if (pick && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); pick(p.id); } },
               onClick: (ev) => { if (pick) { ev.stopPropagation(); pick(p.id); } else if ((ev.nativeEvent as PointerEvent).pointerType !== "mouse") setOpen(open === p.id ? null : p.id); },
@@ -82,7 +82,7 @@ export function Drawing({ codes = false, stack = 0, scale = 1, picked = null, fo
               {!more && <title>{`${told(i)} (${e.code})`}</title>}
               <rect width={W} height={H} rx="6" fill={s.groupUpe[i] ? "var(--accent-soft)" : "var(--card)"} stroke={s.groupUpe[i] ? "var(--accent)" : "var(--rule)"} strokeDasharray={associate ? "5 4" : undefined} />
               {codes && <text className="s code" x="12" y="19">Code {short(e.code, 22)}</text>}<text className="t" x="12" y={23 + line}>{short(e.name, 23)}</text><text className="s" x="12" y={42 + line}>{short(countryName(d, e.jurisdiction), 26)}</text><text className="s" x="12" y={61 + line}>{short(st.join(", ") || "Constituent Entity", 28)}</text>
-              {more && <g className="plus"><circle cx={W - 16} cy="16" r="8" /><path d={`M${W - 20} 16h8M${W - 16} 12v8`} /></g>}
+              {more && <g className="plus"><circle cx={W - 16} cy="16" r="8" /><path d={`M${W - 20} 16h8${lines === p.id ? "" : `M${W - 16} 12v8`}`} /></g>}
             </g>
           );
         })}
