@@ -56,6 +56,11 @@ describe("case studies", () => {
     const kept = CASES.flatMap((c) => c.variants.flatMap((v) => run(v.book, { now }).next!.balances.map((b) => [c.id, b.item, b.amount])));
     expect(kept).toEqual([["top-up-tax-on-a-loss", "C01", 7_500_000]]);
   });
+
+  it("sets 15% of the loss against the deferred tax in the books", () => {
+    const losses = CASES.find((c) => c.id === "top-up-tax-on-a-loss")!.variants.map((v) => run(v.book, { now }).result!.groups.find((g) => g.netIncome < 0)!);
+    expect(losses.map((g) => [g.expected, g.tax, g.enteGenerated].map((x) => x / 1e6))).toEqual([[-15, -15, 0], [-15, -22.5, 0], [-15, -22.5, 7.5]]);
+  });
   it("can be downloaded and opened again", async () => {
     for (const c of CASES) expect(run(await readFile("case.xlsx", await bookFile(c.variants.at(-1)!.book)), { now }).gir!.xml).toBe(run(c.variants.at(-1)!.book, { now }).gir!.xml);
   });
