@@ -294,9 +294,9 @@ export const CASES: Case[] = [
   {
     id: "top-up-tax-on-a-loss", part: "Tags", title: "Top-up Tax in a year with a loss",
     question: "The company has a loss and no income. How can it owe Top-up Tax?",
-    facts: "Belgrade Lab makes a loss of 100 million. Its tax law lets it deduct more for research than it spent, so its loss for tax can be as high as 150 million. The deferred tax asset is recorded at 15%.",
+    facts: "Belgrade Lab makes a loss of 100 million. Its tax law lets it deduct more for research than it spent, so its loss for tax can be as high as 150 million. The tax rate is 15%, and the deferred tax asset is 15% of the tax loss.",
     variants: [{ label: "Tax loss of 100 million", book: lossGroup(15) }, { label: "Tax loss of 150 million", book: lossGroup(22.5) }, { label: "Tax loss of 150 million, carry-forward elected", book: lossGroup(22.5, true) }],
-    why: ["A tax loss that is larger than the actual loss would later reduce the tax on more income than the actual loss covers. Tracking that over the years would be complicated, so Article 4.1.5 charges the excess right away. The election lets you carry it forward instead."],
+    why: ["A loss of 100 million explains a deferred tax asset of 15 million. Anything above that would later reduce the tax on income that the loss doesn't cover. Tracking that over the years would be complicated, so Article 4.1.5 charges the excess right away. The election lets you carry it forward instead."],
     look: ["With the election you pay later, or never if the jurisdiction has no income again. The carry-forward stays with the group, even after it has sold every company there."],
     engine: "The engine doesn't keep anything for next year. Your ERP has to store the balance C01, and you enter it again next year.",
     sources: [rules("Articles 4.1.5 and 5.4.3"), commentary("Chapter 4", "19 to 21.8"), commentary("Chapter 5", "69 and 71")],

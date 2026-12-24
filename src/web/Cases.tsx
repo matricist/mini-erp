@@ -41,12 +41,15 @@ const million = (x: number) => ((Math.round(x) || 0) / 1e6).toLocaleString("en-U
 function figures(run: Run) {
   const r = { data: run.data!, result: run.result!, run }, p = r.result, sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
   const qdmtt = sum(p.qdmttTax), iir = sum(p.iir.flat()), utpr = sum(p.utpr.attribution.map((a) => a.tax)), topup = sum(p.topupTax) + qdmtt;
-  return { topup, qdmtt, iir, utpr, free: topup - qdmtt - iir - utpr, units: new Map(p.groups.filter((g) => Math.round(g.netIncome)).map((g) => [unitName(r, g.key), g.etr])) };
+  const loss = p.groups.find((g) => g.netIncome < 0);
+  return { topup, qdmtt, iir, utpr, free: topup - qdmtt - iir - utpr, loss, units: new Map(p.groups.filter((g) => Math.round(g.netIncome)).map((g) => [unitName(r, g.key), g.etr])) };
 }
 
 function CasePage({ c, at, open }: { c: Case; at: number; open: (b: Book) => void }) {
   const runs = useMemo(() => c.variants.map((v) => engine(v.book, { now: new Date() })), [c]), compared = useMemo(() => runs.map(figures), [runs]);
   const run = runs[at], book = c.variants[at].book, units = [...new Set(compared.flatMap((x) => [...x.units.keys()]))], place = CASES.indexOf(c), to = (i: number) => href(`cases/${c.id}`, { variant: i + 1 });
+  /** Without income there is no ETR. What counts is the tax that the loss explains against the tax in the books (Article 4.1.5). */
+  const losses = compared.every((x) => x.loss) ? compared.map((x) => ({ expected: x.loss!.expected, booked: x.loss!.tax, later: x.loss!.enteGenerated })) : null;
   const rate = (x: (typeof compared)[number], u: string) => (!x.units.has(u) ? "–" : x.units.get(u) === null ? "Loss" : percent(x.units.get(u)));
   const differs = units.some((u) => new Set(compared.map((x) => rate(x, u))).size > 1), moves = new Set(compared.map((x) => Math.round(x.topup))).size > 1;
   const charges: [string, (x: (typeof compared)[number]) => number][] = [["QDMTT", (x) => x.qdmtt], ["IIR", (x) => x.iir], ["UTPR", (x) => x.utpr], ["Nobody", (x) => x.free]];
@@ -62,10 +65,10 @@ function CasePage({ c, at, open }: { c: Case; at: number; open: (b: Book) => voi
 
     <h2>What changes</h2>
     <p className="soft">{tags || moves ? "In million EUR." : `Assumed Top-up Tax: EUR ${million(compared[0].topup)} million.`}</p>
-    <div className="scroll"><table className="variants"><thead><tr><th>Variant</th>{differs && <th className="n">ETR{units.length === 1 && ` ${units[0]}`}</th>}{total && <th className="n">Top{"\u2011"}up Tax</th>}{used.map(([k]) => <th key={k} className="n">{k}</th>)}</tr></thead><tbody>
+    <div className="scroll"><table className="variants"><thead><tr><th>Variant</th>{differs && <th className="n">ETR{units.length === 1 && ` ${units[0]}`}</th>}{losses && <><th className="n">15% of the loss</th><th className="n">Deferred tax asset</th></>}{total && <th className="n">Top{"\u2011"}up Tax</th>}{losses && <th className="n">Carried forward</th>}{used.map(([k]) => <th key={k} className="n">{k}</th>)}</tr></thead><tbody>
       {compared.map((x, i) => <tr key={i} className={i === at ? "on" : undefined}><td><a href={to(i)} aria-current={i === at ? "true" : undefined}>{c.variants[i].label}</a></td>
         {differs && <td className="n">{units.filter((u) => units.length === 1 || x.units.has(u)).map((u) => <div key={u}>{units.length > 1 && <span className="soft">{u.split(": ").pop()} </span>}{rate(x, u)}</div>)}</td>}
-        {total && <td className="n">{million(x.topup)}</td>}{used.map(([k, of]) => <td key={k} className="n">{Math.round(of(x)) ? million(of(x)) : "–"}</td>)}</tr>)}
+        {losses && <><td className="n">{million(-losses[i].expected)}</td><td className="n">{million(-losses[i].booked)}</td></>}{total && <td className="n">{million(x.topup)}</td>}{losses && <td className="n">{million(losses[i].later)}</td>}{used.map(([k, of]) => <td key={k} className="n">{Math.round(of(x)) ? million(of(x)) : "–"}</td>)}</tr>)}
     </tbody></table></div>
 
     <div className="two part">
@@ -80,7 +83,7 @@ function CasePage({ c, at, open }: { c: Case; at: number; open: (b: Book) => voi
         {tags && <Tagged run={run} book={book} />}
         {c.between && <><h3>Structure</h3><Chart /></>}
         {!tags && <><h3>Structure</h3><Chart /><Rules run={run} book={book} /><Payers /></>}
-        {tags && <><ByJurisdiction /><p className="soft small">This table is in full EUR.</p></>}
+        {tags && !losses && <><ByJurisdiction /><p className="soft small">This table is in full EUR.</p></>}
         {tags && <details className="part"><summary>From the accounts to income and taxes, by company</summary><ByCompany /></details>}
       </section>
     </Current.Provider>
@@ -114,11 +117,12 @@ function Payers() {
 function Tagged({ run, book }: { run: Run; book: Book }) {
   const { open, settled } = run.review, names = new Map(run.data!.entities.map((e) => [e.code, e.name]));
   const rows = (book.balances ?? []).filter((r) => r.cells.code || open.some((o) => o.row === r.row));
+  const rates = rows.some((r) => r.cells.rate !== null) && rows.every((r) => r.cells.base === null);
   const crossed = rows.some((r) => { const codes = codesOf(r.cells.code as string | null), { apply, clash } = resolve(codes, accountOf(String(r.cells.account))!.role); return !clash && apply.length < codes.length; });
   if (!rows.length) return <p className="note">No amount carries a tag in this variant.</p>;
   return <>
     <h3>Tags</h3>
-    <div className="scroll"><table className="tagged"><thead><tr><th>Company</th><th>Account</th><th className="n">Amount</th><th>Tags</th><th className="n">Tag amount or rate</th><th>What the engine does</th></tr></thead><tbody>
+    <div className="scroll"><table className="tagged"><thead><tr><th>Company</th><th>Account</th><th className="n">Amount</th><th>Tags</th><th className="n">{rates ? "Recorded at" : "Tag amount or rate"}</th><th>What the engine does</th></tr></thead><tbody>
       {rows.map((r) => {
         const x = r.cells, codes = codesOf(x.code as string | null), issue = open.find((o) => o.row === r.row)?.issue, notes = settled.find((o) => o.row === r.row)?.notes ?? [];
         const { apply, clash } = resolve(codes, accountOf(String(x.account))!.role), partner = x.partner ? names.get(String(x.partner)) : null;
@@ -128,7 +132,7 @@ function Tagged({ run, book }: { run: Run; book: Book }) {
           <td>{issue ? <><b>To review.</b> {issue}</> : notes.length ? notes.map((n) => <div key={n}>{n}</div>) : apply.map((t) => <div key={t}>{t} {p2Code(t)?.name} counts</div>)}</td></tr>;
       })}
     </tbody></table></div>
-    <p className="soft small">Amounts are in full EUR, debit is positive.{crossed && " A tag crossed out gives way to another one on the same amount."}</p>
+    <p className="soft small">Amounts are in full EUR, debit is positive.{rates && " The rate is the one the deferred tax was recorded at, so that the engine can bring the amount to 15%."}{crossed && " A tag crossed out gives way to another one on the same amount."}</p>
   </>;
 }
 
