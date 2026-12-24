@@ -134,10 +134,10 @@ const optionGroup = (tag: string, elected: boolean) => group("Share options", {
   books: { S: [...earns(300, 19.6), ["5110", 100, { tag, base: 160 }]] },
   ...(elected && { elections: [{ election: "3.2.2", country: "PH" }] }),
 });
-const lossGroup = (asset: number, elected = false) => group("Top-up Tax on a loss", {
+const lossGroup = (asset: number, elected = false, income = false) => group("Top-up Tax on a loss", {
   companies: [["P", "HQ", "KR", { kind: "UPE" }], ["S", "Belgrade Lab", "RS", { by: "P" }]],
   holdings: [["P", "S", 100]],
-  books: { S: [["5130", 100], ["5920", -asset, { tag: "D10", rate: 15 }]] },
+  books: { S: [income ? ["4010", -100] : ["5130", 100], ["5920", -asset, { tag: "D10", rate: 15 }]] },
   ...(elected && { elections: [{ election: "4.1.5", country: "RS" }] }),
 });
 
@@ -294,10 +294,10 @@ export const CASES: Case[] = [
   {
     id: "top-up-tax-on-a-loss", part: "Tags", title: "Top-up Tax in a year with a loss",
     question: "The company has a loss and no income. How can it owe Top-up Tax?",
-    facts: "Belgrade Lab makes a loss of 100 million. Its tax law lets it deduct more for research than it spent, so its loss for tax can be as high as 150 million. The tax rate is 15%, and the deferred tax asset is 15% of the tax loss.",
-    variants: [{ label: "Tax loss of 100 million", book: lossGroup(15) }, { label: "Tax loss of 150 million", book: lossGroup(22.5) }, { label: "Tax loss of 150 million, carry-forward elected", book: lossGroup(22.5, true) }],
-    why: ["A loss of 100 million explains a deferred tax asset of 15 million. Anything above that would later reduce the tax on income that the loss doesn't cover. Tracking that over the years would be complicated, so Article 4.1.5 charges the excess right away. The election lets you carry it forward instead."],
-    look: ["With the election you pay later, or never if the jurisdiction has no income again. The carry-forward stays with the group, even after it has sold every company there."],
+    facts: "Belgrade Lab makes a loss of 100 million in the accounts, and its GloBE Loss is the same. Its tax law lets it deduct more for research than it spent, so its loss for tax can be as high as 150 million. The tax rate is 15%, and the deferred tax asset is 15% of the tax loss. In the last variant it has income of 100 million instead, and the extra deductions turn that into a tax loss of 50 million.",
+    variants: [{ label: "Tax loss of 100 million", book: lossGroup(15) }, { label: "Tax loss of 150 million", book: lossGroup(22.5) }, { label: "Tax loss of 150 million, carry-forward elected", book: lossGroup(22.5, true) }, { label: "Income of 100 million, tax loss of 50 million", book: lossGroup(7.5, false, true) }],
+    why: ["Say Belgrade Lab earns 150 million next year. A tax loss of 150 million covers all of it, so no tax is paid. But using up the deferred tax asset counts as 22.5 million of tax, which makes the ETR 15%, and there is no Top-up Tax either. As the actual loss was only 100 million, the other 50 million would never be taxed.", "Article 4.1.5 therefore charges 15% of these 50 million in the year of the loss. You can elect to carry the amount forward instead (Excess Negative Tax Expense Carry-forward). This is not the GloBE Loss Election of Article 4.5."],
+    look: ["In a year with income, the carry-forward isn't a choice. The deferred tax asset of 7.5 million would make the ETR negative and the Top-up Tax higher than 15% of the income. So the 7.5 million have to be carried forward, and the ETR is zero.", "If you elect the carry-forward in a year with a loss, you pay later, or never if the jurisdiction has no income again. The carry-forward stays with the group, even after it has sold every company there."],
     engine: "The engine doesn't keep anything for next year. Your ERP has to store the balance C01, and you enter it again next year.",
     sources: [rules("Articles 4.1.5 and 5.4.3"), commentary("Chapter 4", "19 to 21.8"), commentary("Chapter 5", "69 and 71")],
   },
