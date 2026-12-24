@@ -11,6 +11,8 @@ export interface Case {
   id: string;
   part: "Structure" | "Tags";
   title: string;
+  /** A case on tags in which an amount moves from one company to another, so that the page shows the structure. */
+  between?: boolean;
   /** The question, for the list and the head of the page. */
   question: string;
   facts: string;
@@ -216,7 +218,7 @@ export const CASES: Case[] = [
     sources: [rules("Articles 2.1.2, 2.1.3, 2.1.6, 2.5.1, 2.5.2 and 2.6.1"), commentary("Chapter 2", "10, 17, 18, 24 to 26, 73 to 76 and 86"), commentary("Annex A, Chapter 4", "3 to 5"), "OECD Pillar Two DX model, Taxing Rights Model, IIR Payability", "Pillar Two Portal, Japan and Korea (rules in force)"],
   },
   {
-    id: "tax-on-a-dividend", part: "Tags", title: "Two tags on the tax on a dividend",
+    id: "tax-on-a-dividend", part: "Tags", between: true, title: "Two tags on the tax on a dividend",
     question: "The dividend is excluded from income. Does its withholding tax disappear with it, or does it count somewhere else?",
     facts: "Manila Sub earns 100 million, pays 5% tax on it, and distributes a dividend to HQ. HQ bears 12 million of withholding tax on that dividend.",
     variants: [
@@ -227,7 +229,7 @@ export const CASES: Case[] = [
     sources: [rules("Articles 3.2.1(b), 4.1.3(a) and 4.3.2(e)"), commentary("Chapter 4", "7 to 11, 60 and 61")],
   },
   {
-    id: "three-tags-in-a-circle", part: "Tags", title: "Three tags that beat each other in turn",
+    id: "three-tags-in-a-circle", part: "Tags", between: true, title: "Three tags that beat each other in turn",
     question: "Each pair of tags has a rule. What happens where all three stand on one amount?",
     facts: "Manila Sub earns 100 million and pays 5% tax on it, and HQ bears 12 million of withholding tax on its dividend. This time the withholding tax is also in dispute, which makes it an uncertain tax position (T05).",
     variants: [
@@ -242,7 +244,7 @@ export const CASES: Case[] = [
     sources: [rules("Articles 4.1.2(c), 4.1.3(a), 4.1.3(d) and 4.3.2(e)"), commentary("Chapter 4", "5(c), 7, 11, 16 and 18")],
   },
   {
-    id: "a-branch-in-the-books", part: "Tags", title: "One set of books, two jurisdictions",
+    id: "a-branch-in-the-books", part: "Tags", between: true, title: "One set of books, two jurisdictions",
     question: "The income and the taxes of a branch stand in the books of its Main Entity. What if only some of them are tagged?",
     facts: "The Main Entity earns 200 million of its own and pays 20% on it. Its branch earns another 100 million and pays 12 million of local tax, and after a credit another 8 million are due on it at home. All of this sits in the books of the Main Entity.",
     variants: [

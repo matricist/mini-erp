@@ -50,9 +50,10 @@ function CasePage({ c, at, open }: { c: Case; at: number; open: (b: Book) => voi
   const rate = (x: (typeof compared)[number], u: string) => (!x.units.has(u) ? "–" : x.units.get(u) === null ? "Loss" : percent(x.units.get(u)));
   const differs = units.some((u) => new Set(compared.map((x) => rate(x, u))).size > 1), moves = new Set(compared.map((x) => Math.round(x.topup))).size > 1;
   const charges: [string, (x: (typeof compared)[number]) => number][] = [["QDMTT", (x) => x.qdmtt], ["IIR", (x) => x.iir], ["UTPR", (x) => x.utpr], ["Nobody", (x) => x.free]];
-  const used = charges.filter(([, of]) => compared.some((x) => Math.round(of(x))));
+  /** Tags change the income or the taxes. Who then pays the Top-up Tax is a matter of the structure. */
+  const tags = c.part === "Tags", used = tags ? [] : charges.filter(([, of]) => compared.some((x) => Math.round(of(x))));
   /** One rule that charges all of it says the same as the Top-up Tax. */
-  const total = moves && !(used.length === 1 && compared.every((x) => Math.round(used[0][1](x)) === Math.round(x.topup)));
+  const total = tags || (moves && !(used.length === 1 && compared.every((x) => Math.round(used[0][1](x)) === Math.round(x.topup))));
   return <>
     <Head title={c.title}><p className="lead">{c.question}</p></Head>
 
@@ -60,7 +61,7 @@ function CasePage({ c, at, open }: { c: Case; at: number; open: (b: Book) => voi
     <p className="facts">{c.facts}</p>
 
     <h2>What changes</h2>
-    <p className="soft">{moves ? "In million EUR." : `Assumed Top-up Tax: EUR ${million(compared[0].topup)} million.`}</p>
+    <p className="soft">{tags || moves ? "In million EUR." : `Assumed Top-up Tax: EUR ${million(compared[0].topup)} million.`}</p>
     <div className="scroll"><table className="variants"><thead><tr><th>Variant</th>{differs && <th className="n">ETR{units.length === 1 && ` ${units[0]}`}</th>}{total && <th className="n">Top{"\u2011"}up Tax</th>}{used.map(([k]) => <th key={k} className="n">{k}</th>)}</tr></thead><tbody>
       {compared.map((x, i) => <tr key={i} className={i === at ? "on" : undefined}><td><a href={to(i)} aria-current={i === at ? "true" : undefined}>{c.variants[i].label}</a></td>
         {differs && <td className="n">{units.filter((u) => units.length === 1 || x.units.has(u)).map((u) => <div key={u}>{units.length > 1 && <span className="soft">{u.split(": ").pop()} </span>}{rate(x, u)}</div>)}</td>}
@@ -76,13 +77,11 @@ function CasePage({ c, at, open }: { c: Case; at: number; open: (b: Book) => voi
       <section className="chosen part" aria-labelledby="chosen">
         <div className="head"><div><p className="soft">Variant {at + 1} of {c.variants.length}</p><h2 id="chosen">{c.variants[at].label}</h2></div>
           <div className="row"><button type="button" onClick={() => open(book)}>Open in the engine</button><Download plain name={`pillar2-case-${c.id}-${at + 1}.xlsx`} make={() => bookFile(book)}>Download as input</Download></div></div>
-        {c.part === "Tags" && <Tagged run={run} book={book} />}
-        <h3>Structure</h3>
-        <Chart />
-        <Rules run={run} book={book} />
-        <Payers />
-        {c.part === "Tags" && <><ByJurisdiction /><p className="soft small">This table is in full EUR.</p></>}
-        {c.part === "Tags" && <details className="part"><summary>From the accounts to income and taxes, by company</summary><ByCompany /></details>}
+        {tags && <Tagged run={run} book={book} />}
+        {c.between && <><h3>Structure</h3><Chart /></>}
+        {!tags && <><h3>Structure</h3><Chart /><Rules run={run} book={book} /><Payers /></>}
+        {tags && <><ByJurisdiction /><p className="soft small">This table is in full EUR.</p></>}
+        {tags && <details className="part"><summary>From the accounts to income and taxes, by company</summary><ByCompany /></details>}
       </section>
     </Current.Provider>
 
