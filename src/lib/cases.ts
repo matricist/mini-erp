@@ -187,12 +187,12 @@ export const CASES: Case[] = [
     facts: "The half-owned company earns 100 million and pays 5% tax. A wholly owned company in the same jurisdiction also earns 100 million, but pays 25%.",
     variants: [
       { label: "50%, controlled and consolidated", book: jvGroup(50, { by: "P" }) }, { label: "50%, equity method", book: jvGroup(50, { equity: true }) },
-      { label: "49%, equity method", book: jvGroup(49, { equity: true }) }, { label: "50%, equity method, but not a Joint Venture by definition", book: jvGroup(50, { equity: true, kind: "NOT_JV" }) },
+      { label: "49%, equity method", book: jvGroup(49, { equity: true }) }, { label: "50%, equity method, but itself the UPE of another group in scope", book: jvGroup(50, { equity: true, kind: "NOT_JV" }) },
     ],
-    why: ["A company under the equity method isn't a Constituent Entity. Without a special rule, two groups could own half of it each and neither would be charged. So the rules bring it in from 50%, but calculate it apart from the rest of the group."],
+    why: ["A company under the equity method isn't a Constituent Entity. Without a special rule, two groups could own half of it each and neither would be charged. So the rules bring it in from 50%, but calculate it apart from the rest of the group. If the company is itself the UPE of a group in scope, it is already covered there, so it doesn't count as a Joint Venture here."],
     look: ["That makes the middle the worst place to be. With control, the company would share an average with its neighbour. With one percent less, it would be outside the rules."],
     engine: "Paragraphs (a) to (d) of the definition leave out some companies held at 50%. The engine recognises an Excluded Entity, but it can't tell from the books whether (a), (c) or (d) applies. If one does, enter the kind NOT_JV in the sheet Control.",
-    sources: [rules("Article 6.4.1 and Article 10.1, Joint Venture"), commentary("Chapter 6", "83 to 91")],
+    sources: [rules("Article 6.4.1 and Article 10.1, Joint Venture"), commentary("Chapter 6", "83 to 91"), commentary("Chapter 10", "46 to 52")],
   },
   {
     id: "out-and-back-again", part: "Structure", title: "Low tax in HQ's own jurisdiction",
