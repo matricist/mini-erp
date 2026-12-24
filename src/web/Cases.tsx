@@ -37,21 +37,22 @@ function List() {
 
 const million = (x: number) => ((Math.round(x) || 0) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 4 });
 
+const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 /** What the variants are compared by. */
 function figures(run: Run) {
-  const r = { data: run.data!, result: run.result!, run }, p = r.result, sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+  const r = { data: run.data!, result: run.result!, run }, p = r.result;
   const qdmtt = sum(p.qdmttTax), iir = sum(p.iir.flat()), utpr = sum(p.utpr.attribution.map((a) => a.tax)), topup = sum(p.topupTax) + qdmtt;
   const loss = p.groups.find((g) => g.netIncome < 0);
-  return { topup, qdmtt, iir, utpr, free: topup - qdmtt - iir - utpr, loss, units: new Map(p.groups.filter((g) => Math.round(g.netIncome)).map((g) => [unitName(r, g.key), g.etr])) };
+  return { topup, qdmtt, iir, utpr, free: topup - qdmtt - iir - utpr, loss, groups: p.groups, units: new Map(p.groups.filter((g) => Math.round(g.netIncome)).map((g) => [unitName(r, g.key), g.etr])) };
 }
 
 function CasePage({ c, at, open }: { c: Case; at: number; open: (b: Book) => void }) {
   const runs = useMemo(() => c.variants.map((v) => engine(v.book, { now: new Date() })), [c]), compared = useMemo(() => runs.map(figures), [runs]);
   const run = runs[at], book = c.variants[at].book, units = [...new Set(compared.flatMap((x) => [...x.units.keys()]))], place = CASES.indexOf(c), to = (i: number) => href(`cases/${c.id}`, { variant: i + 1 });
   /** Without income there is no ETR. What counts is the tax that the loss explains against the tax in the books (Article 4.1.5). */
-  const losses = compared.every((x) => x.loss) ? compared.map((x) => ({ expected: x.loss!.expected, booked: x.loss!.tax, later: x.loss!.enteGenerated })) : null;
+  const losses = compared.some((x) => x.loss) ? compared.map((x) => ({ expected: x.loss && -x.loss.expected, booked: sum(x.groups.map((g) => g.enteAdded - g.tax)), later: sum(x.groups.map((g) => g.enteGenerated)) })) : null;
   const rate = (x: (typeof compared)[number], u: string) => (!x.units.has(u) ? "–" : x.units.get(u) === null ? "Loss" : percent(x.units.get(u)));
-  const differs = units.some((u) => new Set(compared.map((x) => rate(x, u))).size > 1), moves = new Set(compared.map((x) => Math.round(x.topup))).size > 1;
+  const differs = !losses && units.some((u) => new Set(compared.map((x) => rate(x, u))).size > 1), moves = new Set(compared.map((x) => Math.round(x.topup))).size > 1;
   const charges: [string, (x: (typeof compared)[number]) => number][] = [["QDMTT", (x) => x.qdmtt], ["IIR", (x) => x.iir], ["UTPR", (x) => x.utpr], ["Nobody", (x) => x.free]];
   /** Tags change the income or the taxes. Who then pays the Top-up Tax is a matter of the structure. */
   const tags = c.part === "Tags", used = tags ? [] : charges.filter(([, of]) => compared.some((x) => Math.round(of(x))));
@@ -68,7 +69,7 @@ function CasePage({ c, at, open }: { c: Case; at: number; open: (b: Book) => voi
     <div className="scroll"><table className="variants"><thead><tr><th>Variant</th>{differs && <th className="n">ETR{units.length === 1 && ` ${units[0]}`}</th>}{losses && <><th className="n">15% of the GloBE Loss</th><th className="n">Deferred tax asset</th></>}{total && <th className="n">Top{"\u2011"}up Tax</th>}{losses && <th className="n">Carried forward</th>}{used.map(([k]) => <th key={k} className="n">{k}</th>)}</tr></thead><tbody>
       {compared.map((x, i) => <tr key={i} className={i === at ? "on" : undefined}><td><a href={to(i)} aria-current={i === at ? "true" : undefined}>{c.variants[i].label}</a></td>
         {differs && <td className="n">{units.filter((u) => units.length === 1 || x.units.has(u)).map((u) => <div key={u}>{units.length > 1 && <span className="soft">{u.split(": ").pop()} </span>}{rate(x, u)}</div>)}</td>}
-        {losses && <><td className="n">{million(-losses[i].expected)}</td><td className="n">{million(-losses[i].booked)}</td></>}{total && <td className="n">{million(x.topup)}</td>}{losses && <td className="n">{million(losses[i].later)}</td>}{used.map(([k, of]) => <td key={k} className="n">{Math.round(of(x)) ? million(of(x)) : "–"}</td>)}</tr>)}
+        {losses && <><td className="n">{losses[i].expected === undefined ? "–" : million(losses[i].expected)}</td><td className="n">{million(losses[i].booked)}</td></>}{total && <td className="n">{million(x.topup)}</td>}{losses && <td className="n">{million(losses[i].later)}</td>}{used.map(([k, of]) => <td key={k} className="n">{Math.round(of(x)) ? million(of(x)) : "–"}</td>)}</tr>)}
     </tbody></table></div>
 
     <div className="two part">

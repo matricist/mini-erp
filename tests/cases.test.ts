@@ -30,7 +30,7 @@ const HAND: Record<string, Expected[]> = {
   // Exclusion 9.6% of 100: (15% − 9.8%) × 190.4, 1% × 130.4, 1% × 140.
   "share-options": [{ topup: 9.9008, iir: { P: 9.9008 }, etr: { PH: 9.8 } }, { topup: 1.304, iir: { P: 1.304 }, etr: { PH: 14 } }, { topup: 1.4, iir: { P: 1.4 }, etr: { PH: 14 }, review: 1 }],
   // The example of the Commentary to Article 4.1.5, para. 21: 22.5 − 15.
-  "top-up-tax-on-a-loss": [{ ...none, etr: {} }, { topup: 7.5, iir: { P: 7.5 }, etr: {} }, { ...none, etr: {} }],
+  "top-up-tax-on-a-loss": [{ ...none, etr: {} }, { topup: 7.5, iir: { P: 7.5 }, etr: {} }, { ...none, etr: {} }, { topup: 15, iir: { P: 15 }, etr: { RS: 0 } }],
 };
 const million = (x: number) => Math.round(x) / 1e6, some = (list: [string, number][]) => Object.fromEntries(list.filter(([, v]) => v));
 
@@ -52,14 +52,14 @@ describe("case studies", () => {
     });
   });
 
-  it("carry nothing forward but the elected 7.5 million", () => {
+  it("carry nothing forward but 7.5 million by election and 7.5 million in a year with income", () => {
     const kept = CASES.flatMap((c) => c.variants.flatMap((v) => run(v.book, { now }).next!.balances.map((b) => [c.id, b.item, b.amount])));
-    expect(kept).toEqual([["top-up-tax-on-a-loss", "C01", 7_500_000]]);
+    expect(kept).toEqual([["top-up-tax-on-a-loss", "C01", 7_500_000], ["top-up-tax-on-a-loss", "C01", 7_500_000]]);
   });
 
   it("sets 15% of the loss against the deferred tax in the books", () => {
-    const losses = CASES.find((c) => c.id === "top-up-tax-on-a-loss")!.variants.map((v) => run(v.book, { now }).result!.groups.find((g) => g.netIncome < 0)!);
-    expect(losses.map((g) => [g.expected, g.tax, g.enteGenerated].map((x) => x / 1e6))).toEqual([[-15, -15, 0], [-15, -22.5, 0], [-15, -22.5, 7.5]]);
+    const losses = CASES.find((c) => c.id === "top-up-tax-on-a-loss")!.variants.map((v) => run(v.book, { now }).result!.groups.find((g) => g.netIncome !== 0)!);
+    expect(losses.map((g) => [g.expected, g.tax - g.enteAdded, g.enteGenerated].map((x) => x / 1e6))).toEqual([[-15, -15, 0], [-15, -22.5, 0], [-15, -22.5, 7.5], [15, -7.5, 7.5]]);
   });
   it("can be downloaded and opened again", async () => {
     for (const c of CASES) expect(run(await readFile("case.xlsx", await bookFile(c.variants.at(-1)!.book)), { now }).gir!.xml).toBe(run(c.variants.at(-1)!.book, { now }).gir!.xml);
