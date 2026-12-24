@@ -134,9 +134,18 @@ h2 .count { margin-left: 8px; }
 .tag.off { text-decoration: line-through; } .row.tags { gap: 4px; }
 .cases section.chosen { margin-top: 40px; } .tagged td:last-child { min-width: 260px; }
 .chart .pick { cursor: pointer; outline: none; } .chart .pick:hover > rect { fill: var(--accent-soft); } .chart .pick:focus-visible > rect { stroke-width: 3; } .chart .pick.on > rect { stroke: var(--accent); stroke-width: 3; }
-.company { position: fixed; inset: 0 0 0 auto; z-index: 2; width: 680px; overflow: auto; padding: 0 22px 32px; background: var(--card); border-left: 1px solid var(--rule); box-shadow: -8px 0 24px rgb(24 33 29 / .1); }
+.chart .pick.found > rect { stroke: var(--accent); stroke-width: 3; }
+.viewer svg, .glance svg { overflow: visible; } .glance { cursor: pointer; overflow: hidden; } .glance svg.fit { max-width: 100%; max-height: 380px; }
+html:has(.viewer[open]) { overflow: hidden; }
+.viewer { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--paper); color: var(--ink); } .viewer[open] { display: flex; flex-direction: column; }
+.viewer .bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 8px 16px; background: var(--card); border-bottom: 1px solid var(--line); } .viewer .bar h2 { margin: 0; } .viewer .bar form { flex: 0 1 240px; } .viewer .shut { margin-left: auto; }
+.viewer .group { display: flex; gap: 6px; align-items: center; } .viewer .group button { padding: 4px 10px; min-height: 34px; } .viewer .group output { min-width: 40px; text-align: center; } .viewer button[aria-pressed="true"] { background: var(--accent-soft); }
+.viewer .choose { position: relative; margin: 0; padding: 0; border: 0; } .viewer .choose[open] > summary { margin: 0; } .viewer .choices { position: absolute; z-index: 4; top: calc(100% + 12px); left: 0; width: min(760px, 80vw); padding: 14px 16px; background: var(--card); border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 10px 36px rgb(24 33 29 / .22); }
+.viewer > p { margin: 0; padding: 6px 16px; max-width: none; border-top: 1px solid var(--line); background: var(--card); }
+.viewer .body { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; } .viewer .canvas { flex: 1; min-width: 0; min-height: 0; overflow: auto; border: 0; border-radius: 0; padding: 20px; cursor: grab; user-select: none; } .viewer .canvas:active { cursor: grabbing; }
+.company { overflow: auto; padding: 0 22px 32px; background: var(--card); }
+.company.docked { flex: 0 0 680px; border-left: 1px solid var(--rule); }
+.company.window { position: absolute; z-index: 2; width: min(680px, 100% - 32px); height: min(620px, 100% - 32px); min-width: 420px; min-height: 200px; resize: both; border: 1px solid var(--rule); border-radius: 8px; box-shadow: 0 10px 36px rgb(24 33 29 / .22); } .company.window .top { cursor: move; touch-action: none; user-select: none; }
 .company .top { position: sticky; top: 0; z-index: 1; display: flex; gap: 16px; justify-content: space-between; align-items: center; padding: 16px 0 12px; background: var(--card); } .company h2 { margin: 0; font-size: 18px; outline: none; } .company h3 { margin: 24px 0 0; }
 .company .split td { border-bottom-style: dotted; color: var(--soft); font-size: 12.5px; } .company .split td:nth-child(2) { padding-left: 20px; } .company .number { color: var(--soft); font-variant-numeric: tabular-nums; white-space: nowrap; } .company .section td.n { color: var(--ink); }
-/* Beside the chart where there is room for both, below it on a tablet. The page gives way, so that the chart can still be used. */
-@media (min-width: 1280px) { .beside { padding-right: max(0px, 668px - max(0px, 100vw - 1648px)); } }
-@media (max-width: 1279px) { .company { inset: auto 0 0; width: auto; height: 55vh; border-left: 0; border-top: 1px solid var(--rule); box-shadow: 0 -8px 24px rgb(24 33 29 / .1); } .beside { padding-bottom: 55vh; } }
+@media (max-width: 1279px) { .viewer .body:has(.docked) { flex-direction: column; } .company.docked { flex: 0 0 55%; border-left: 0; border-top: 1px solid var(--rule); } }

@@ -26,6 +26,14 @@ describe("control chart", () => {
     expect(only(C, D)).toEqual([{ id: C, controllerId: null, skipped: 0 }, { id: D, controllerId: null, skipped: 0 }]);
     expect(only()).toEqual([]);
   });
+  it("stacks the companies that control nothing, for a large group", () => {
+    const n: Node[] = [{ id: 1, controllerId: null }, { id: 2, controllerId: 1 }, ...Array.from({ length: 7 }, (_, i) => ({ id: 10 + i, controllerId: 2 })), { id: 3, controllerId: 1 }, { id: 20, controllerId: 3 }];
+    const { placed, columns } = layout(n, 3), at = (id: number) => { const p = placed.find((x) => x.id === id)!; return [p.level, p.column, p.row]; };
+    expect([10, 11, 12, 13, 16].map(at)).toEqual([[2, 0, 0], [2, 0, 1], [2, 0, 2], [2, 1, 0], [2, 2, 0]]);
+    expect([at(3), at(20), columns]).toEqual([[1, 3, null], [2, 3, null], 4]);
+    expect(placed).toHaveLength(n.length);
+    expect(new Set(placed.map((p) => `${p.level}|${p.column}|${p.row ?? 0}`)).size).toBe(n.length);
+  });
   it("agrees with the matrix definition for every selection", () => {
     const controls = (i: number, j: number): boolean => { const up = nodes.find((n) => n.id === j)!.controllerId; return up !== null && (up === i || controls(i, up)); };
     for (let mask = 0; mask < 32; mask++) {
