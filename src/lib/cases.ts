@@ -180,7 +180,7 @@ export const CASES: Case[] = [
       { label: "31% held, taxed at 5%", book: mocGroup(31, [5, 25]) }, { label: "30% held, taxed at 5%", book: mocGroup(30, [5, 25]) }, { label: "30% held, taxed at 25%", book: mocGroup(30, [25, 5]) },
     ],
     why: ["When HQ owns so little, most of the company belongs to outside owners. If it stayed in the jurisdiction's average, they could end up paying for the low tax of companies they don't own. So at 30% or less, the rules calculate it on its own."],
-    look: ["The separation also works against HQ. If the partly owned company was the one with the high tax, the wholly owned one loses that protection, and HQ pays for all of it."],
+    look: ["The separation also works against HQ. If the partly owned company was the one with the high tax, that no longer raises the average for the wholly owned one, and HQ pays for all of it."],
     sources: [rules("Article 5.6.2 and Article 10.1, Minority-Owned Constituent Entity"), commentary("Chapter 5", "97, 102 and 106")],
   },
   {
@@ -208,7 +208,7 @@ export const CASES: Case[] = [
       { label: "Through Japan, with the Transitional UTPR Safe Harbour", book: returnGroup(true, utprHarbour) },
       { label: "Through Japan, assumed: Korea already has a QDMTT", book: returnGroup(true, { countries: { KR: { qdmtt: "yes" } } }) },
     ],
-    why: ["Article 2.1.6 only requires an IIR to cover companies abroad. A jurisdiction may extend it to domestic ones, but Korea hasn't, so its IIR misses Korea Sub. The UTPR is there to catch what is left, and Korea and Germany share it. Seen from Japan, however, Korea Sub is abroad, so Japan Holding pays under its IIR and nothing is left for the UTPR. That is also why the safe harbour doesn't help there: it only holds back the UTPR, to give UPE jurisdictions time to adopt rules of their own. With a QDMTT, the tax simply stays at home."],
+    why: ["Article 2.1.6 only requires an IIR to cover companies abroad. A jurisdiction may extend it to domestic ones, but Korea hasn't, so its IIR doesn't apply to Korea Sub. The UTPR is there to catch what is left, and Korea and Germany share it. For Japan, however, Korea Sub is a foreign company, so Japan Holding pays under its IIR and nothing is left for the UTPR. That is also why the safe harbour doesn't help there: it only holds back the UTPR, to give UPE jurisdictions time to adopt rules of their own. With a QDMTT, Korea collects the tax itself."],
     look: [
       "If the low tax is HQ's own, there is no company above it that could apply an IIR. The Commentary lets a jurisdiction apply its IIR to the Parent Entity itself as well. Without that, only the UTPR or a QDMTT can charge HQ's own low tax.",
       "The safe harbour asks about the nominal rate, which is 24% here, and not the effective one. So it applies however little tax is really paid.",
@@ -225,7 +225,7 @@ export const CASES: Case[] = [
       { label: "No tag", book: dividendGroup() }, { label: "T02", book: dividendGroup("T02") }, { label: "T02 and T03", book: dividendGroup("T02 T03") }, { label: "T02 and T03, 8 million to move", book: dividendGroup("T02 T03", 8) },
     ],
     why: ["The dividend is excluded because the income behind it already counted in Manila Sub. The withholding tax is one more tax on that same income, so it belongs there too. That is why T03 beats T02."],
-    look: ["The tax goes to the company that paid the dividend, which isn't always the one that earned the income. In a chain of holdings it can get stuck at a holding company, where it helps nobody. The Commentary accepts this, because tracing the income would be too complex."],
+    look: ["The tax goes to the company that paid the dividend, which isn't always the one that earned the income. In a chain of holdings it can end up with a holding company, where it doesn't raise the ETR of the company that earned the income. The Commentary accepts this, because tracing the income would be too complex."],
     sources: [rules("Articles 3.2.1(b), 4.1.3(a) and 4.3.2(e)"), commentary("Chapter 4", "7 to 11, 60 and 61")],
   },
   {
@@ -286,7 +286,7 @@ export const CASES: Case[] = [
     variants: [
       { label: "I12 and W01, no election", book: optionGroup("I12 W01", false) }, { label: "I12 and W01, with the election", book: optionGroup("I12 W01", true) }, { label: "I12 only, with the election", book: optionGroup("I12", true) },
     ],
-    why: ["If the share price rises, the deduction for tax grows beyond the expense in the accounts and pulls the ETR down. The election corrects this by using the amount deducted for tax (I12). W01 is a separate matter: the expense is also payroll for the Substance-based Income Exclusion, always at the amount in the accounts."],
+    why: ["If the share price rises, the deduction for tax grows beyond the expense in the accounts and lowers the ETR. The election corrects this by using the amount deducted for tax (I12). W01 is a separate matter: the expense is also payroll for the Substance-based Income Exclusion, always at the amount in the accounts."],
     look: ["The election covers a whole jurisdiction for five years, so you are also bound by it if the share price falls."],
     engine: "Without W01, the engine doesn't know where the employees work. It sends the amount to review and leaves out the exclusion for it.",
     sources: [rules("Articles 3.2.2 and 5.3.3"), commentary("Chapter 3", "87 to 92"), commentary("Chapter 5", "34")],
@@ -296,9 +296,9 @@ export const CASES: Case[] = [
     question: "The company has a loss and no income. How can it owe Top-up Tax?",
     facts: "Belgrade Lab makes a loss of 100 million. Its tax law lets it deduct more for research than it spent, so its loss for tax can be as high as 150 million. The deferred tax asset is recorded at 15%.",
     variants: [{ label: "Tax loss of 100 million", book: lossGroup(15) }, { label: "Tax loss of 150 million", book: lossGroup(22.5) }, { label: "Tax loss of 150 million, carry-forward elected", book: lossGroup(22.5, true) }],
-    why: ["A tax loss that is larger than the real one would later shelter income that no real loss stands behind. Tracking that over the years would be complicated, so Article 4.1.5 charges the excess right away. The election lets you carry it forward instead."],
-    look: ["The election works like a loan without interest. You pay later, or never if the jurisdiction has no income again. Just remember that the carry-forward stays with the group, even after it has sold every company there."],
-    engine: "The engine doesn't keep anything for next year. Your ERP has to store the balance C01 and hand it back.",
+    why: ["A tax loss that is larger than the actual loss would later reduce the tax on more income than the actual loss covers. Tracking that over the years would be complicated, so Article 4.1.5 charges the excess right away. The election lets you carry it forward instead."],
+    look: ["With the election you pay later, or never if the jurisdiction has no income again. The carry-forward stays with the group, even after it has sold every company there."],
+    engine: "The engine doesn't keep anything for next year. Your ERP has to store the balance C01, and you enter it again next year.",
     sources: [rules("Articles 4.1.5 and 5.4.3"), commentary("Chapter 4", "19 to 21.8"), commentary("Chapter 5", "69 and 71")],
   },
 ];
