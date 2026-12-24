@@ -47,7 +47,7 @@ From code, [`src/node.ts`](src/node.ts) exports `readFile`, `run`, `schemaErrors
 - **A missing tag is not guessed.** The amount stays in on a stated assumption and is listed for review.
 - **A trial balance that does not fit stays out as a whole**, with every reason: an unknown company, an account without a mapping, debits unlike credits. No return is made until it is settled.
 - **Several tags on one amount** are settled by [rules with their source](docs/interface.md#several-tags-on-one-amount). A pair without a rule goes to review.
-- **Structure is drawn from the tables**, so that a person can compare it with the chart of the group. On a computer or tablet, selecting a company opens its separate trial balance.
+- **Structure is drawn from the tables**, so that a person can compare it with the chart of the group. On a computer or tablet the chart opens on the whole screen, also for large groups, and selecting a company opens its separate trial balance.
 
 ![Review](docs/images/review.png)
 

@@ -1,5 +1,5 @@
 /** One company of the control chart: what it is, who owns it, and its separate trial balance. */
-import { Fragment, useEffect, useMemo, useRef } from "react";
+import { Fragment, type PointerEvent as Press, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CATEGORIES } from "../lib/accounts.ts";
 import { type Figures, type Part, trialBalance } from "../lib/balance.ts";
 import { p2Code } from "../lib/erp/codes.ts";
@@ -8,24 +8,26 @@ import { status } from "./Structure.tsx";
 
 const Numbers = ({ x }: { x: Figures }) => <><td className="n">{money(x.opening)}</td><td className="n">{money(x.movement)}</td><td className="n">{money(x.closing)}</td></>;
 
-export function Company({ id, close }: { id: number; close: () => void }) {
+/** A panel beside the chart, or a window above it that can be moved and resized. `beside` is the box it belongs to, which it leaves free where it opens. */
+export function Company({ id, docked, beside, close }: { id: number; docked: boolean; beside: () => DOMRect | null; close: () => void }) {
   const { book } = useEngine(), r = useResult()!, { data: d, run, result: { structure: s } } = r, i = d.entities.findIndex((e) => e.id === id), e = d.entities[i];
   const balance = useMemo(() => trialBalance(book, e.code), [book, e.code]), heading = useRef<HTMLHeadingElement>(null), panel = useRef<HTMLElement>(null);
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
     panel.current?.scrollTo(0, 0);
-    // The panel may have come to lie over the box it belongs to.
-    const box = document.getElementById(`company-${id}`), chart = box?.closest(".chart"), edge = panel.current!.getBoundingClientRect();
-    if (!box || !chart) return;
-    const at = box.getBoundingClientRect(), frame = chart.getBoundingClientRect();
-    if (at.right > frame.right) chart.scrollBy({ left: at.right - frame.right + 12 }); else if (at.left < frame.left) chart.scrollBy({ left: at.left - frame.left - 12 });
-    if (edge.left < at.right && at.bottom > edge.top && edge.top > 0) scrollBy({ top: at.bottom - edge.top + 16 });
   }, [id]);
-  useEffect(() => {
-    const key = (ev: KeyboardEvent) => ev.key === "Escape" && close();
-    addEventListener("keydown", key);
-    return () => removeEventListener("keydown", key);
-  }, [close]);
+
+  const [at, put] = useState<{ x: number; y: number } | null>(null), hold = useRef<{ x: number; y: number } | null>(null);
+  const within = (x: number, y: number) => { const p = panel.current!, f = p.parentElement!; return { x: Math.min(Math.max(x, 80 - p.offsetWidth), f.clientWidth - 80), y: Math.min(Math.max(y, 0), f.clientHeight - 48) }; };
+  // Once, where it opens. Afterwards it stays where the person put it.
+  useLayoutEffect(() => {
+    if (docked) return put(null);
+    const p = panel.current!, f = p.parentElement!, box = beside(), left = f.getBoundingClientRect().left, middle = box && box.left + box.width / 2 - left < f.clientWidth / 2;
+    put({ x: middle ? f.clientWidth - p.offsetWidth - 28 : 16, y: 16 });
+  }, [docked]);
+  const grab = (e: Press) => { if (docked || (e.target as Element).closest("button")) return; hold.current = { x: e.clientX - at!.x, y: e.clientY - at!.y }; e.currentTarget.setPointerCapture(e.pointerId); };
+  const move = (e: Press) => { if (hold.current) put(within(e.clientX - hold.current.x, e.clientY - hold.current.y)); };
+  const drop = () => { hold.current = null; };
 
   const held = run.review.held.find((h) => h.name === e.name), waiting = new Set(run.review.open.map((a) => a.row));
   const owners = d.holdings.filter((h) => h.investeeId === id), outside = 1 - owners.reduce((a, h) => a + h.ratio, 0);
@@ -36,8 +38,8 @@ export function Company({ id, close }: { id: number; close: () => void }) {
   </>;
   const marked = (p: Part) => p.tags.length > 0 || p.partner !== null || waiting.has(p.row);
 
-  return <aside className="company" ref={panel} aria-labelledby="company">
-    <div className="top"><div><div className="soft small">Code {e.code}</div><h2 id="company" ref={heading} tabIndex={-1}>{e.name}</h2></div><button type="button" className="plain" onClick={close}>Close</button></div>
+  return <aside className={docked ? "company docked" : "company window"} ref={panel} aria-labelledby="company-name" style={at ? { left: at.x, top: at.y } : undefined}>
+    <div className="top" onPointerDown={grab} onPointerMove={move} onPointerUp={drop} onPointerCancel={drop}><div><div className="soft small">Code {e.code}</div><h2 id="company-name" ref={heading} tabIndex={-1}>{e.name}</h2></div><button type="button" className="plain" onClick={close}>Close</button></div>
     <dl className="pairs">
       <dt>Jurisdiction</dt><dd>{countryName(d, e.jurisdiction)}</dd>
       <dt>GloBE status</dt><dd>{status(r, i).join(", ") || "Constituent Entity"}</dd>
