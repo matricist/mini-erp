@@ -49,20 +49,20 @@ export function Company({ id, close }: { id: number; close: () => void }) {
     {!balance ? <p className="soft">The input has no trial balance of this company.</p> : <>
       <p className="soft small">In {e.currency}. Debit is positive, credit negative.</p>
       <table className="fit">
-        <thead><tr><th>Account</th><th className="n">Opening</th><th className="n">Movement</th><th className="n">Closing</th></tr></thead>
+        <thead><tr><th>Code</th><th>Account</th><th className="n">Opening</th><th className="n">Movement</th><th className="n">Closing</th></tr></thead>
         <tbody>
           {balance.sections.map((x) => <Fragment key={x.category ?? "none"}>
-            <tr className="section"><td>{x.category ? CATEGORIES[x.category] : "Not mapped"}</td><Numbers x={x.sum} /></tr>
+            <tr className="section"><td colSpan={2}>{x.category ? CATEGORIES[x.category] : "Not mapped"}</td><Numbers x={x.sum} /></tr>
             {x.accounts.map((a) => {
               const [only] = a.parts, single = a.parts.length === 1;
               return <Fragment key={a.account}>
-                <tr><td>{a.account} {a.name}{single && marked(only) && <div className="row tags">{marks(only)}</div>}</td><Numbers x={a} /></tr>
-                {!single && a.parts.map((p) => <tr key={p.row} className="split"><td><div className="row tags">{marked(p) ? marks(p) : <span className="soft small">No tag</span>}</div></td><Numbers x={p} /></tr>)}
+                <tr><td className="number">{a.account}</td><td>{a.name}{single && marked(only) && <div className="row tags">{marks(only)}</div>}</td><Numbers x={a} /></tr>
+                {!single && a.parts.map((p) => <tr key={p.row} className="split"><td /><td><div className="row tags">{marked(p) ? marks(p) : <span className="soft small">No tag</span>}</div></td><Numbers x={p} /></tr>)}
               </Fragment>;
             })}
           </Fragment>)}
-          <tr className="sum"><td>Total debit</td><Numbers x={balance.debit} /></tr>
-          <tr className="sum"><td>Total credit</td><Numbers x={balance.credit} /></tr>
+          <tr className="sum"><td colSpan={2}>Total debit</td><Numbers x={balance.debit} /></tr>
+          <tr className="sum"><td colSpan={2}>Total credit</td><Numbers x={balance.credit} /></tr>
         </tbody>
       </table>
     </>}
