@@ -16,6 +16,8 @@ const HAND: Record<string, Expected[]> = {
   "one-percent-held-directly": [{ topup: 15, iir: { H: 12 }, etr: { KY: 0 } }, { topup: 15, iir: { H: 11.85 }, utpr: { NL: 3.15 }, etr: { KY: 0 } }, { topup: 15, iir: { H: 11.85 }, utpr: { NL: 3.15 }, etr: { KY: 0 } }],
   // (5 + 25) / 200; apart, (15% − 5%) × 100 times 30% or 100%.
   "thirty-or-thirty-one-percent": [{ ...none, etr: { PH: 15 } }, { topup: 10, iir: { P: 3 }, etr: { M: 5, PH: 25 } }, { topup: 10, iir: { P: 10 }, etr: { M: 25, PH: 5 } }],
+  // 85%, 85% / 3 = 28.3% and 79% / 3 = 26.3% of all rights: together 15%, then (15% − 5%) × 100 times 85%, or in full on the Holding.
+  "minority-owned-but-no-pope": [{ ...none, etr: { PH: 15 } }, { topup: 10, iir: { P: 8.5 }, etr: { H: 5, PH: 25 } }, { topup: 10, iir: { H: 10 }, etr: { H: 5, PH: 25 } }],
   "half-of-a-company": [{ ...none, etr: { PH: 15 } }, { topup: 10, iir: { P: 5 }, etr: { J: 5, PH: 25 } }, { ...none, etr: { PH: 25 } }, { ...none, etr: { PH: 25 } }],
   // (15% − 5%) × 100, by the UTPR, by nobody, by a domestic IIR of Korea, by the IIR of Japan twice, by the QDMTT. Employees 900 to 100 and assets 70 to 30 give 80% and 20%.
   "out-and-back-again": [{ topup: 10, utpr: { KR: 8, DE: 2 }, etr: { KR: 5, DE: 30 } }, { topup: 10, etr: { KR: 5, DE: 30 } }, { topup: 10, iir: { P: 10 }, etr: { KR: 5, DE: 30 } }, { topup: 10, iir: { J: 10 }, etr: { KR: 5, DE: 30 } }, { topup: 10, iir: { J: 10 }, etr: { KR: 5, DE: 30 } }, { topup: 10, qdmtt: { S: 10 }, etr: { KR: 5, DE: 30 } }],

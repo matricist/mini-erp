@@ -35,6 +35,7 @@ export const INPUTS: Input[] = [
   tag("tax-transfer: GIR2301-2305, 2308", "Covered Taxes allocated to another company (4.3.2, 4.3.4)", "T21, T22, T23, T24, T03, T28"),
   tag("cross-border", "Arm’s length adjustments and Intragroup Financing Arrangements (3.2.3, 3.2.7)", "I13, I17 with the counterparty"),
   data("X0", "Direct Ownership Interests", "Ownership"),
+  data("X0^profit", "Direct Profit Ownership Interests", "Ownership: interest in the profits, or the interest where it is empty"),
   data("C0, jur, cjur, pe, fte, ie, ee, upe", "Direct control, location and kind of each company", "Control"),
   data("iir, qiir, dom-iir, qutpr, qdmtt", "Rules in force", "Jurisdictions"),
   data("rev, pbt, tax, d_R, d_P", "Country-by-Country Report and de minimis figures", "Jurisdictions; this year's from the trial balances where empty"),

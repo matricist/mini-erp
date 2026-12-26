@@ -72,10 +72,11 @@ export const SHEETS: Sheet[] = [
   { kind: "holdings", name: "Ownership", what: "Who holds what percentage of whom", note: "Direct interests, one row each. The calculation uses the interests at the end of the year; interests that start or end during the year are reported as ownership changes.", columns: [
     col("holder", "holder", "Holder", "text", true, "Company code, or OUTSIDE for owners outside the group. Outside owners may be left out"),
     col("company", "company", "Company held", "text", true, "Company code"),
-    col("ratio", "ratio", "Interest (%)", "number", true, "Direct interest in profits, capital or reserves. A company holding its own shares names itself"),
+    col("ratio", "ratio", "Interest (%)", "number", true, "Direct interest in profits, capital and reserves, their average where they differ (Commentary, Chapter 10, para. 83). A company holding its own shares names itself"),
     col("from", "start_date", "From", "date", false, "Empty: held since before the year"),
     col("until", "end_date", "Until", "date", false, "Last day held. Empty: still held"),
-  ], example: [["1000", "3000", 80, "", ""], ["OUTSIDE", "3000", 20, "", ""]] },
+    col("profit", "profit_ratio", "Interest in the profits (%)", "number", false, "Only where it differs from the interest. It decides who is a Partially-Owned Parent Entity and how much of the Top-up Tax each Parent Entity bears"),
+  ], example: [["1000", "3000", 80, "", "", ""], ["OUTSIDE", "3000", 20, "", "", ""]] },
   { kind: "rates", name: "Exchange rates", what: "Group currency for one unit", note: "Group currency for one unit of the foreign currency.", columns: [
     year, col("currency", "currency", "Currency", "text", true), col("average", "average", "Average rate", "number", true), col("closing", "closing", "Closing rate", "number", false, "Not used in the calculation"),
   ], example: [[2025, "VND", 0.055, 0.0548]] },

@@ -104,9 +104,10 @@ Direct interests, one row each. The calculation uses the interests at the end of
 | --- | --- | --- | --- | --- |
 | `holder` | Holder | text | yes | Company code, or OUTSIDE for owners outside the group. Outside owners may be left out |
 | `company` | Company held | text | yes | Company code |
-| `ratio` | Interest (%) | number | yes | Direct interest in profits, capital or reserves. A company holding its own shares names itself |
+| `ratio` | Interest (%) | number | yes | Direct interest in profits, capital and reserves, their average where they differ (Commentary, Chapter 10, para. 83). A company holding its own shares names itself |
 | `start_date` | From | date |  | Empty: held since before the year |
 | `end_date` | Until | date |  | Last day held. Empty: still held |
+| `profit_ratio` | Interest in the profits (%) | number |  | Only where it differs from the interest. It decides who is a Partially-Owned Parent Entity and how much of the Top-up Tax each Parent Entity bears |
 
 #### Exchange rates
 
@@ -653,6 +654,7 @@ The engine cannot find these in the figures of one year, so the company keeps th
 | Input | Content | Where it is entered |
 | --- | --- | --- |
 | X0 | Direct Ownership Interests | Ownership |
+| X0^profit | Direct Profit Ownership Interests | Ownership: interest in the profits, or the interest where it is empty |
 | C0, jur, cjur, pe, fte, ie, ee, upe | Direct control, location and kind of each company | Control |
 | iir, qiir, dom-iir, qutpr, qdmtt | Rules in force | Jurisdictions |
 | rev, pbt, tax, d_R, d_P | Country-by-Country Report and de minimis figures | Jurisdictions; this year's from the trial balances where empty |

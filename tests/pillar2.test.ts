@@ -41,6 +41,16 @@ describe("Taxing Rights Model", () => {
     });
   });
 
+  it("reads the interest in the profits for POPEs and shares, and all rights for Minority-Owned companies", () => {
+    // P holds 50% of A with 90% of its profits; A holds 60% of B with 50% of its profits; B holds all of C.
+    const entities = ["P", "A", "B", "C"].map((id, i) => ({ id, jurisdiction: `J${i}`, upe: i === 0 })), law = { J0: { iir: true, qiir: true } };
+    const chain = (a: number, b: number, c: number) => [[0, a, 0, 0], [0, 0, b, 0], [0, 0, 0, c], [0, 0, 0, 0]];
+    const s = analyse({ entities, X0: chain(0.5, 0.6, 1), X0profit: chain(0.9, 0.5, 1), C0: chain(1, 1, 1), law });
+    expect([s.mocec, s.mope, s.pope, s.ipe]).toEqual([[false, false, true, true], [false, false, true, false], [false, false, true, false], [false, true, false, false]]);
+    near(s.Net[0], [0, 0.9, 0.45, 0.45], "IIR of the UPE");
+    expect(() => analyse({ entities, X0: chain(0.5, 0.6, 1), X0profit: chain(1.1, 0.5, 1), C0: chain(1, 1, 1), law })).toThrow("more than 100%");
+  });
+
   it("agrees with Example.md and check.py: 25 Entities with amounts", () => {
     const e = load("example.json");
     const law: Record<string, JurisdictionLaw> = {};

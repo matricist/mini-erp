@@ -130,20 +130,22 @@ export function readBook(book: Book): Reading {
 
   const interests: Interest[] = [], start = `${year}-01-01`, end = `${year}-12-31`;
   for (const r of rows("holdings")) {
-    const outside = plain(r.cells.holder) === OUTSIDE, holderId = outside ? null : company("holdings", r, "holder"), investeeId = company("holdings", r, "company"), ratio = figure("holdings", r, "ratio");
+    const outside = plain(r.cells.holder) === OUTSIDE, holderId = outside ? null : company("holdings", r, "holder"), investeeId = company("holdings", r, "company"), ratio = figure("holdings", r, "ratio"), profit = figure("holdings", r, "profit") ?? ratio;
     const from = day("holdings", r, "from"), until = day("holdings", r, "until");
     if (!outside && !text(r.cells.holder)) fault("holdings", r.row, "Holder is missing");
     if (ratio === null || !(ratio > 0 && ratio <= 100)) { fault("holdings", r.row, "The interest must be above 0 and at most 100"); continue; }
+    if (profit === null || !(profit >= 0 && profit <= 100)) { fault("holdings", r.row, "The interest in the profits must be from 0 to 100"); continue; }
     if (investeeId === null || (!outside && holderId === null)) continue;
     if (from && until && from > until) { fault("holdings", r.row, "The interest ends before it starts"); continue; }
     if ((until && until < start) || (from && from > end)) { fault("holdings", r.row, `This interest was not held in ${year} and is left out`, false); continue; }
-    interests.push({ holderId, investeeId, ratio: ratio / 100, from, until });
+    interests.push({ holderId, investeeId, ratio: ratio / 100, profit: profit / 100, from, until });
   }
   const now = interests.filter((h) => (!h.from || h.from <= end) && (!h.until || h.until >= end));
   for (const e of entities) {
-    const held = now.filter((h) => h.investeeId === e.id), sum = held.reduce((s, h) => s + h.ratio, 0);
+    const held = now.filter((h) => h.investeeId === e.id), sum = held.reduce((s, h) => s + h.ratio, 0), profits = held.reduce((s, h) => s + h.profit, 0);
     if (sum > 1 + 1e-8) fault("holdings", null, `${e.name}: the interests at the end of ${year} add up to ${show(sum * 100)}%`);
     else if (held.some((h) => h.holderId === null) && sum < 1 - 1e-8) fault("holdings", null, `${e.name}: the interests at the end of ${year}, outside owners included, add up to only ${show(sum * 100)}%`, false);
+    if (profits > 1 + 1e-8) fault("holdings", null, `${e.name}: the interests in the profits at the end of ${year} add up to ${show(profits * 100)}%`);
     if (!e.isUpe && !e.excluded && !held.some((h) => h.holderId !== null && h.holderId !== e.id)) fault("holdings", null, `${e.name}: nobody in the group holds an interest in it at the end of ${year}`, false);
   }
 
@@ -354,7 +356,7 @@ export function readBook(book: Book): Reading {
   const data: YearData = {
     settings: { name: String(info.group_name ?? ""), currency }, fiscalYear: { year, initialPhase: info.phase_start !== null },
     yearInputs: { eurRate: info.eur_rate as number | null, upeTaxRate: info.upe_tax_rate === null ? null : Number(info.upe_tax_rate) / 100, inScope: info.in_scope !== false },
-    entities, accounts: ACCOUNTS, holdings: now.filter((h): h is Interest & { holderId: number } => h.holderId !== null).map(({ holderId, investeeId, ratio }) => ({ holderId, investeeId, ratio })), interests,
+    entities, accounts: ACCOUNTS, holdings: now.filter((h): h is Interest & { holderId: number } => h.holderId !== null).map(({ holderId, investeeId, ratio, profit }) => ({ holderId, investeeId, ratio, profit })), interests,
     rules, rates, lines, adjustments, elections, jurisdictionInputs: inputs, brought, undistributed, carrying, recalculations, utprCash,
   };
   // Without these there is no group to calculate.

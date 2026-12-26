@@ -4,7 +4,7 @@ import { CATEGORIES } from "../lib/accounts.ts";
 import { type Figures, type Part, trialBalance } from "../lib/balance.ts";
 import { p2Code } from "../lib/erp/codes.ts";
 import { countryName, href, money, percent, useEngine, useResult } from "./parts.tsx";
-import { status } from "./Structure.tsx";
+import { interest, status } from "./Structure.tsx";
 
 const Numbers = ({ x }: { x: Figures }) => <><td className="n">{money(x.opening)}</td><td className="n">{money(x.movement)}</td><td className="n">{money(x.closing)}</td></>;
 
@@ -30,7 +30,7 @@ export function Company({ id, docked, beside, close }: { id: number; docked: boo
   const drop = () => { hold.current = null; };
 
   const held = run.review.held.find((h) => h.name === e.name), waiting = new Set(run.review.open.map((a) => a.row));
-  const owners = d.holdings.filter((h) => h.investeeId === id), outside = 1 - owners.reduce((a, h) => a + h.ratio, 0);
+  const owners = d.holdings.filter((h) => h.investeeId === id), outside = 1 - owners.reduce((a, h) => a + h.ratio, 0), outsideProfit = 1 - owners.reduce((a, h) => a + h.profit, 0);
   const marks = (p: Part) => <>
     {p.tags.map((t) => <span key={t} className="tag ok" title={p2Code(t)?.name}>{t}</span>)}
     {waiting.has(p.row) && <a className="tag warn" href={href("input/balances", { row: p.row })}>To review</a>}
@@ -43,7 +43,7 @@ export function Company({ id, docked, beside, close }: { id: number; docked: boo
     <dl className="pairs">
       <dt>Jurisdiction</dt><dd>{countryName(d, e.jurisdiction)}</dd>
       <dt>GloBE status</dt><dd>{status(r, i).join(", ") || "Constituent Entity"}</dd>
-      {!s.groupUpe[i] && <><dt>Direct owners</dt><dd>{owners.map((h, k) => <div key={k}>{d.entities.find((x) => x.id === h.holderId)!.name} {percent(h.ratio, 1)}</div>)}{outside > 1e-9 && <div>Outside owners {percent(outside, 1)}</div>}</dd>
+      {!s.groupUpe[i] && <><dt>Direct owners</dt><dd>{owners.map((h, k) => <div key={k}>{d.entities.find((x) => x.id === h.holderId)!.name} {interest(h.ratio, h.profit)}</div>)}{Math.max(outside, outsideProfit) > 1e-9 && <div>Outside owners {interest(outside, outsideProfit)}</div>}</dd>
         <dt>UPE's total interest</dt><dd>{percent(s.upeOwnership[i], 1)}</dd></>}
     </dl>
     <h3>Separate trial balance</h3>
