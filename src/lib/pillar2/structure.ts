@@ -35,6 +35,8 @@ export interface StructureInput {
   entities: EntityFlags[];
   /** Direct ownership: rows hold columns. The diagonal is treasury shares. */
   X0: Matrix;
+  /** Direct interests in the profits; X0 where omitted. */
+  X0profit?: Matrix;
   /** Direct control: rows control columns. */
   C0: Matrix;
   law: Record<string, JurisdictionLaw>;
@@ -52,9 +54,9 @@ function closure(C0: Matrix): boolean[][] {
   return C;
 }
 
-function validate({ entities, X0, C0 }: StructureInput) {
+function validate({ entities, X0, X0profit = X0, C0 }: StructureInput) {
   entities.forEach((e, j) => {
-    const held = X0.reduce((s, row) => s + row[j], 0);
+    const held = Math.max(...[X0, X0profit].map((A) => A.reduce((s, row) => s + row[j], 0)));
     if (held > 1 + EPS) throw new Error(`${e.id}: the interests add up to more than 100%.`);
     const controllers = C0.filter((row) => row[j] > 0.5).length;
     if (controllers > 1) throw new Error(`${e.id}: more than one company controls it directly.`);
@@ -83,7 +85,7 @@ function absorbing(X: Matrix, S: boolean[][]): Matrix {
 
 /** Every formula once, for a given location. */
 function evaluate(input: StructureInput, stateless: boolean[]) {
-  const { entities, X0, C0, law } = input;
+  const { entities, X0, X0profit = X0, C0, law } = input;
   const n = entities.length;
   const N = [...Array(n).keys()];
   const flag = (k: keyof EntityFlags) => entities.map((e) => Boolean(e[k]));
@@ -126,7 +128,7 @@ function evaluate(input: StructureInput, stateless: boolean[]) {
     A.map((row, i) => row.map((x, j) => (member[i] && member[j] && (!jvmember[i] || jvId[i] === jvId[j]) ? x : 0)));
   const Yg = ownership(graph(X0));
   const ieAdjustable = N.map((i) => ie[i] && ((ce[i] && !groupUpe[i]) || jvsub[i]));
-  const X = graph(input.R74 ? X0.map((row, i) => row.map((x, j) => (i === j ? x : x * input.R74![i][j]))) : X0);
+  const X = graph(input.R74 ? X0profit.map((row, i) => row.map((x, j) => (i === j ? x : x * input.R74![i][j]))) : X0profit);
   const Yp = ownership(X);
   const alpha = N.map((i) => (ieAdjustable[i] ? referenceShare(Yp, i) : 1));
 
@@ -136,7 +138,7 @@ function evaluate(input: StructureInput, stateless: boolean[]) {
   const parent = N.map(
     (i) => ce[i] && N.some((j) => ce[j] && own(i, j)) && !(upe[i] || pe[i] || ie[i] || ee[i] || jvmember[i]),
   );
-  const Yce = ownership(X0.map((row, i) => row.map((x, j) => (ce[i] && ce[j] ? x : 0))));
+  const Yce = ownership(X0profit.map((row, i) => row.map((x, j) => (ce[i] && ce[j] ? x : 0))));
   const external = N.map((j) => 1 - N.reduce((s, i) => s + (upe[i] ? Yce[i][j] : 0), 0));
   const pope = N.map((i) => parent[i] && external[i] > 0.2 + EPS);
   const ipe = N.map((i) => parent[i] && !pope[i]);

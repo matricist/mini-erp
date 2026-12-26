@@ -219,6 +219,16 @@ describe("figures that are possible, but more often a mistake", () => {
   });
 });
 
+describe("an interest in the profits", () => {
+  const held = (profit: number | null, more: Rows = []) => { const b = pair(year([["61", 100, "W01"]])); return go({ ...b, holdings: sheet("holdings", [{ holder: "1000", company: "3000", ratio: 60, profit }, ...more]) }); };
+  it("is the interest where it is empty", () => expect(held(null).data!.holdings[0]).toMatchObject({ ratio: 0.6, profit: 0.6 }));
+  it("may differ from it, down to nothing", () => { expect(held(85).data!.holdings[0]).toMatchObject({ ratio: 0.6, profit: 0.85 }); expect(held(0).data!.holdings[0].profit).toBe(0); });
+  it("cannot be above 100%, alone or in sum", () => {
+    expect(held(101).problems.map((p) => p.text).join()).toMatch(/interest in the profits must be from 0 to 100/);
+    expect(held(85, [{ holder: "OUTSIDE", company: "3000", ratio: 40, profit: 20 }]).problems.map((p) => p.text).join()).toMatch(/interests in the profits .* add up to 105%/);
+  });
+});
+
 describe("the specification", () => {
   it("in docs is the one the app follows (npm run spec)", () => {
     for (const name of Object.keys(DOCS)) {

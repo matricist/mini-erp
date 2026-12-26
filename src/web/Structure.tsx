@@ -19,6 +19,12 @@ export function status({ data: d, result: { structure: s } }: Shown, i: number):
   return [s.groupUpe[i] && "UPE", s.pope[i] && "POPE", s.ipe[i] && "Intermediate Parent Entity", s.mocId[i] >= 0 && "Minority-Owned", s.jv[i] && "Joint Venture", s.jvsub[i] && "JV Subsidiary", s.ee[i] && "Excluded Entity", s.ie[i] && "Investment Entity", s.stateless[i] && "Stateless", d.entities[i].pe && "PE", !s.ce[i] && !s.ee[i] && !s.jvmember[i] && "Outside the group"].filter(Boolean) as string[];
 }
 
+/** An interest, and that in the profits where it differs. */
+export const interest = (ratio: number, profit: number) => (Math.abs(ratio - profit) > 1e-9 ? `${percent(ratio, 1)}, profits ${percent(profit, 1)}` : percent(ratio, 1));
+
+/** Shorter where the box has no room for the rest. */
+const fitting = (t: string) => (t.length > 28 ? t.replace("Intermediate Parent Entity", "IPE") : t);
+
 /** Where everything stands, in pixels at full size. */
 function useDrawing(codes: boolean, stack: number) {
   const { data: d } = useResult()!, { hidden } = useEngine();
@@ -27,9 +33,10 @@ function useDrawing(codes: boolean, stack: number) {
     const { placed, columns } = layout(nodes, stack), stacks = placed.some((p) => p.row !== null), left = stacks ? GX / 2 + 2 : 0;
     const at = new Map(placed.map((p) => [p.id, { ...p, x: left + p.column * (W + GX), y: p.level * (H + GY) + (p.row ?? 0) * (H + GS) }])), index = new Map(d.entities.map((e, i) => [e.id, i]));
     /** Direct interests of companies in the chart that do not control the company directly, by company held. They are drawn on demand. */
-    const extra = new Map<number, { holderId: number; ratio: number }[]>(), direct = new Map<string, number>();
+    const extra = new Map<number, { holderId: number; ratio: number; profit: number }[]>(), direct = new Map<string, { ratio: number; profit: number }>();
     for (const h of d.holdings) {
-      direct.set(`${h.holderId}|${h.investeeId}`, (direct.get(`${h.holderId}|${h.investeeId}`) ?? 0) + h.ratio);
+      const key = `${h.holderId}|${h.investeeId}`, had = direct.get(key);
+      direct.set(key, { ratio: (had?.ratio ?? 0) + h.ratio, profit: (had?.profit ?? 0) + h.profit });
       if (h.ratio > 0 && at.has(h.holderId) && at.has(h.investeeId) && d.entities[index.get(h.investeeId)!].controllerId !== h.holderId) extra.set(h.investeeId, [...(extra.get(h.investeeId) ?? []), h]);
     }
     const margin = extra.size ? GX : 0, bottom = Math.max(0, ...[...at.values()].map((p) => p.y)) + H;
@@ -65,12 +72,12 @@ export function Drawing({ codes = false, stack = 0, scale = 1, picked = null, fo
         {placed.map((p) => {
           const up = p.parent === null ? undefined : at.get(p.parent);
           if (!up) return null;
-          const x1 = up.x + W / 2, y1 = up.y + H, x2 = p.x + W / 2, mid = p.level * (H + GY) - 26, left = skipped.get(p.id)!, side = p.x - GX / 2;
-          return <g key={p.id}><path d={p.row === null ? `M${x1} ${y1}V${mid}H${x2}V${p.y}` : `M${x1} ${y1}V${mid}H${side}V${p.y + H / 2}H${p.x}`} fill="none" stroke="var(--rule)" strokeDasharray={left ? "4 4" : undefined} /><text className="s" x={p.row === null ? x2 + 6 : p.x + 2} y={p.y - 8}>{left ? `through ${left} hidden` : percent(direct.get(`${p.parent}|${p.id}`) ?? 0, 1)}</text></g>;
+          const x1 = up.x + W / 2, y1 = up.y + H, x2 = p.x + W / 2, mid = p.level * (H + GY) - 26, left = skipped.get(p.id)!, side = p.x - GX / 2, own = direct.get(`${p.parent}|${p.id}`);
+          return <g key={p.id}><path d={p.row === null ? `M${x1} ${y1}V${mid}H${x2}V${p.y}` : `M${x1} ${y1}V${mid}H${side}V${p.y + H / 2}H${p.x}`} fill="none" stroke="var(--rule)" strokeDasharray={left ? "4 4" : undefined} /><text className="s" x={p.row === null ? x2 + 6 : p.x + 2} y={p.y - 8}>{left ? `through ${left} hidden` : interest(own?.ratio ?? 0, own?.profit ?? 0)}</text></g>;
         })}
         {placed.map((p) => {
           const i = index.get(p.id)!, e = d.entities[i], st = status(r, i), associate = e.equityMethod, more = extra.get(p.id);
-          const words = more?.map((h) => `${d.entities[index.get(h.holderId)!].name} holds ${percent(h.ratio, 1)} of ${e.name}`).join(", ");
+          const words = more?.map((h) => `${d.entities[index.get(h.holderId)!].name} holds ${interest(h.ratio, h.profit)} of ${e.name}`).join(", ");
           return (
             <g key={p.id} transform={`translate(${p.x} ${p.y})`} {...((more || pick) && {
               id: `${prefix}-${p.id}`, className: [more && "more", more && lines === p.id && "open", pick && "pick", picked === p.id && "on", found === p.id && "found"].filter(Boolean).join(" "), tabIndex: prefix === "glance" ? -1 : 0, role: "button", "aria-pressed": pick ? picked === p.id : open === p.id, "aria-label": [told(i), words].filter(Boolean).join(". "),
@@ -81,12 +88,12 @@ export function Drawing({ codes = false, stack = 0, scale = 1, picked = null, fo
             })}>
               {!more && <title>{`${told(i)} (${e.code})`}</title>}
               <rect width={W} height={H} rx="6" fill={s.groupUpe[i] ? "var(--accent-soft)" : "var(--card)"} stroke={s.groupUpe[i] ? "var(--accent)" : "var(--rule)"} strokeDasharray={associate ? "5 4" : undefined} />
-              {codes && <text className="s code" x="12" y="19">Code {short(e.code, 22)}</text>}<text className="t" x="12" y={23 + line}>{short(e.name, 23)}</text><text className="s" x="12" y={42 + line}>{short(countryName(d, e.jurisdiction), 26)}</text><text className="s" x="12" y={61 + line}>{short(st.join(", ") || "Constituent Entity", 28)}</text>
+              {codes && <text className="s code" x="12" y="19">Code {short(e.code, 22)}</text>}<text className="t" x="12" y={23 + line}>{short(e.name, 23)}</text><text className="s" x="12" y={42 + line}>{short(countryName(d, e.jurisdiction), 26)}</text><text className="s" x="12" y={61 + line}>{short(fitting(st.join(", ")) || "Constituent Entity", 28)}</text>
               {more && <g className="plus"><circle cx={W - 16} cy="16" r="8" /><path d={`M${W - 20} 16h8${lines === p.id ? "" : `M${W - 16} 12v8`}`} /></g>}
             </g>
           );
         })}
-        {lines !== null && at.has(lines) && <g className="extra">{(extra.get(lines) ?? []).map((h, k) => { const l = route(h.holderId, lines, k); return <g key={k}><path d={l.d} fill="none" /><path className="tip" d={l.head} /><text x={l.x} y={l.y}>{percent(h.ratio, 1)}</text></g>; })}</g>}
+        {lines !== null && at.has(lines) && <g className="extra">{(extra.get(lines) ?? []).map((h, k) => { const l = route(h.holderId, lines, k); return <g key={k}><path d={l.d} fill="none" /><path className="tip" d={l.head} /><text x={l.x} y={l.y}>{interest(h.ratio, h.profit)}</text></g>; })}</g>}
       </g>
     </svg>
   );
@@ -101,12 +108,12 @@ export const Chart = ({ codes }: { codes?: boolean }) => <><div className="chart
 /** Who owns each company, for the page of the input, where the chart can leave companies out. */
 export function Interests() {
   const r = useResult()!, { data: d, result: { structure: s } } = r, name = (id: number) => d.entities.find((e) => e.id === id)!.name;
-  const outside = (i: number) => Math.max(0, 1 - d.holdings.filter((h) => h.investeeId === d.entities[i].id).reduce((a, h) => a + h.ratio, 0));
+  const outside = (i: number, of: "ratio" | "profit" = "ratio") => Math.max(0, 1 - d.holdings.filter((h) => h.investeeId === d.entities[i].id).reduce((a, h) => a + h[of], 0));
   const reduced = s.alpha.some((a) => a < 1 - 1e-9);
   return <>
     <div className="scroll"><table><thead><tr><th>Company</th><th>Direct owners</th><th className="n">UPE's total interest</th>{reduced && <th className="n">Share in the calculation</th>}</tr></thead><tbody>
       {d.entities.map((e, i) => <tr key={e.id}><td>{e.code} {e.name}<div className="soft small">{status(r, i).join(", ") || "Constituent Entity"}</div></td>
-        <td>{s.groupUpe[i] ? "–" : <>{d.holdings.filter((h) => h.investeeId === e.id).map((h, k) => <div key={k}>{name(h.holderId)} {percent(h.ratio, 1)}</div>)}{outside(i) > 1e-9 && <div>Outside owners {percent(outside(i), 1)}</div>}</>}</td>
+        <td>{s.groupUpe[i] ? "–" : <>{d.holdings.filter((h) => h.investeeId === e.id).map((h, k) => <div key={k}>{name(h.holderId)} {interest(h.ratio, h.profit)}</div>)}{Math.max(outside(i), outside(i, "profit")) > 1e-9 && <div>Outside owners {interest(outside(i), outside(i, "profit"))}</div>}</>}</td>
         <td className="n">{s.groupUpe[i] ? "–" : percent(s.upeOwnership[i], 1)}</td>{reduced && <td className="n">{percent(s.alpha[i], 1)}</td>}</tr>)}
     </tbody></table></div>
     {reduced && <p className="soft small">The share in the calculation is below 100% only for Investment Entities, where the part of outside owners is left out (Article 7.4).</p>}

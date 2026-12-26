@@ -42,7 +42,7 @@ type Company = [code: string, name: string, country: string, more?: { by?: strin
 type Amount = [account: string, amount: number, more?: { tag?: string; base?: number; rate?: number; with?: string; opening?: number }];
 interface Group {
   companies: Company[];
-  holdings: [holder: string, company: string, ratio: number][];
+  holdings: [holder: string, company: string, ratio: number, profit?: number][];
   books: Record<string, Amount[]>;
   countries?: Record<string, Cells>;
   elections?: Cells[];
@@ -61,7 +61,7 @@ function group(name: string, g: Group): Book {
   return {
     settings: sheet("settings", Object.entries(settings).map(([field, value]) => ({ field, value }))),
     companies: sheet("companies", g.companies.map(([company, title, country, m = {}]) => ({ company, name: title, country, currency: "EUR", controller: m.by, method: m.equity ? "EQUITY" : null, kind: m.kind, employees: m.employees, excludedType: m.kind?.includes("EXCLUDED") ? "GIR1008" : null }))),
-    holdings: sheet("holdings", g.holdings.map(([holder, company, ratio]) => ({ holder, company, ratio }))),
+    holdings: sheet("holdings", g.holdings.map(([holder, company, ratio, profit]) => ({ holder, company, ratio, profit }))),
     countries: sheet("countries", [...new Set(g.companies.map((c) => c[2]))].map((country) => ({ country, ...COUNTRIES[country], ...g.countries?.[country] }))),
     accounts: sheet("accounts", ACCOUNTS.map((a) => ({ account: a.code, name: a.name, target: a.code }))),
     balances: sheet("balances", balances),
@@ -93,6 +93,12 @@ const mocGroup = (ratio: number, taxes: [partly: number, wholly: number]) => gro
   companies: [["P", "HQ", "KR", { kind: "UPE" }], ["M", "Partly owned", "PH", { by: "P" }], ["W", "Wholly owned", "PH", { by: "P" }]],
   holdings: [["P", "M", ratio], ["OUTSIDE", "M", 100 - ratio], ["P", "W", 100]],
   books: { M: earns(100, taxes[0]), W: earns(100, taxes[1]) },
+});
+/** Without a second number, the holding of the HQ carries the same rights to profits, capital and reserves. */
+const mopeGroup = (ratio: number, profit = ratio) => group("Minority-Owned but no POPE", {
+  companies: [["P", "HQ", "KR", { kind: "UPE" }], ["H", "Holding", "NL", { by: "P" }], ["S", "Manila Sub", "PH", { by: "H" }], ["W", "Wholly owned", "PH", { by: "P" }]],
+  holdings: [["P", "H", ratio, profit], ["OUTSIDE", "H", 100 - ratio, 100 - profit], ["H", "S", 100], ["P", "W", 100]],
+  books: { S: earns(100, 5), W: earns(100, 25) },
 });
 const jvGroup = (ratio: number, more: Company[3]) => group("Half of a company", {
   companies: [["P", "HQ", "KR", { kind: "UPE" }], ["J", "Half-owned", "PH", more], ["W", "Wholly owned", "PH", { by: "P" }]],
@@ -182,6 +188,25 @@ export const CASES: Case[] = [
     why: ["When HQ owns so little, most of the company belongs to outside owners. If it stayed in the jurisdiction's average, they could end up paying for the low tax of companies they don't own. So at 30% or less, the rules calculate it on its own."],
     look: ["The separation also works against HQ. If the partly owned company was the one with the high tax, that no longer raises the average for the wholly owned one, and HQ pays for all of it."],
     sources: [rules("Article 5.6.2 and Article 10.1, Minority-Owned Constituent Entity"), commentary("Chapter 5", "97, 102 and 106")],
+  },
+  {
+    id: "minority-owned-but-no-pope", part: "Structure", title: "Minority-Owned, but not a POPE",
+    question: "HQ has 30% or less of a holding company. Do outside owners then always have more than 20% of its profits?",
+    facts: "HQ controls Holding, which owns all of Manila Sub. HQ also owns another company in the Philippines outright. Each of the two Philippine companies earns 100 million, but Manila Sub pays 5% tax and the other 25%.",
+    variants: [
+      { label: "HQ has 85% of all rights in Holding", book: mopeGroup(85) }, { label: "HQ has 85% of the profits, but no capital or reserves", book: mopeGroup(85 / 3, 85) }, { label: "HQ has 79% of the profits, but no capital or reserves", book: mopeGroup(79 / 3, 79) },
+    ],
+    why: [
+      "The two tests look at different rights. The POPE test only counts profits. The 30% test names no right, so the rights to profits, capital and reserves count equally. 85% of the profits and nothing else makes 28.3% on average.",
+      "So Holding and Manila Sub are Minority-Owned and calculated apart from the other company, although outside owners have only 15% of the profits. HQ pays its 85%, and the rest is charged to nobody. With 79% of the profits, Holding is also a POPE and pays on the full amount.",
+    ],
+    look: [
+      "The separate calculation is meant for companies that belong mostly to outside owners. Here HQ has most of the profits, and it still loses the average with its other company.",
+      "This only happens with 80% to 90% of the profits and almost no other rights. It also takes three kinds of rights. If shares carry rights to profits and capital only, the average is 42.5%, and nothing is calculated apart.",
+      "HQ has to control Holding for any of this to apply, for example through shares with most of the votes. That is possible, but unusual.",
+    ],
+    engine: "The engine doesn't work out the average. You enter it as the interest, and the interest in the profits beside it.",
+    sources: [rules("Article 5.6.1 and Article 10.1, Minority-Owned Constituent Entity, Minority-Owned Parent Entity and Partially-Owned Parent Entity"), commentary("Chapter 5", "97 to 103"), commentary("Chapter 10", "82 and 83")],
   },
   {
     id: "half-of-a-company", part: "Structure", title: "Four ways to hold half of a company",

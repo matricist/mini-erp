@@ -19,9 +19,10 @@ export interface Entity {
   /** A change of status during the year. */
   changed: string | null; before: string[];
 }
-export interface Holding { holderId: number; investeeId: number; ratio: number }
+/** `profit` is the interest in the profits, `ratio` the average of all rights. */
+export interface Holding { holderId: number; investeeId: number; ratio: number; profit: number }
 /** An interest with its dates, those that ended during the year included. holderId: null for owners outside the group. */
-export interface Interest { holderId: number | null; investeeId: number; ratio: number; from: string | null; until: string | null }
+export interface Interest { holderId: number | null; investeeId: number; ratio: number; profit: number; from: string | null; until: string | null }
 export interface Rule extends JurisdictionLaw { jurisdiction: string; name: string }
 export interface Line { entityId: number; account: string; partnerId: number | null; amount: number; p2Tag: P2Tag | null; p2Amount: number | null; opening: boolean }
 export interface Adjustment { entityId: number; /** Whose currency the amount is in. */ sourceId: number; item: ItemCode; amount: number; election: ElectionKey | null; assumed: string | null; other: number | null }
@@ -69,12 +70,12 @@ export const electedIn = (d: YearData, key: ElectionKey, target: Partial<Target>
 const members = (d: YearData): Entity[] => d.entities.map((e) => (e.excluded && electedIn(d, "1.5.3", { entityId: e.id }) ? { ...e, excluded: false } : e));
 
 export function structureOf(d: Pick<YearData, "entities" | "holdings" | "rules" | "elections" | "fiscalYear">): Structure {
-  const at = new Map(d.entities.map((e, i) => [e.id, i])), n = d.entities.length, X0 = zeros(n), C0 = zeros(n);
-  for (const h of d.holdings) X0[at.get(h.holderId)!][at.get(h.investeeId)!] += h.ratio;
+  const at = new Map(d.entities.map((e, i) => [e.id, i])), n = d.entities.length, X0 = zeros(n), X0profit = zeros(n), C0 = zeros(n);
+  for (const h of d.holdings) { const i = at.get(h.holderId)!, j = at.get(h.investeeId)!; X0[i][j] += h.ratio; X0profit[i][j] += h.profit; }
   d.entities.forEach((e, j) => e.controllerId !== null && (C0[at.get(e.controllerId)!][j] = 1));
   const law: Record<string, JurisdictionLaw> = Object.fromEntries(d.rules.map((r) => [r.jurisdiction, r]));
   const flags: EntityFlags[] = members(d as YearData).map((e) => ({ ...e, id: e.code, upe: e.isUpe, investment: e.investment || e.insurance, pe: e.pe || e.peStateless, peD: e.peStateless }));
-  return analyse({ entities: flags, X0, C0, law });
+  return analyse({ entities: flags, X0, X0profit, C0, law });
 }
 
 export function pillar2(d: YearData) {
