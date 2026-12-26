@@ -10,7 +10,7 @@ It works beside the ERP of a company and does not replace it. The ERP tags amoun
 
 | In | Out |
 | --- | --- |
-| Trial balance split by Pillar Two tags | GIR as XML, checked against the OECD schema 1.0 |
+| Trial balance split by Pillar Two tags | GIR as XML, version 1.0 or 2.0, checked against the OECD schema |
 | Control and ownership, with dates | The same return as an Excel workbook |
 | Balances brought forward, and earlier years calculated again | Top-up Tax entries for each company, less what is booked |
 | Managed items, which go into the XML and do not change the tax | Balances and test figures for next year |
@@ -37,7 +37,7 @@ Node.js 22.18 or later is needed. Open the address shown and choose your files, 
 Without a browser, from files to files:
 
 ```bash
-npm run gir -- samples/sample-2025.xlsx --out out
+npm run gir -- samples/sample-2025.xlsx --schema 2.0 --out out
 ```
 
 From code, [`src/node.ts`](src/node.ts) exports `readFile`, `run`, `schemaErrors` and the functions that write the files. `run(input, { now })` reads no file, clock or network, so the same input always gives the same result.
@@ -65,7 +65,7 @@ The engine remembers nothing. Loss and tax carry-forwards, deferred tax by the y
 
 ## Limits
 
-- Fiscal years from January to December. GIR schema 1.0, not yet 2.0.
+- Fiscal years from January to December. Not in a return of version 2.0: the Simplified ETR, Substance-based Tax Incentive and UPE Safe Harbours, and benefits of a General Government.
 - Interests at the end of the year are used. Changes during the year are reported but do not split the calculation, and a company that left the group during the year is not reported.
 - No consolidation. The trial balances follow the accounting standard of the consolidated statements.
 - Not calculated: the Simplified ETR, Substance-based Tax Incentive and UPE Safe Harbours, the limit of International Shipping Income, and the substance of Permanent Establishments and Flow-through Entities. Parts of the return without an input are listed under [Not yet](docs/interface.md#not-yet).
@@ -77,7 +77,7 @@ The engine remembers nothing. Loss and tax carry-forwards, deferred tax by the y
 | `src/lib` | The engine: reading, rules, calculation, return. No browser and no Node |
 | `src/web` | The screens (React, Vite) |
 | `src/node.ts`, `src/cli.ts` | The engine in Node |
-| `schemas/gir-1.0` | Schema files of the OECD |
+| `schemas/gir-1.0`, `schemas/gir-2.0` | Schema files of the OECD |
 | `npm test`, `npm run typecheck` | Tests |
 | `npm run spec`, `npm run sample` | Rewrite the tables in `docs` and the files in `samples` after a change |
 

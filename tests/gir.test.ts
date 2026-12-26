@@ -33,11 +33,31 @@ const file = (b: Book) => {
   const r = run(b, { now });
   return { ...r, d: r.data!, p: r.result!, xml: r.gir?.xml ?? null, stops: r.problems.filter((x) => x.stops).map((x) => x.text), said: r.problems.map((x) => x.text).join("\n") };
 };
+/** The names of version 2.0 that differ from those of 1.0, and what only one of them holds in the computation of a unit. */
+const RENAMED: Record<string, string> = { AggregrateCurrentTax: "AggregateCurrentTax", PostFilingAdjust: "LossCarryBacks", UtilizedInRFY: "UtilisedInRFY" };
+const figures = (n: Node, at = ""): string[] => (n.children.length ? n.children.flatMap((c) => figures(c, `${at}/${RENAMED[c.name] ?? c.name}`)) : [`${at} ${n.text}`]);
+const years = (x: string) => x.replace(/(\d{4})-(01-01|12-31)$/, "$1");
+/** The same input in version 2.0: valid by its own schema, and with the same figures as version 1.0 in the computation of every unit. */
+async function second(b: Book, first: string) {
+  const made = file(set(b, { schema_version: "2.0" }));
+  expect(made.stops).toEqual([]);
+  expect(await schemaErrors(made.xml!)).toEqual([]);
+  returnPages(made.gir!.tree!, { country: (c) => c, codeLabel: await codeLabels("2.0") });
+  const o = "ETRStatus/ETRComputation/OverallComputation", one = parse(first).one("GLOBEBody"), two = parse(made.xml!).one("GLOBEBody");
+  const kept = (n: Node) => figures(n).map(years).filter((x) => !/RecaptureDeferred|Transition|IntShippingIncome\/Total |ETRRate|MarkUp|Markup|Percentage|Ratio|MinRate|Adjustments\/Amount 0$|Item GIR2509|SBIEAvailable|DeMinAvailable|QDMTTNeutralisation/.test(x)).sort();
+  const pick = (body: Node) => body.all("JurisdictionSection/GLoBETax/ETR").flatMap((e) => e.all(o)).map(kept);
+  expect(pick(two)).toEqual(pick(one));
+  expect(two.all("JurisdictionSection")).toHaveLength(one.all("JurisdictionSection/GLoBETax/ETR").length);
+  const iir = (body: Node) => body.all("JurisdictionSection/LowTaxJurisdiction/LTCE/IIR").map((x) => x.children.filter((c) => c.text).map((c) => c.text)).sort();
+  expect(iir(two)).toEqual(iir(one));
+  expect(two.sum("JurisdictionSection/LowTaxJurisdiction/UTPR")).toBe(one.sum("JurisdictionSection/LowTaxJurisdiction/UTPR/UTPRCalculation/TotalUTPRTopUpTax"));
+}
 /** The return, checked against the schema and against itself: every total is the sum of what is reported below it. */
-async function valid(b: Book) {
+async function valid(b: Book, both = true) {
   const made = file(b);
   expect(made.problems.filter((x) => x.stops)).toEqual([]);
   expect(await schemaErrors(made.xml!)).toEqual([]);
+  if (both) await second(b, made.xml!);
   const root = parse(made.xml!), body = root.one("GLOBEBody"), near = (a: number, b: number, what: string) => expect(Math.abs(a - b), `${what}: ${a} / ${b}`).toBeLessThanOrEqual(12);
   for (const section of body.all("JurisdictionSection")) {
     const where = section.value("Jurisdiction");
@@ -366,7 +386,8 @@ describe("the message", () => {
     const first = file(sample()).gir!.records, was = (section: string, jurisdiction?: string) => first.find((x) => x.section === section && (!jurisdiction || x.jurisdiction === jurisdiction))!.docRefId;
     const b = add(set(sample(), { message_type_indic: "GIR102", doc_type_indic: "OECD12", doc_ref_prefix: "KR2025second" }), "corrections", { section: "FilingInfo", type: "OECD10", original: was("FilingInfo") },
       { section: "JurisdictionSection", country: "PH", original: was("JurisdictionSection", "PH") }, { section: "Summary", country: "US", type: "OECD13", original: was("Summary", "US") }, { section: "Summary", company: "1900", original: "KR2025jv" });
-    const { body, gir } = await valid(b);
+    // Version 1.0 only: version 2.0 has a single Summary.
+    const { body, gir } = await valid(b, false);
     expect(body.children.map((x) => x.name)).toEqual(["FilingInfo", "Summary", "Summary", "JurisdictionSection"]);
     expect(gir!.records.map((x) => [x.section, x.jurisdiction, x.type, x.docRefId, x.corrDocRefId])).toEqual([["FilingInfo", null, "OECD10", was("FilingInfo"), null], ["Summary", "KR", "OECD12", "KR2025second-2", "KR2025jv"],
       ["Summary", "US", "OECD13", "KR2025second-3", was("Summary", "US")], ["JurisdictionSection", "PH", "OECD12", "KR2025second-4", was("JurisdictionSection", "PH")]]);
@@ -380,6 +401,74 @@ describe("the message", () => {
     expect(xml).toContain("A &amp; B &lt;&quot;PHIL&quot;&gt;");
     expect(section("PH").value("LowTaxJurisdiction/LTCE/TIN")).toBe("NOTIN");
     expect(said).toContain("NOTIN");
+  });
+});
+
+describe("version 2.0", () => {
+  const v2 = (b: Book) => set(b, { schema_version: "2.0" });
+  const made = async (b: Book) => {
+    const r = file(v2(b));
+    expect(r.stops).toEqual([]);
+    expect(await schemaErrors(r.xml!)).toEqual([]);
+    const root = parse(r.xml!), body = root.one("GLOBEBody");
+    return { ...r, root, body, sections: (j: string) => body.all("JurisdictionSection").filter((x) => x.value("Jurisdiction/JurisdictionName") === j), ce: (name: string) => body.all("GeneralSection/CorporateStructure/CE").find((x) => x.value("ID/Name") === name)! };
+  };
+  it("is chosen in the settings, also as Excel writes a number, and 1.0 stays the default", () => {
+    expect(file(sample()).xml).toContain('version="1.0"');
+    expect(file(set(sample(), { schema_version: 2 })).xml).toContain('version="2.0"');
+    expect(file(set(sample(), { schema_version: "3.0" })).review.faults.map((x) => x.text).join()).toContain("3.0 does not fit");
+  });
+  it("has one Summary, and a section for every unit with a company at its top", async () => {
+    const { body, sections, d, p } = await made(sample());
+    expect(body.all("Summary")).toHaveLength(1);
+    expect(body.all("Summary/SummaryInformation")).toHaveLength(p.groups.length + p.tests.filter((t) => t.tcsh.applied || t.deMinimis.applied).length);
+    expect(sections("KR").map((x) => texts(x.all("Jurisdiction/Subgroup/TypeofSubGroup")))).toEqual(expect.arrayContaining([["GIR1601"], ["GIR1605"]]));
+    expect(sections("KR").find((x) => x.value("Jurisdiction/Subgroup/TypeofSubGroup") === "GIR1601")!.value("Jurisdiction/Subgroup/TIN")).toBe(d.entities.find((e) => e.isUpe)!.tin);
+    expect(texts(body.all("GeneralSection/CorporateStructure/UPE/ID/Name"))).toEqual([d.entities.find((e) => e.isUpe)!.name]);
+  });
+  it("writes election years as the last day, a high rate as it is, and annual elections not made", async () => {
+    const { sections } = await made(elect(elect(sample(), "3.2.2", { country: "KR" }), "5.3.1", { country: "PH" })), of = (j: string) => sections(j)[0].one("GLoBETax/ETR/Election");
+    expect([...new Set(sections("KR").flatMap((x) => texts(x.all("GLoBETax/ETR/Election/Art3.2.2/ElectionYear"))))]).toEqual(["2025-12-31"]);
+    expect([of("PH").value("Art5.3.1"), of("PH").value("Art3.2.6")]).toEqual(["true", "false"]);
+    // Tax of 1200 on income of 1000: version 1.0 stops at 1.
+    const high = await made(pair([...year([["65", 7]]), ...year([["41", -1000e6], ["91", 1200e6]], "3000")])), rate = high.sections("VN")[0].value("GLoBETax/ETR/ETRStatus/ETRComputation/OverallComputation/ETRRate");
+    expect(Number(rate)).toBeCloseTo(high.p.groups.find((g) => g.jurisdiction === "VN")!.etr!, 5);
+    expect(Number(rate)).toBeGreaterThan(1);
+  });
+  it("puts what only it asks for in its place", async () => {
+    const b = add(set(sample(), { structure_unchanged: "yes" }), "entries", { item: "M60", country: "VN", value: "yes" }, { item: "M20", country: "VN", year: 2025, value: "yes" }, { item: "M35", country: "VN", year: 2025, value: 70 },
+      { item: "M73", company: "4100", year: 2024, value: "ii" }, { item: "M77", company: "4100", year: 2024, value: 2025 });
+    const { body, sections, said } = await made(b), vn = body.all("Summary/SummaryInformation").find((x) => x.value("Jurisdiction/JurisdictionName") === "VN")!;
+    expect(body.value("GeneralSection/CorporateStructure/NoPreviousRFYChanges")).toBe("true");
+    expect([vn.value("QDMTTNeutralisation"), vn.value("BenefitsAmount")]).toEqual(["true", "GIR3202"]);
+    expect(sections("VN")[0].deep("Post2021BenefitsDTA").map((x) => x.text)).toEqual(["70"]);
+    expect(sections("SG")[0].deep("Art6.3.4").map((x) => [x.value("FYTriggerEvent"), x.value("ElectionYear")])).toEqual([["2024-12-31", "2025-12-31"]]);
+    expect(said).not.toContain("without a place");
+    // Version 1.0 leaves them out and says so.
+    expect(file(b).said).toContain("Only version 2.0 of the return holds M60, M35, M77");
+  });
+  it("reports the Side-by-Side Safe Harbour: no Summary, and sections only for a QDMTT", async () => {
+    const later = (x: Book) => set((["rates", "balances", "check"] as const).reduce((y, k) => change(y, k, () => true, { year: 2026 }), x), { year: 2026, structure_unchanged: "no" }), us = company(later(sample()), "1000", { country: "US" }), b = elect(us, "sbs", { from: 2026 });
+    expect(file(b).stops.join()).toContain("only in version 2.0");
+    const { body, d, ce, gir } = await made(b), withQdmtt = d.rules.filter((r) => r.qdmtt).map((r) => r.jurisdiction);
+    const upe = body.one("GeneralSection/CorporateStructure/UPE/ID");
+    expect([upe.value("SbSElection"), texts(upe.all("Rules"))]).toEqual(["true", expect.arrayContaining(["GIR206"])]);
+    expect(body.all("Summary")).toEqual([]);
+    expect(body.all("JurisdictionSection").length).toBeGreaterThan(0);
+    for (const x of body.all("JurisdictionSection")) expect(withQdmtt).toContain(x.value("Jurisdiction/JurisdictionName"));
+    expect([...body.deep("QIIR"), ...body.deep("QUTPR"), ...body.deep("LowTaxJurisdiction"), ...body.all("UTPRAttribution")]).toEqual([]);
+    expect(texts(ce("Hanbit Philippines").all("ID/GlobeStatus"))).toEqual(["GIR319"]);
+    expect(gir!.units.every((u) => u.topup === 0)).toBe(true);
+    // Without the election the return says that it was not made.
+    expect((await made(us)).body.value("GeneralSection/CorporateStructure/UPE/ID/SbSElection")).toBe("false");
+  });
+  it("resends FilingInfo with a correction and never corrects it", async () => {
+    const first = file(v2(sample())).gir!.records, was = (section: string, j?: string) => first.find((x) => x.section === section && (!j || x.jurisdiction === j))!.docRefId;
+    const fix = (type: string) => add(set(sample(), { message_type_indic: "GIR102", doc_type_indic: "OECD2", doc_ref_prefix: "KR2025second" }), "corrections", { section: "FilingInfo", type, original: was("FilingInfo") },
+      { section: "Summary", original: was("Summary") }, { section: "JurisdictionSection", company: "1900", original: "KR2025jv" });
+    const { gir } = await made(fix("OECD0"));
+    expect(gir!.records.map((x) => [x.section, x.type, x.corrDocRefId])).toEqual([["FilingInfo", "OECD0", null], ["Summary", "OECD2", was("Summary")], ["JurisdictionSection", "OECD2", "KR2025jv"]]);
+    expect(file(v2(fix("OECD2"))).stops.join()).toContain("FilingInfo cannot be corrected");
   });
 });
 

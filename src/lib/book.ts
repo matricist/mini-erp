@@ -100,7 +100,7 @@ export function readBook(book: Book): Reading {
     if (!["", "EQUITY", "FULL"].includes(method)) fault("companies", r.row, `Consolidation is empty or EQUITY: ${method}`);
     const excludedType = text(r.cells.excludedType).toUpperCase() || null, tinType = text(r.cells.tinType).toUpperCase() || "GIR3001", before = text(r.cells.before).toUpperCase().split(/[\s,;]+/).filter(Boolean);
     if (excludedType && !/^GIR100[1-8]$/.test(excludedType)) fault("companies", r.row, `Unknown kind of Excluded Entity: ${excludedType}`);
-    if (!/^GIR300[123]$/.test(tinType)) fault("companies", r.row, `Unknown kind of TIN: ${tinType}`);
+    if (!/^GIR300[1235]$/.test(tinType)) fault("companies", r.row, `Unknown kind of TIN: ${tinType}`);
     if (before.some((x) => !/^GIR7(0[1-9]|1\d|2[01])$/.test(x))) fault("companies", r.row, `The status before is a code from GIR701 to GIR721: ${before.join(" ")}`);
     const has = (k: string) => kinds.includes(k), id = entities.length + 1;
     entities.push({
@@ -347,7 +347,7 @@ export function readBook(book: Book): Reading {
     if (!section) { fault("corrections", r.row, `The section is one of ${SECTIONS.join(", ")}`); continue; }
     if (type && !/^OECD1?[0-3]$/.test(type)) { fault("corrections", r.row, `Unknown document type: ${type}`); continue; }
     const entityId = company("corrections", r, "company"), jurisdiction = text(r.cells.country).toUpperCase() || (entityId === null ? null : at(entityId).jurisdiction);
-    if ((section === "Summary" || section === "JurisdictionSection") && !jurisdiction) { fault("corrections", r.row, `${section} needs a jurisdiction`); continue; }
+    if (((section === "Summary" && info.schema_version !== "2.0") || section === "JurisdictionSection") && !jurisdiction) { fault("corrections", r.row, `${section} needs a jurisdiction`); continue; }
     if (original) corrections.push({ section, jurisdiction, entityId, type, original, row: r.row });
   }
 
@@ -370,7 +370,7 @@ function setting(s: Setting, x: Cell): string | number | boolean | null | undefi
     case "yes": return toYes(x);
     case "date": return toDay(x);
     case "country": return COUNTRY.test(v.toUpperCase()) ? v.toUpperCase() : undefined;
-    case "choice": return s.options!.find(([c]) => c.toLowerCase() === v.toLowerCase())?.[0];
+    case "choice": return s.options!.find(([c]) => c.toLowerCase() === v.toLowerCase() || (/^\d/.test(c) && v !== "" && Number(c) === Number(v)))?.[0];
     default: return s.field === "currency" ? (CURRENCY.test(v.toUpperCase()) ? v.toUpperCase() : undefined) : v;
   }
 }

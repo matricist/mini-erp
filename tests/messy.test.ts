@@ -25,4 +25,9 @@ describe("a messy workbook", () => {
     expect(await schemaErrors(r.gir!.xml!)).toEqual([]);
     expect(r.gir!.xml).toBe(file("gir.xml").toString());
   });
+  it("makes a valid return in version 2.0 as well", async () => {
+    const b = await readFile("input-corrected.xlsx", file("input-corrected.xlsx"), {}), r = run({ ...b, settings: [...b.settings!, { row: 999, cells: { field: "schema_version", value: "2.0" } }] }, { now: new Date("2026-12-23T00:00:00Z") });
+    expect(r.problems.filter((p) => p.stops)).toEqual([]);
+    expect(await schemaErrors(r.gir!.xml!)).toEqual([]);
+  });
 });

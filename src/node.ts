@@ -1,9 +1,11 @@
 /** The engine for Node: the same functions as in the browser, with the schema files read from this folder. */
 import { readFile as read } from "node:fs/promises";
-import { FILES, provideSchemas, type Schemas } from "./lib/gir/schema.ts";
+import { mainOf, provideSchemas, type Schemas, TYPES } from "./lib/gir/schema.ts";
 
-const FOLDER = new URL("../schemas/gir-1.0/", import.meta.url);
-provideSchemas(async () => Object.fromEntries(await Promise.all(FILES.map(async (f) => [f, await read(new URL(f, FOLDER), "utf8")]))) as Schemas);
+provideSchemas(async (version) => {
+  const file = (name: string) => read(new URL(`../schemas/gir-${version}/${name}`, import.meta.url), "utf8");
+  return { main: await file(mainOf(version)), types: Object.fromEntries(await Promise.all(TYPES.map(async (f) => [f, await file(f)]))) as Schemas["types"] };
+});
 
 export { run, type Run } from "./lib/run.ts";
 export { type Book, readFile } from "./lib/erp/read.ts";

@@ -64,7 +64,7 @@ export const SHEETS: Sheet[] = [
     col("kind", "kind", "Kind", "text", false, "Empty for an ordinary Constituent Entity. Several are set apart by a space", KINDS),
     col("employees", "employees", "Employees", "number", false, "Full-time equivalents, for the UTPR"),
     col("tin", "tin", "TIN", "text", false, "Empty: reported as NOTIN"),
-    col("tinType", "tin_type", "Kind of TIN", "text", false, "Empty: GIR3001", [["GIR3001", "Tax identification number"], ["GIR3002", "Functional equivalent"], ["GIR3003", "Agreed GIR number"]]),
+    col("tinType", "tin_type", "Kind of TIN", "text", false, "Empty: GIR3001", [["GIR3001", "Tax identification number"], ["GIR3002", "Functional equivalent"], ["GIR3003", "Agreed GIR number"], ["GIR3005", "Government Verification Service, version 2.0 only"]]),
     col("excludedType", "excluded_type", "Kind of Excluded Entity", "text", false, "Only for an Excluded Entity", [["GIR1001", "Governmental Entity"], ["GIR1002", "International Organisation"], ["GIR1003", "Non-profit Organisation"], ["GIR1004", "Pension Fund"], ["GIR1005", "Investment Fund that is a UPE"], ["GIR1006", "Real Estate Investment Vehicle that is a UPE"], ["GIR1007", "Entity of Article 1.5.2(a)"], ["GIR1008", "Entity of Article 1.5.2(b)"]]),
     col("changed", "change_date", "Date of a change", "date", false, "Date in the year on which its status changed. Changes of interests are taken from the dates in Ownership"),
     col("before", "prior_status", "Status before", "text", false, "Codes GIR701 to GIR721, set apart by a space. Empty: the same status as now, or outside the group where nobody in it held an interest"),

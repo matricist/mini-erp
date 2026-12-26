@@ -3,13 +3,18 @@ import { useEffect, useState } from "react";
 import { nextFile, postingPage } from "../lib/erp/files.ts";
 import { sheetOf } from "../lib/erp/spec.ts";
 import { returnWorkbook } from "../lib/gir/excel.ts";
+import { versionOf } from "../lib/gir/build.ts";
+import { type Version, VERSIONS } from "../lib/gir/schema.ts";
 import { schemaErrors } from "../lib/gir/validate.ts";
 import { workbook } from "../lib/workbook.ts";
 import { Settings } from "./Input.tsx";
-import { countryName, Download, exact, Head, href, money, percent, useEngine } from "./parts.tsx";
+import { added, changed, countryName, Download, exact, Head, href, money, percent, useEngine } from "./parts.tsx";
+
+/** From the user guides of both versions. */
+const PERIOD: Record<Version, string> = { "1.0": "Exchanges between tax administrations until 15 June 2028", "2.0": "Exchanges from 25 June 2028, corrections of earlier returns included" };
 
 export function ReturnPage() {
-  const { run, book } = useEngine(), xml = run.gir?.xml ?? null, tree = run.gir?.tree ?? null, stops = run.problems.filter((p) => p.stops), notes = run.problems.filter((p) => !p.stops);
+  const { run, book, edit } = useEngine(), xml = run.gir?.xml ?? null, tree = run.gir?.tree ?? null, stops = run.problems.filter((p) => p.stops), notes = run.problems.filter((p) => !p.stops);
   const [checked, setChecked] = useState<{ xml: string; errors: string[] } | { failed: string } | null>(null);
   useEffect(() => {
     let live = true;
@@ -18,18 +23,25 @@ export function ReturnPage() {
     return () => { live = false; };
   }, [xml]);
   const country = (code: string) => (run.data ? countryName(run.data, code) : code), year = run.year, corrections = run.info.message_type_indic === "GIR102" || (book.corrections?.length ?? 0) > 0;
+  const version = versionOf(run.info), choose = (v: Version) => edit("settings", (rows) => {
+    const row = rows.find((r) => String(r.cells.field).trim() === "schema_version");
+    return row ? changed(rows, row.row, { value: v }) : added(rows, { field: "schema_version", value: v });
+  });
   return <>
-    <Head title="Return and files"><p className="soft">GloBE Information Return for {year ?? "the year"}, OECD schema version 1.0.</p></Head>
+    <Head title="Return and files"><p className="soft">GloBE Information Return for {year ?? "the year"}.</p></Head>
+    <fieldset className="versions"><legend>Version of the OECD schema</legend>
+      {VERSIONS.map((v) => <label key={v}><input type="radio" name="schema" checked={v === version} onChange={() => choose(v)} /><span><b>{v}</b><span className="soft small">{PERIOD[v]}</span></span></label>)}
+    </fieldset>
     {!xml ? <div className="note bad"><p>The return cannot be made yet.</p><ul>{stops.map((p, i) => <li key={i}>{p.text}{p.sheet && <> <a href={href(`input/${p.sheet}`)}>{sheetOf(p.sheet).name}</a></>}</li>)}</ul></div>
       : !checked ? <div className="note"><p>Checking the file against the OECD schema…</p></div>
       : "failed" in checked ? <div className="note bad"><p>The schema check could not run: {checked.failed}</p></div>
       : checked.errors.length ? <div className="note bad"><p>The file does not follow the OECD schema.</p><ul>{checked.errors.slice(0, 20).map((e) => <li key={e}>{e}</li>)}</ul></div>
-      : <div className="note ok"><p>The file follows the OECD schema. This checks its form, not whether the figures are right.</p></div>}
+      : <div className="note ok"><p>The file follows version {version} of the OECD schema. This checks its form, not whether the figures are right.</p></div>}
 
     <h2>Files</h2>
     <div className="card files">
-      <div><span><b>Return as XML</b><br /><span className="soft small">{run.gir?.messageRefId ? `Message reference ID ${run.gir.messageRefId}` : "For the tax administration"}</span></span><span><Download name={`gir-${year}.xml`} disabled={!xml} make={() => xml!}>Download XML</Download></span></div>
-      <div><span><b>Return as a workbook</b><br /><span className="soft small">The content of the XML, to be read by people</span></span><span><Download plain name={`gir-${year}.xlsx`} disabled={!tree} make={() => returnWorkbook(tree!, { country })}>Download Excel</Download></span></div>
+      <div><span><b>Return as XML, version {version}</b><br /><span className="soft small">{run.gir?.messageRefId ? `Message reference ID ${run.gir.messageRefId}` : "For the tax administration"}</span></span><span><Download name={`gir-${year}-v${version}.xml`} disabled={!xml} make={() => xml!}>Download XML</Download></span></div>
+      <div><span><b>Return as a workbook</b><br /><span className="soft small">The content of the XML, to be read by people</span></span><span><Download plain name={`gir-${year}-v${version}.xlsx`} disabled={!tree} make={() => returnWorkbook(tree!, { country })}>Download Excel</Download></span></div>
       <div><span><b>Top-up Tax entries</b><br /><span className="soft small">{run.entries.length ? `${run.entries.length} ${run.entries.length === 1 ? "entry" : "entries"} in the accounts and currency of the companies` : "No entry has to be made"}</span></span><span><Download plain name={`top-up-tax-entries-${year}.xlsx`} disabled={!run.entries.length} make={() => workbook([postingPage(run.entries)])}>Download Excel</Download></span></div>
       <div><span><b>Figures for next year</b><br /><span className="soft small">Balances to keep, figures for later tests, and the reference ID of every record sent</span></span><span><Download plain name={`next-year-${year}.xlsx`} disabled={!run.next} make={() => nextFile(run.next!)}>Download Excel</Download></span></div>
     </div>

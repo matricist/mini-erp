@@ -12,17 +12,21 @@ const one = (e: Element | undefined, path: string) => all(e, path)[0] as Element
 const text = (e: Element | undefined, path: string): string | null => one(e, path)?.text ?? null;
 const amount = (e: Element | undefined, path: string): number | null => { const t = text(e, path); return t === null ? null : Number(t); };
 const total = (e: Element | undefined, path: string, code?: string) => all(e, path).filter((x) => !code || text(x, "AdjustmentItem") === code).flatMap((x) => (x.text === null ? all(x, "Amount") : [x])).reduce((s, x) => s + Number(x.text), 0);
+/** Kinds of the main calculation: Constituent Entities, also under the Transitional CbCR or UTPR Safe Harbour. */
+const MAIN = new Set(["GIR1601", "GIR1607", "GIR1609"]);
 export function returnPages(root: Element, options: { country: (code: string) => string; codeLabel: Labels }): Page[] {
+  const second = root.attributes.version === "2.0", placeOf = (s: Element) => text(s, "Jurisdiction/JurisdictionName") ?? text(s, "Jurisdiction");
   const { codeLabel } = options, label = (code: string | null) => (code === null ? null : codeLabel(code) ?? code);
   const item = (code: string) => (isItem(code) ? `${itemName(code)} (${code})` : `${label(code)} (${code})`);
   const body = one(root, "GLOBEBody")!, info = one(body, "FilingInfo")!, structure = one(body, "GeneralSection/CorporateStructure"), currency = text(info, "AccountingInfo/Currency")!;
   const country = (code: string | null) => (code === null ? null : options.country(code));
-  const upe = one(structure, "UPE/OtherUPE") ?? one(structure, "UPE/ExcludedUPE");
+  const upe = one(structure, "UPE/OtherUPE") ?? one(structure, "UPE/ExcludedUPE") ?? one(structure, "UPE");
   const companies = [...(upe ? [{ e: upe, owners: [] as Element[], kind: "Ultimate Parent Entity" }] : []), ...all(structure, "CE").map((e) => ({ e, owners: all(e, "Ownership"), kind: "Constituent Entity or JV Group" }))];
   const names = new Map(companies.map(({ e }) => [text(e, "ID/TIN"), text(e, "ID/Name")]));
   const who = (tin: string | null) => (tin === null || tin === "NOTIN" ? "–" : names.get(tin) ?? tin);
-  const subgroup = (e: Element | undefined) => (e ? [...new Set([who(text(e, "TIN")), ...all(e, "TypeofSubGroup").map((t) => label(t.text)!)])].filter((x) => x !== "–").join(", ") : "");
-  const units = all(body, "JurisdictionSection").flatMap((s) => all(s, "GLoBETax/ETR").map((etr) => ({ s, etr, o: one(etr, "ETRStatus/ETRComputation/OverallComputation"), name: [country(text(s, "Jurisdiction")), subgroup(one(etr, "SubGroup"))].filter(Boolean).join(" · ") })));
+  // Version 2.0 names the main calculation of a jurisdiction as well.
+  const subgroup = (e: Element | undefined) => (e && !all(e, "TypeofSubGroup").every((t) => MAIN.has(t.text!)) ? [...new Set([who(text(e, "TIN")), ...all(e, "TypeofSubGroup").map((t) => label(t.text)!)])].filter((x) => x !== "–").join(", ") : "");
+  const units = all(body, "JurisdictionSection").flatMap((s) => all(s, "GLoBETax/ETR").map((etr) => ({ s, etr, o: one(etr, "ETRStatus/ETRComputation/OverallComputation"), name: [country(placeOf(s)), subgroup(one(etr, "SubGroup") ?? one(s, "Jurisdiction/Subgroup"))].filter(Boolean).join(" · ") })));
   const calculated = units.filter((u) => u.o), codes = (path: string) => [...new Set(calculated.flatMap((u) => all(u.o, path)).map((x) => text(x, "AdjustmentItem")!))].sort();
   const unit = `Amounts in ${currency}`;
 
@@ -45,7 +49,7 @@ export function returnPages(root: Element, options: { country: (code: string) =>
 
   const summary: Page = { name: "1.4 Summary", widths: [18, 34, 26, 34, 22, 26, 26], sticky: 1, lines: [
     { cells: ["Jurisdiction", "Subgroup", "Jurisdictions with taxing rights", "Safe harbour or exclusion", "ETR range", "QDMTT Top-up Tax range", "GloBE Top-up Tax range"], style: "head" },
-    ...all(body, "Summary").map((s): Line => ({ cells: [country(text(s, "Jurisdiction/JurisdictionName")), subgroup(one(s, "Jurisdiction/Subgroup")), all(s, "JurWithTaxingRights").map((x) => country(text(x, "JurisdictionName"))).join(", "),
+    ...[...all(body, "Summary").filter((s) => one(s, "Jurisdiction")), ...all(body, "Summary/SummaryInformation")].map((s): Line => ({ cells: [country(text(s, "Jurisdiction/JurisdictionName")), subgroup(one(s, "Jurisdiction/Subgroup")), all(s, "JurWithTaxingRights").map((x) => country(x.text ?? text(x, "JurisdictionName"))).join(", "),
       all(s, "SafeHarbour").map((x) => label(x.text)).join("; "), label(text(s, "ETRRange")), label(text(s, "QDMTTut")), label(text(s, "GLoBETut"))] })),
   ] };
 
@@ -56,7 +60,7 @@ export function returnPages(root: Element, options: { country: (code: string) =>
   const etr: Page = { name: "3 ETR and Top-up Tax", widths: [64, ...calculated.map(() => 24)], sticky: 1, lines: [
     { cells: [unit, ...calculated.map((u) => u.name)], style: "head" },
     section("3.2.1 Net GloBE Income"), row("Financial Accounting Net Income or Loss", "FANIL"), ...items("NetGlobeIncome/Adjustments"), row("Net GloBE Income or Loss", "NetGlobeIncome/Total", { style: "total" }),
-    section("3.2.1 Adjusted Covered Taxes"), row("Aggregate current tax after allocation", "AdjustedCoveredTax/AggregrateCurrentTax"), ...items("AdjustedCoveredTax/Adjustments"), row("Adjusted Covered Taxes", "AdjustedCoveredTax/Total", { style: "total" }),
+    section("3.2.1 Adjusted Covered Taxes"), row("Aggregate current tax after allocation", second ? "AdjustedCoveredTax/AggregateCurrentTax" : "AdjustedCoveredTax/AggregrateCurrentTax"), ...items("AdjustedCoveredTax/Adjustments"), row("Adjusted Covered Taxes", "AdjustedCoveredTax/Total", { style: "total" }),
     section("3.2.2 Deferred tax"), row("Deferred tax expense", "AdjustedCoveredTax/DeferTaxAdjustAmt/DefTaxAmt"), ...items("AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustments"),
     row("Recast down to 15%", "AdjustedCoveredTax/DeferTaxAdjustAmt/Recast/Higher"), row("Recast up to 15%", "AdjustedCoveredTax/DeferTaxAdjustAmt/Recast/Lower"), row("Total Deferred Tax Adjustment Amount", "AdjustedCoveredTax/DeferTaxAdjustAmt/Total", { style: "total" }),
     section("3.3 Top-up Tax"), rate("Effective Tax Rate", "ETRRate"), rate("Top-up Tax Percentage", "TopUpTaxPercentage"),
@@ -71,7 +75,7 @@ export function returnPages(root: Element, options: { country: (code: string) =>
   const detail = (path: string) => own(path).map((code): Line => ({ cells: [`  ${item(code)}`, ...members.map(({ c }) => total(c, path, code))] }));
   const each: Page = { name: "3.2.4 Each company", widths: [64, ...members.map(() => 22)], sticky: 1, lines: [
     { cells: [unit, ...members.map(({ c }) => who(text(c, "TIN")))], style: "head" }, { cells: ["Jurisdiction", ...members.map(({ u }) => u.name)] },
-    section("Income"), line("Financial Accounting Net Income or Loss", "AdjustedFANIL/FANIL"), ...detail("NetGlobeIncome/Adjustments"), line("GloBE Income or Loss", "NetGlobeIncome/Total", "total"),
+    section("Income"), second ? line("Financial Accounting Net Income or Loss after Articles 3.4 and 3.5", "AdjustedFANIL/Post3.4and3.5FANIL") : line("Financial Accounting Net Income or Loss", "AdjustedFANIL/FANIL"), ...detail("NetGlobeIncome/Adjustments"), line("GloBE Income or Loss", "NetGlobeIncome/Total", "total"),
     section("Current tax"), line("Current tax expense", "AdjustedIncomeTax/IncomeTax"),
     { cells: ["Allocated from and to other companies", ...members.map(({ c }) => total(c, "AdjustedIncomeTax/CrossAllocation/Additions") - total(c, "AdjustedIncomeTax/CrossAllocation/Reductions"))] }, line("Current tax after allocation", "AdjustedIncomeTax/Total", "total"),
     section("Adjusted Covered Taxes"), ...detail("AdjustedCoveredTax/Adjustments"), line("Adjusted Covered Taxes", "AdjustedCoveredTax/Total", "total"),
@@ -83,7 +87,7 @@ export function returnPages(root: Element, options: { country: (code: string) =>
     { cells: ["Low-Taxed jurisdiction", "Low-Taxed Constituent Entity", "GloBE Income or Loss", "Top-up Tax", "Parent Entity that pays", "Jurisdiction of the parent", "Inclusion Ratio", "Allocable Share", "IIR offset", "Top-up Tax payable"], style: "head" },
     ...taxed.flatMap(({ s, c }): Line[] => {
       const parents = all(c, "IIR/ParentEntity");
-      return (parents.length ? parents : [undefined]).map((p, i) => ({ cells: [...(i ? [null, null, null, null] : [country(text(s, "Jurisdiction")), who(text(c, "TIN")), amount(c, "IIR/NetGlobeIncome"), amount(c, "IIR/TopUpTax")]),
+      return (parents.length ? parents : [undefined]).map((p, i) => ({ cells: [...(i ? [null, null, null, null] : [country(placeOf(s)), who(text(c, "TIN")), amount(c, "IIR/NetGlobeIncome"), amount(c, "IIR/TopUpTax")]),
         p ? who(text(p, "TIN")) : "No parent pays under the IIR", p && country(text(p, "ResCountryCode")), p && amount(p, "InclusionRatio"), p && amount(p, "TopUpTaxShare"), p && amount(p, "IIROffSet"), p && amount(p, "TopUpTax")], percent: [6] }));
     }),
     ...(taxed.length ? [] : [{ cells: ["There is no Top-up Tax for other jurisdictions to collect."], style: "note" } satisfies Line]),
@@ -106,4 +110,4 @@ export function leaves(e: Element, path = e.name): [path: string, value: string]
     return leaves(c, `${path}/${c.name}${count(c.name) > 1 ? `[${k}]` : ""}`);
   })];
 }
-export const returnWorkbook = async (root: Element, options: { country: (code: string) => string }) => workbook(returnPages(root, { ...options, codeLabel: await codeLabels() }));
+export const returnWorkbook = async (root: Element, options: { country: (code: string) => string }) => workbook(returnPages(root, { ...options, codeLabel: await codeLabels(root.attributes.version === "2.0" ? "2.0" : "1.0") }));
