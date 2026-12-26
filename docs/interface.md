@@ -91,7 +91,7 @@ One row for each company at the end of the year. Control is stated here and inte
 | `kind` | Kind | text |  | Empty for an ordinary Constituent Entity. Several are set apart by a space. `UPE` Ultimate Parent Entity; `EXCLUDED` Excluded Entity; `INVESTMENT` Investment Entity; `INSURANCE` Insurance Investment Entity; `PE` Permanent Establishment; `PE_STATELESS` Permanent Establishment of paragraph (d), stateless; `FLOWTHROUGH` Flow-through Entity; `HYBRID` Hybrid Entity; `SECURITISATION` Securitisation Entity; `NOT_JV` Equity method, but no Joint Venture by paragraphs (a) to (d) of the definition |
 | `employees` | Employees | number |  | Full-time equivalents, for the UTPR |
 | `tin` | TIN | text |  | Empty: reported as NOTIN |
-| `tin_type` | Kind of TIN | text |  | Empty: GIR3001. `GIR3001` Tax identification number; `GIR3002` Functional equivalent; `GIR3003` Agreed GIR number |
+| `tin_type` | Kind of TIN | text |  | Empty: GIR3001. `GIR3001` Tax identification number; `GIR3002` Functional equivalent; `GIR3003` Agreed GIR number; `GIR3005` Government Verification Service, version 2.0 only |
 | `excluded_type` | Kind of Excluded Entity | text |  | Only for an Excluded Entity. `GIR1001` Governmental Entity; `GIR1002` International Organisation; `GIR1003` Non-profit Organisation; `GIR1004` Pension Fund; `GIR1005` Investment Fund that is a UPE; `GIR1006` Real Estate Investment Vehicle that is a UPE; `GIR1007` Entity of Article 1.5.2(a); `GIR1008` Entity of Article 1.5.2(b) |
 | `change_date` | Date of a change | date |  | Date in the year on which its status changed. Changes of interests are taken from the dates in Ownership |
 | `prior_status` | Status before | text |  | Codes GIR701 to GIR721, set apart by a space. Empty: the same status as now, or outside the group where nobody in it held an interest |
@@ -243,6 +243,8 @@ The fields of the sheet Settings. Those with an element of `MessageSpec` or `Doc
 | `additional_info` | Additional information |  |  | `FilingInfo/AdditionalInfo` |
 | `article_10_3_5` | Jurisdiction under Article 10.3.5 |  | Only for a UPE that is a Flow-through Entity required to apply a QIIR where it was created | `CorporateStructure/UPE/OtherUPE/Art10.3.5` |
 | `unreported_change` | Changes of the structure not reported because they do not affect the tax |  |  | `CorporateStructure/UnreportChangeCorpStr` |
+| `structure_unchanged` | The structure reported in the previous return is still valid and complete | no | Version 2.0 only | `CorporateStructure/NoPreviousRFYChanges` |
+| `schema_version` | Version of the OECD schema | 1.0 | Tax administrations exchange 1.0 until 15 June 2028 and 2.0 from 25 June 2028, corrections of earlier returns included. For domestic filing, the version the tax administration accepts. `1.0` January 2025; `2.0` October 2026 | `GLOBE_OECD/@version` |
 | `sending_entity` | Sending entity number | the TIN of the filer | For domestic filing: the number by which the tax administration knows the sender | `MessageSpec/SendingEntityIN` |
 | `transmitting_country` | Transmitting country | the jurisdiction of the filer |  | `MessageSpec/TransmittingCountry` |
 | `receiving_country` | Receiving country | the transmitting country |  | `MessageSpec/ReceivingCountry` |
@@ -449,6 +451,7 @@ They go into the XML and **do not change the calculation**. The engine takes the
 | `M02` | Owner's investment in Qualified Ownership Interests: additions | 3.2.1(c) | jurisdiction | amount |  | `Election/Art3.2.1.c/Additions` |  |
 | `M03` | Owner's investment in Qualified Ownership Interests: reductions | 3.2.1(c) | jurisdiction | amount |  | `Election/Art3.2.1.c/Reductions` |  |
 | `M04` | Owner's investment in Qualified Ownership Interests: balance outstanding | 3.2.1(c) | jurisdiction | amount |  | `Election/Art3.2.1.c/OutstandingBalance` |  |
+| `M05` | Gains and losses included under the Equity Investment Inclusion Election | 3.2.1(c) | jurisdiction | amount |  | `Election/Art3.2.1.c/InclusionEquityGainLoss` | Version 2.0 only |
 | `M11` | Deferred tax liabilities subject to recapture claimed in the fifth preceding year | 4.4.4 | jurisdiction | amount |  | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustments/RecaptureDeferred/DTLRFYMinus5` |  |
 | `M12` | Recaptured Deferred Tax Liability for the fifth preceding year | 4.4.4 | jurisdiction | amount |  | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustments/RecaptureDeferred/RecapDTLRFYMinus5` | Its tax effect is entered in Recalculations with Article 4.4.4 |
 | `M13` | Deferred tax liabilities subject to recapture claimed this year | 4.4.4 | jurisdiction | amount |  | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Adjustments/RecaptureDeferred/DTLRFY` |  |
@@ -471,6 +474,7 @@ They go into the XML and **do not change the calculation**. The engine takes the
 | `M30` | Pre-transition transfers: net deferred tax for GloBE purposes | 9.1.3 | jurisdiction | amount | The Transition Year / Jurisdiction of the disposing company | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Transition/Disposal/DTADTL` |  |
 | `M31` | Loss carried back: deferred tax assets treated as reversed | 4.6.1 | jurisdiction | amount | The earlier year it belongs to | `OverallComputation/AdjustedCoveredTax/PostFilingAdjust/DeferTaxAsset` |  |
 | `M32` | Loss carried back: refund of Covered Taxes | 4.6.1 | jurisdiction | amount | The earlier year it belongs to | `OverallComputation/AdjustedCoveredTax/PostFilingAdjust/CoveredTaxRefund` |  |
+| `M35` | Deferred tax assets excluded because they arise from benefits of a General Government after 30 November 2021 | 9.1.2 | jurisdiction | amount | The Transition Year | `OverallComputation/AdjustedCoveredTax/DeferTaxAdjustAmt/Transition/DeferredTaxAssets/Post2021BenefitsDTA` | Version 2.0 only |
 | `M41` | Deemed Distribution Tax Recapture Account: at the start of the year | 7.3 | jurisdiction | amount | The year of the account | `OverallComputation/AdjustedCoveredTax/DeemedDistTax/Election/Recapture/StartAmount` |  |
 | `M42` | Deemed Distribution Tax paid or used this year | 7.3 | jurisdiction | amount | The year of the account | `OverallComputation/AdjustedCoveredTax/DeemedDistTax/Election/Recapture/DDTYear-0` |  |
 | `M43` | Deemed Distribution Tax paid or used in the 1st preceding year | 7.3 | jurisdiction | amount | The year of the account | `OverallComputation/AdjustedCoveredTax/DeemedDistTax/Election/Recapture/DDTYear-1` |  |
@@ -488,6 +492,7 @@ They go into the XML and **do not change the calculation**. The engine takes the
 | `M56` | QDMTT: currency | 10.1 | jurisdiction | text |  | `OverallComputation/QDMTT/Currency` | Three letters. Empty: the group currency |
 | `M57` | QDMTT: currency election | 10.1 | jurisdiction | code | The Election Year | `OverallComputation/QDMTT/CurrencyElection` | GIR3101 local currency, GIR3102 currency of the consolidated statements |
 | `M58` | Local currency, where the jurisdiction is computed in it | – | jurisdiction | text |  | `LocalCurrency` | Three letters |
+| `M60` | QDMTT: the jurisdiction fully neutralises the benefits it gives | 10.1 | jurisdiction | yes |  | `Summary/SummaryInformation/QDMTTNeutralisation` | Version 2.0 only. Also in OverallComputation/QDMTT |
 | `M61` | UTPR: additional cash tax expense of the year | 2.4.1 | jurisdiction | amount |  | `UTPRAttribution/Attribution/AddCashTaxExpense` | Empty: all of the tax allotted and brought forward |
 | `M71` | Accounting standard of the company, if another than that of the group | 3.1.3 | company | text |  | `CEComputation/OtherFAS` |  |
 | `M72` | Debt release election | 3.2.1 | company | yes |  | `CEComputation/Elections/Art3.2.1` | The amount itself carries tag I11 |
@@ -495,6 +500,7 @@ They go into the XML and **do not change the calculation**. The engine takes the
 | `M74` | Taxable Distribution Method: actual and deemed distributions received | 7.6 | company | amount | The Investment Entity | `CEComputation/Elections/Art7.6/ActualDeemedDist` |  |
 | `M75` | Taxable Distribution Method: Local Creditable Tax Gross-up | 7.6 | company | amount | The Investment Entity | `CEComputation/Elections/Art7.6/LocalCreditableTaxGross` |  |
 | `M76` | Taxable Distribution Method: share of the Undistributed Net GloBE Income (%) | 7.6 | company | percent | The Investment Entity | `CEComputation/Elections/Art7.6/ShareOfUndistNetGlobeInc` |  |
+| `M77` | Fair value election of Article 6.3.4: the Election Year | 6.3.4 | company | text | The year of the triggering event | `CEComputation/Elections/Art6.3.4/ElectionYear` | Version 2.0 only. A year of four digits. Empty: the year of the triggering event |
 | `M81` | International Shipping Income: category | 3.3.2 | company | code |  | `CEComputation/NetGlobeIncome/IntShippingIncome/InternationalShipIncome/Category` | A code of the schema. The income itself is taken out with GIR2025 |
 | `M82` | International Shipping Income: revenue | 3.3.2 | company | amount |  | `CEComputation/NetGlobeIncome/IntShippingIncome/InternationalShipIncome/Revenue` |  |
 | `M83` | International Shipping Income: costs | 3.3.2 | company | amount |  | `CEComputation/NetGlobeIncome/IntShippingIncome/InternationalShipIncome/Costs` |  |
@@ -550,7 +556,7 @@ Whether an election may be made or revoked is checked from the years stated in t
 
 ## What comes back
 
-- **GIR as XML**, checked against the OECD schema 1.0, and the same content as a workbook.
+- **GIR as XML**, in version 1.0 or 2.0 of the OECD schema (`schema_version`), checked against it, and the same content as a workbook.
 - **Top-up Tax entries** for each company that pays, in its own accounts and currency, less what its books already hold.
 
 <!-- posting -->
@@ -697,6 +703,9 @@ The engine cannot find these in the figures of one year, so the company keeps th
 | OverallComputation/SubstanceExclusion/PEAllocation, FTEAllocation | Substance allocated to Permanent Establishments and Flow-through Entities, by owner | Not in the return |
 | ETRComputation/Non-MaterialCE | Simplified calculations for Non-Material Constituent Entities | Not in the return |
 | JurWithTaxingRights/ReportDifference, Summary/JurWithTaxingRights/DiffDomesticTut | Differences between the GloBE Rules and domestic rules | Not in the return |
+| ETRException/SBTI, Summary/SummaryInformation/QTIs | Version 2.0: Substance-based Tax Incentive Safe Harbour, not calculated. Nor are the Simplified ETR and UPE Safe Harbours | Not in the return |
+| QDMTT/Benefits, OverallComputation/QDMTTChallenged | Version 2.0: benefits that reduce a QDMTT, and a QDMTT that is challenged or cannot be collected. They would change the Top-up Tax | Not in the return |
+| AdditionalTopUpTax/NONArt4.1.5/Articles (GIR2607), Adjustments (GIR2418, GIR2721, GIR2722) | Version 2.0: Additional Current Top-up Tax without a recalculation, and benefits treated as a refund of Covered Tax | Not in the return |
 | AdditionalDataPoint | Only on the basis of approved governmental guidance | Not in the return |
 <!-- /missing -->
 
@@ -707,6 +716,7 @@ The engine cannot find these in the figures of one year, so the company keeps th
 - The calculation uses the interests held at the end of the year. Changes during the year are reported but do not split the calculation. A company that left the group during the year is not reported.
 - The trial balance follows the accounting standard of the consolidated statements, before consolidation entries. The engine does not consolidate.
 - A tag missing on an account that normally needs none, such as a fine among other expenses, cannot be found from the form of the data.
-- GIR schema 1.0 of January 2025. Exchanges use version 2.0 from 25 June 2028, and the Side-by-Side Safe Harbour can only be reported there.
+- Version 1.0 of the GIR schema (January 2025) is for exchanges until 15 June 2028, version 2.0 (October 2026) from 25 June 2028. The Side-by-Side Safe Harbour can only be reported in 2.0.
+- Not calculated, and so not in a return of version 2.0: the Simplified ETR, Substance-based Tax Incentive and UPE Safe Harbours, benefits of a General Government that reduce Covered Taxes or a QDMTT, and a QDMTT that is challenged or cannot be collected.
 
 Articles are those of the OECD Model Rules, read with the [Consolidated Commentary of 2026](https://doi.org/10.1787/4377e89f-en).

@@ -21,10 +21,12 @@ export interface Entry {
   /** Where the value goes in the XML, below the section of the jurisdiction or the company; for `tax`, where its effect shows. */
   element: string;
   note?: string;
+  /** The version of the schema that first holds it, where that is not 1.0. */
+  since?: "2.0";
 }
 
 const O = "OverallComputation", CE = "CEComputation", DT = `${O}/AdjustedCoveredTax/DeferTaxAdjustAmt`, RD = `${DT}/Adjustments/RecaptureDeferred`, TR = `${DT}/Transition`, DD = `${O}/AdjustedCoveredTax/DeemedDistTax/Election`, SHIP = `${CE}/NetGlobeIncome/IntShippingIncome`;
-type More = Partial<Pick<Entry, "value" | "year" | "partner" | "note">>;
+type More = Partial<Pick<Entry, "value" | "year" | "partner" | "note" | "since">>;
 const tax = (code: string, article: string, of: Entry["of"], name: string, element: string, more: More = {}): Entry => ({ code, article, of, name, element, effect: "tax", value: "amount", ...more });
 const managed = (code: string, article: string, of: Entry["of"], name: string, element: string, more: More = {}): Entry => ({ code, article, of, name, element, effect: "return", value: "amount", ...more });
 
@@ -47,6 +49,7 @@ const RETURN: Entry[] = [
   managed("M02", "3.2.1(c)", "country", "Owner's investment in Qualified Ownership Interests: additions", "Election/Art3.2.1.c/Additions"),
   managed("M03", "3.2.1(c)", "country", "Owner's investment in Qualified Ownership Interests: reductions", "Election/Art3.2.1.c/Reductions"),
   managed("M04", "3.2.1(c)", "country", "Owner's investment in Qualified Ownership Interests: balance outstanding", "Election/Art3.2.1.c/OutstandingBalance"),
+  managed("M05", "3.2.1(c)", "country", "Gains and losses included under the Equity Investment Inclusion Election", "Election/Art3.2.1.c/InclusionEquityGainLoss", { since: "2.0", note: "Version 2.0 only" }),
 
   managed("M11", "4.4.4", "country", "Deferred tax liabilities subject to recapture claimed in the fifth preceding year", `${RD}/DTLRFYMinus5`),
   managed("M12", "4.4.4", "country", "Recaptured Deferred Tax Liability for the fifth preceding year", `${RD}/RecapDTLRFYMinus5`, { note: "Its tax effect is entered in Recalculations with Article 4.4.4" }),
@@ -73,6 +76,8 @@ const RETURN: Entry[] = [
   managed("M31", "4.6.1", "country", "Loss carried back: deferred tax assets treated as reversed", `${O}/AdjustedCoveredTax/PostFilingAdjust/DeferTaxAsset`, { year: "The earlier year it belongs to" }),
   managed("M32", "4.6.1", "country", "Loss carried back: refund of Covered Taxes", `${O}/AdjustedCoveredTax/PostFilingAdjust/CoveredTaxRefund`, { year: "The earlier year it belongs to" }),
 
+  managed("M35", "9.1.2", "country", "Deferred tax assets excluded because they arise from benefits of a General Government after 30 November 2021", `${TR}/DeferredTaxAssets/Post2021BenefitsDTA`, { year: "The Transition Year", since: "2.0", note: "Version 2.0 only" }),
+
   managed("M41", "7.3", "country", "Deemed Distribution Tax Recapture Account: at the start of the year", `${DD}/Recapture/StartAmount`, { year: "The year of the account" }),
   managed("M42", "7.3", "country", "Deemed Distribution Tax paid or used this year", `${DD}/Recapture/DDTYear-0`, { year: "The year of the account" }),
   managed("M43", "7.3", "country", "Deemed Distribution Tax paid or used in the 1st preceding year", `${DD}/Recapture/DDTYear-1`, { year: "The year of the account" }),
@@ -91,6 +96,7 @@ const RETURN: Entry[] = [
   managed("M56", "10.1", "country", "QDMTT: currency", `${O}/QDMTT/Currency`, { value: "text", note: "Three letters. Empty: the group currency" }),
   managed("M57", "10.1", "country", "QDMTT: currency election", `${O}/QDMTT/CurrencyElection`, { value: "code", year: "The Election Year", note: "GIR3101 local currency, GIR3102 currency of the consolidated statements" }),
   managed("M58", "–", "country", "Local currency, where the jurisdiction is computed in it", "LocalCurrency", { value: "text", note: "Three letters" }),
+  managed("M60", "10.1", "country", "QDMTT: the jurisdiction fully neutralises the benefits it gives", "Summary/SummaryInformation/QDMTTNeutralisation", { value: "yes", since: "2.0", note: "Version 2.0 only. Also in OverallComputation/QDMTT" }),
   managed("M61", "2.4.1", "country", "UTPR: additional cash tax expense of the year", "UTPRAttribution/Attribution/AddCashTaxExpense", { note: "Empty: all of the tax allotted and brought forward" }),
 
   managed("M71", "3.1.3", "company", "Accounting standard of the company, if another than that of the group", `${CE}/OtherFAS`, { value: "text" }),
@@ -99,6 +105,8 @@ const RETURN: Entry[] = [
   managed("M74", "7.6", "company", "Taxable Distribution Method: actual and deemed distributions received", `${CE}/Elections/Art7.6/ActualDeemedDist`, { partner: "The Investment Entity" }),
   managed("M75", "7.6", "company", "Taxable Distribution Method: Local Creditable Tax Gross-up", `${CE}/Elections/Art7.6/LocalCreditableTaxGross`, { partner: "The Investment Entity" }),
   managed("M76", "7.6", "company", "Taxable Distribution Method: share of the Undistributed Net GloBE Income (%)", `${CE}/Elections/Art7.6/ShareOfUndistNetGlobeInc`, { value: "percent", partner: "The Investment Entity" }),
+
+  managed("M77", "6.3.4", "company", "Fair value election of Article 6.3.4: the Election Year", `${CE}/Elections/Art6.3.4/ElectionYear`, { value: "text", year: "The year of the triggering event", since: "2.0", note: "Version 2.0 only. A year of four digits. Empty: the year of the triggering event" }),
 
   managed("M81", "3.3.2", "company", "International Shipping Income: category", `${SHIP}/InternationalShipIncome/Category`, { value: "code", note: "A code of the schema. The income itself is taken out with GIR2025" }),
   managed("M82", "3.3.2", "company", "International Shipping Income: revenue", `${SHIP}/InternationalShipIncome/Revenue`),
@@ -123,5 +131,8 @@ export const UNREACHED: [element: string, what: string][] = [
   ["OverallComputation/SubstanceExclusion/PEAllocation, FTEAllocation", "Substance allocated to Permanent Establishments and Flow-through Entities, by owner"],
   ["ETRComputation/Non-MaterialCE", "Simplified calculations for Non-Material Constituent Entities"],
   ["JurWithTaxingRights/ReportDifference, Summary/JurWithTaxingRights/DiffDomesticTut", "Differences between the GloBE Rules and domestic rules"],
+  ["ETRException/SBTI, Summary/SummaryInformation/QTIs", "Version 2.0: Substance-based Tax Incentive Safe Harbour, not calculated. Nor are the Simplified ETR and UPE Safe Harbours"],
+  ["QDMTT/Benefits, OverallComputation/QDMTTChallenged", "Version 2.0: benefits that reduce a QDMTT, and a QDMTT that is challenged or cannot be collected. They would change the Top-up Tax"],
+  ["AdditionalTopUpTax/NONArt4.1.5/Articles (GIR2607), Adjustments (GIR2418, GIR2721, GIR2722)", "Version 2.0: Additional Current Top-up Tax without a recalculation, and benefits treated as a refund of Covered Tax"],
   ["AdditionalDataPoint", "Only on the basis of approved governmental guidance"],
 ];

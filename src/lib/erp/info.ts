@@ -36,7 +36,9 @@ export const SETTINGS: Setting[] = [
   s("Filing", "additional_info", "Additional information", "text", { element: "FilingInfo/AdditionalInfo" }),
   s("Filing", "article_10_3_5", "Jurisdiction under Article 10.3.5", "country", { note: "Only for a UPE that is a Flow-through Entity required to apply a QIIR where it was created", element: "CorporateStructure/UPE/OtherUPE/Art10.3.5" }),
   s("Filing", "unreported_change", "Changes of the structure not reported because they do not affect the tax", "yes", { element: "CorporateStructure/UnreportChangeCorpStr" }),
+  s("Filing", "structure_unchanged", "The structure reported in the previous return is still valid and complete", "yes", { otherwise: "no", note: "Version 2.0 only", element: "CorporateStructure/NoPreviousRFYChanges" }),
 
+  s("XML message", "schema_version", "Version of the OECD schema", "choice", { otherwise: "1.0", element: "GLOBE_OECD/@version", options: [["1.0", "January 2025"], ["2.0", "October 2026"]], note: "Tax administrations exchange 1.0 until 15 June 2028 and 2.0 from 25 June 2028, corrections of earlier returns included. For domestic filing, the version the tax administration accepts" }),
   s("XML message", "sending_entity", "Sending entity number", "text", { otherwise: "the TIN of the filer", note: "For domestic filing: the number by which the tax administration knows the sender", element: "MessageSpec/SendingEntityIN" }),
   s("XML message", "transmitting_country", "Transmitting country", "country", { otherwise: "the jurisdiction of the filer", element: "MessageSpec/TransmittingCountry" }),
   s("XML message", "receiving_country", "Receiving country", "country", { otherwise: "the transmitting country", element: "MessageSpec/ReceivingCountry" }),

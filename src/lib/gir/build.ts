@@ -1,5 +1,5 @@
 /**
- * The GloBE Information Return as XML, schema GLOBEXML v1.0 (January 2025), from a calculated year.
+ * The GloBE Information Return as XML, schema GLOBEXML v1.0 (January 2025) or v2.0 (October 2026), from a calculated year.
  * It selects and adds up what the calculation holds and calculates no tax itself. Sources: the OECD's user guide to the
  * schema and the Link Model of github.com/matricist/oecd-pillar2-dx-model. Which jurisdiction receives which section follows
  * section 1(f) of the multilateral agreement on the exchange of GloBE information.
@@ -15,7 +15,8 @@ import { ADJUSTMENTS, type ItemCode, type ItemGroup } from "../pillar2/items.ts"
 import type { Amounts, UnitTest } from "../pillar2/safe-harbours.ts";
 import type { Structure } from "../pillar2/structure.ts";
 import { MINIMUM_RATE, sbieRates } from "../pillar2/topup.ts";
-import { amount, document, type Element, group, share, text, value, whole } from "./xml.ts";
+import { type Version, VERSIONS } from "./schema.ts";
+import { amount, document, type Element, fraction, group, ratio, text, value, whole } from "./xml.ts";
 
 export interface Problem {
   /** true: no return can be made before it is settled. */
@@ -26,7 +27,7 @@ export interface Problem {
 }
 /** A record of the message with its reference, which the ERP keeps: a later correction names it. */
 export interface RecordId { section: Section; jurisdiction: string | null; subgroup: string | null; type: string; docRefId: string; corrDocRefId: string | null }
-export interface Return { xml: string | null; /** What the file says, for the workbook. */ tree: Element | null; messageRefId: string; records: RecordId[]; problems: Problem[]; units: ReportedUnit[] }
+export interface Return { version: Version; xml: string | null; /** What the file says, for the workbook. */ tree: Element | null; messageRefId: string; records: RecordId[]; problems: Problem[]; units: ReportedUnit[] }
 /** One separately calculated part of a jurisdiction, as the screen lists it. */
 export interface ReportedUnit { jurisdiction: string; subgroup: string | null; receivers: string[]; taxedBy: string[]; safeHarbour: boolean; etr: number | null; topup: number; qdmtt: number }
 
@@ -44,11 +45,16 @@ interface Unit {
 const STATELESS = "X5";
 const BANDS = [1, 5, 25, 50, 75, 100, 250];
 const sum = (v: number[]) => v.reduce((a, b) => a + b, 0);
-const day = (year: number) => `${year}-01-01`;
+/** The version of the schema a return follows, 1.0 where the setting is empty. */
+export const versionOf = (info: Info): Version => VERSIONS.find((v) => Number(v) === Number(info.schema_version)) ?? "1.0";
 
 export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; managed: Managed[]; corrections: Correction[] }, options: { now: Date }): Return {
   const { info, managed, corrections } = input, setting = (field: string) => (info[field] === null || info[field] === undefined ? "" : String(info[field]).trim());
-  const year = d.fiscalYear.year, s = p.structure, problems: Problem[] = [];
+  const version = versionOf(info), v2 = version === "2.0", share = v2 ? ratio : fraction;
+  const year = d.fiscalYear.year, opening = `${year}-01-01`;
+  /** How a year is written: version 2.0 asks for the last day of the Fiscal Year. */
+  const day = (y: number) => (v2 ? `${y}-12-31` : `${y}-01-01`);
+  const s = p.structure, problems: Problem[] = [];
   const stop = (what: string, sheet?: SheetKind) => problems.push({ stops: true, text: what, sheet });
   const warn = (what: string, sheet?: SheetKind) => problems.push({ stops: false, text: what, sheet });
   const N = d.entities.map((_, i) => i), at = new Map(d.entities.map((e, i) => [e.id, i]));
@@ -67,7 +73,9 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
   if (setting("filer") && named === undefined) stop(`The filer ${setting("filer")} is not in the sheet Control.`, "settings");
   if (!d.settings.name) stop("The name of the MNE Group is missing (group_name).", "settings");
   if (!standard) stop("The accounting standard of the consolidated statements is missing (accounting_standard).", "settings");
-  if (p.groupHarbours.sbs.applied) stop("The Side-by-Side Safe Harbour exists only in version 2.0 of the return, so it cannot be reported in version 1.0.", "elections");
+  const sbs = p.groupHarbours.sbs.applied;
+  if (sbs && !v2) stop("The Side-by-Side Safe Harbour exists only in version 2.0 of the return. Choose 2.0 as the schema version (schema_version).", "settings");
+  if (!v2 && d.entities.some((e) => e.tinType === "GIR3005")) stop("The kind of TIN GIR3005 exists only in version 2.0 of the return.", "companies");
   for (const i of N) if (s.ee[i] && !d.entities[i].excludedType) stop(`${d.entities[i].name}: the kind of Excluded Entity is missing.`, "companies");
   const numberless = N.filter((i) => !s.ee[i] && !d.entities[i].tin?.trim());
   if (numberless.length) warn(`Reported as NOTIN, because the TIN is missing: ${numberless.map((i) => d.entities[i].name).join(", ")}`, "companies");
@@ -75,6 +83,8 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
   if (undecided.length) warn(`Amounts without a tag are included on an assumption: ${undecided.map((e) => e.name).join(", ")}`, "balances");
   const elections = (key: ElectionKey) => d.elections.some((r) => r.election === key && inForce(r, year));
   if (elections("nmce")) warn("Simplified calculations for Non-Material Constituent Entities are not carried out. The return only states the election.", "elections");
+
+  for (const m of managed) if (v2 && m.code === "M77" && !/^\d{4}$/.test(String(m.value).trim())) stop(`Entries, row ${m.row}: M77 is a year of four digits.`, "entries");
 
   // Managed items: each is placed once, and what finds no place is listed at the end.
   const placed = new Set<Managed>();
@@ -91,6 +101,8 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
   const rules = (i: number) => {
     const r = s.jur[i] ? law.get(s.jur[i]) : undefined;
     const codes = [r?.qiir && !r.domesticIir && "GIR201", r?.qiir && r.domesticIir && "GIR202", r?.qutpr && "GIR203", r?.qdmtt && "GIR204"].filter(Boolean) as string[];
+    // Only the UPE is asked for a Qualified Side-by-Side Regime.
+    if (v2 && s.groupUpe[i] && p.groupHarbours.sbs.blocked === null) codes.push("GIR206");
     return codes.length ? codes : ["GIR205"];
   };
   const statuses = (i: number, s: Structure = p.structure) => {
@@ -104,9 +116,25 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
       [s.ie[i] && !e.insurance, "GIR310"], [e.insurance, "GIR311"], [e.securitisation, "GIR312"], [s.jv[i], "GIR313"], [s.jvsub[i], "GIR314"], [electedIn(d, "nmce", { entityId: e.id }), "GIR315"], [s.ee[i], "GIR316"], [s.groupUpe[i] && setting("article_10_3_5") !== "", "GIR317"],
     ] as [boolean, string][]).flatMap(([on, code]) => (on ? [code] : []));
   };
+  /** Under the Side-by-Side Safe Harbour a status counts only for a QDMTT: that of the company, or of an owner it is transparent to. */
+  const underQdmtt = (i: number) => Boolean(law.get(d.entities[i].jurisdiction)?.qdmtt);
+  const ownedUnderQdmtt = (i: number, seen: number[] = []): boolean => N.some((k) => k !== i && !seen.includes(k) && !s.ee[k] && holds(k, i)
+    && (underQdmtt(k) || ((d.entities[k].hybrid || d.entities[k].flowThrough) && ownedUnderQdmtt(k, [...seen, i]))));
+  const reportedStatus = (i: number, codes: string[], series: "GIR3" | "GIR7") => {
+    if (!sbs || underQdmtt(i)) return codes;
+    const kept = ownedUnderQdmtt(i) ? codes.filter((c) => ["02", "03", "04"].includes(c.slice(4))) : [];
+    return kept.length ? kept : [series === "GIR3" ? "GIR319" : "GIR722"];
+  };
   const identity = (i: number, excluded = false) => group("ID",
     text("Name", d.entities[i].name), !excluded && value("ResCountryCode", jurOf(i)), tin(i),
-    !excluded && rules(i).map((c) => value("Rules", c)), statuses(i).map((c) => value("GlobeStatus", c)));
+    !excluded && rules(i).map((c) => value("Rules", c)), (s.groupUpe[i] ? statuses(i) : reportedStatus(i, statuses(i), "GIR3")).map((c) => value("GlobeStatus", c)));
+  /** In version 2.0 an Excluded Entity is named in the same place as any other UPE. */
+  const ultimate = (i: number) => {
+    const needed = !s.ee[i] || sbs;
+    return group("ID", text("Name", d.entities[i].name), needed && value("ResCountryCode", jurOf(i)), tin(i), s.ee[i] && value("ExcludedUPE", excludedUpe(i)),
+      value("SbSElection", p.groupHarbours.sbs.blocked === null ? sbs : null), (needed ? rules(i) : ["GIR208"]).map((c) => value("Rules", c)), statuses(i).map((c) => value("GlobeStatus", c)), value("Art10.3.5", setting("article_10_3_5")));
+  };
+  const excludedUpe = (i: number) => ({ GIR1001: "GIR601", GIR1002: "GIR602", GIR1003: "GIR603", GIR1004: "GIR604", GIR1005: "GIR605", GIR1006: "GIR606" } as Record<string, string>)[d.entities[i].excludedType ?? ""];
 
   // The units of the calculation: groups with an effective tax rate, and those a safe harbour spares one.
   const units: Unit[] = [
@@ -126,11 +154,19 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
   const subgroup = (u: Unit, name: string, code: (k: Kind) => string) =>
     u.kinds.length > 0 && group(name, u.top === null ? none() : tin(u.top), u.kinds.map((k) => value("TypeofSubGroup", code(k))));
 
+  /** Version 2.0 names every unit by its kind and by a company at its top, the main calculation of a jurisdiction too. */
+  const sheltered = (u: Unit) => Boolean(u.calculated && p.groupHarbours.utprsh.applied && upe !== null && u.jurisdiction === s.jur[upe]);
+  const part = (u: Unit) => {
+    const top = u.top ?? u.members.find((i) => !u.members.some((k) => k !== i && s.C[k][i])) ?? u.members[0], tested = u.test?.tcsh.applied;
+    const kinds = u.kinds.length ? u.kinds.map((k) => (tested && k === "jv" ? "GIR1608" : SUMMARY_KIND[k].replace("GIR11", "GIR16"))) : [tested ? "GIR1607" : "GIR1601"];
+    return group("Subgroup", tin(top), [...kinds, ...(!u.kinds.length && sheltered(u) ? ["GIR1609"] : [])].map((k) => value("TypeofSubGroup", k)));
+  };
+
   // Who may tax a unit, and who receives which section.
   const undertaxed = (members: number[]) => sum(members.map((j) => p.utpr.byEntity[j]));
   const taxedBy = (u: Unit): string[] => {
     const by = new Set<string>();
-    for (const j of u.members) for (const i of N) if (s.Payable[i][j]) by.add(jurOf(i));
+    if (!sbs) for (const j of u.members) for (const i of N) if (s.Payable[i][j]) by.add(jurOf(i));
     if (law.get(u.jurisdiction)?.qdmtt) by.add(u.jurisdiction);
     if (undertaxed(u.members) > 0) for (const a of p.utpr.attribution) if (a.share > 0) by.add(a.jurisdiction);
     return [...by].sort();
@@ -142,7 +178,7 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
   const upeHome = upe !== null && s.jur[upe] && implementing.includes(s.jur[upe]) ? [s.jur[upe]] : [];
   const receivers = (...lists: string[][]) => [...new Set([...home, ...lists.flat()])].sort();
   const forGeneral = receivers(implementing, located.filter((j) => law.get(j)?.qdmtt)), forSummary = receivers(implementing);
-  const forSection = (j: string) => receivers(upeHome, rightsIn(j));
+  const forSection = (j: string, u?: Unit) => receivers(upeHome, u ? taxedBy(u) : rightsIn(j));
   const receive = (list: string[]) => list.map((j) => value("RecJurCode", j));
 
   // ---------------------------------------------------------------- the message and its records
@@ -160,7 +196,8 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
     if (corrections.length) stop(`The sheet Corrections has rows, but the message type is ${kind}. A message holds either new records or corrections.`, "corrections");
   } else {
     if (!/^OECD1?[23]$/.test(docType)) stop(`In a message with corrections doc_type_indic is OECD2, OECD3, OECD12 or OECD13, and not ${docType}.`, "settings");
-    if (!corrections.some((c) => c.section === "FilingInfo")) stop("A message with corrections needs a row for FilingInfo in the sheet Corrections: OECD0 with its last reference ID where it has not changed, or OECD2.", "corrections");
+    if (!corrections.some((c) => c.section === "FilingInfo")) stop("A message with corrections needs a row for FilingInfo in the sheet Corrections: OECD0 with its last reference ID" + (v2 ? "." : " where it has not changed, or OECD2."), "corrections");
+    if (v2 && corrections.filter((c) => c.section === "Summary").length > 1) stop("Version 2.0 has one Summary for the whole group, so Corrections can hold one row for it.", "corrections");
     for (const [i, c] of corrections.entries()) {
       const type = c.type ?? docType;
       if (/^OECD1?1$/.test(type)) stop(`Corrections, row ${c.row}: new records (${type}) cannot stand in a message with corrections.`, "corrections");
@@ -168,6 +205,7 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
       if (isTest(type) !== isTest(corrections[0].type ?? docType)) stop(`Corrections, row ${c.row}: test records and live records cannot stand in one message.`, "corrections");
       if (corrections.findIndex((x) => x.original === c.original) < i) stop(`Corrections, row ${c.row}: the reference ID ${c.original} is there twice.`, "corrections");
     }
+    if (v2 && corrections.some((c) => c.section === "FilingInfo" && /2$/.test(c.type ?? docType))) stop("In version 2.0 FilingInfo cannot be corrected. Resend it as OECD0 with the corrected records, or delete the whole return (OECD3) and file a new one.", "corrections");
     if (corrections.some((c) => c.section === "FilingInfo" && /3$/.test(c.type ?? docType)) && corrections.some((c) => !/3$/.test(c.type ?? docType))) stop("FilingInfo can only be deleted together with every other record of the message.", "corrections");
   }
   const records: RecordId[] = [], met = new Set<Correction>();
@@ -188,7 +226,7 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
     return make(group("DocSpec", value("stf:DocTypeIndic", type), value("stf:DocRefId", docRefId), value("stf:CorrDocRefId", original)));
   };
 
-  const band = (prefix: "GIR14" | "GIR15", x: number) => {
+  const band = (prefix: "GIR14" | "GIR15" | "GIR32", x: number) => {
     if (whole(x) <= 0) return `${prefix}01`;
     if (d.yearInputs.eurRate === null) return null;
     const millions = x / d.yearInputs.eurRate / 1e6, k = BANDS.findIndex((b) => millions < b);
@@ -219,7 +257,7 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
   const heldOn = (date: string) => d.interests.filter((h: Interest) => (!h.from || h.from <= date) && (!h.until || h.until >= date));
   const changesOf = (j: number) => {
     const e = d.entities[j], own = d.interests.filter((h) => h.investeeId === e.id), key = (o: Owner[]) => o.map((x) => `${x.type}${x.who}${Math.round(x.ratio * 1e4)}`).join();
-    const dates = new Set([...own.map((h) => h.from), ...own.map((h) => h.until && next(h.until)), e.changed].filter((x): x is string => Boolean(x) && x! >= day(year) && x! <= `${year}-12-31`));
+    const dates = new Set([...own.map((h) => h.from), ...own.map((h) => h.until && next(h.until)), e.changed].filter((x): x is string => Boolean(x) && x! >= opening && x! <= `${year}-12-31`));
     return [...dates].sort().flatMap((date) => {
       const held = heldOn(before(date)), then = ownersOf(held)(j);
       if (date !== e.changed && key(then) === key(ownersOf(heldOn(date))(j))) return [];
@@ -228,14 +266,20 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
       const joined = !s.groupUpe[j] && !then.some((o) => o.type !== "GIR806");
       const status = e.before.length && (date === e.changed || !e.changed) ? e.before : joined ? ["GIR721"]
         : [...statuses(j, was).flatMap((c) => (c < "GIR316" ? [`GIR7${c.slice(4)}`] : c === "GIR316" ? ["GIR719"] : c === "GIR317" ? ["GIR720"] : [])), ...(was.pope[j] ? ["GIR716"] : was.ipe[j] ? ["GIR717"] : [])];
-      return [{ date, status, owners: status.includes("GIR719") ? [] : then }];
+      const asked = reportedStatus(j, status, "GIR7");
+      if (sbs) {
+        // Only what changed the status, or brought the company under a QDMTT.
+        const now = statuses(j).flatMap((c) => (c < "GIR316" ? [`GIR7${c.slice(4)}`] : [])), same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+        if (same(asked.filter((c) => c !== "GIR716" && c !== "GIR717"), reportedStatus(j, now, "GIR7"))) return [];
+      }
+      return [{ date, status: asked, owners: status.includes("GIR719") ? [] : then }];
     });
   };
   const changed = new Map(N.map((i) => [i, changesOf(i)]));
   const change = (j: number) => changed.get(j)!.map((c) => group("OwnershipChange", value("ChangeDate", c.date), c.status.map((x) => value("PreGlobeStatus", x)), ownership("PreOwnership", "PreOwnershipPercentage", c.owners)));
   const charging = (i: number, j: number) => s.qiir[i] && s.Payable[i][j];
   const parent = (i: number) => {
-    if (!(s.pope[i] || s.ipe[i]) || !s.qiir[i]) return null;
+    if (sbs || !(s.pope[i] || s.ipe[i]) || !s.qiir[i]) return null;
     // A Parent Entity higher up that applies the rule in its place, for at least one company below.
     const above = N.filter((k) => k !== i && s.qiir[k] && (s.ipe[i] ? (s.upe[k] || s.ipe[k]) && s.C[k][i] : s.pope[k] && Math.abs(s.Y[k][i] - 1) < EPS)
       && N.some((j) => s.Candidate[i][j] && !s.Payable[i][j] && s.Candidate[k][j]));
@@ -245,34 +289,47 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
   };
   const anyUtpr = located.some((j) => law.get(j)?.qutpr);
   const backstop = (j: number) => {
-    if (!anyUtpr || (p.groupHarbours.utprsh.applied && upe !== null && s.jur[j] === s.jur[upe])) return null;
+    if (sbs || !anyUtpr || (p.groupHarbours.utprsh.applied && upe !== null && s.jur[j] === s.jur[upe])) return null;
     const phase = d.fiscalYear.initialPhase, needless = phase || N.some((i) => s.groupUpe[i] && charging(i, j));
     return group("QUTPR", value("Art9.3", phase), !needless && [share("AggOwnership", sum(N.map((i) => s.Charged[i][j]))), value("UPEOwnership", s.residual[j] <= EPS)]);
   };
   const structure = group("CorporateStructure",
-    upe !== null && group("UPE", s.ee[upe]
-      ? group("ExcludedUPE", value("ExcludedUPEStatus", ({ GIR1001: "GIR601", GIR1002: "GIR602", GIR1003: "GIR603", GIR1004: "GIR604", GIR1005: "GIR605", GIR1006: "GIR606" } as Record<string, string>)[d.entities[upe].excludedType ?? ""]), value("Art10.3.5", setting("article_10_3_5")), identity(upe, true))
+    upe !== null && group("UPE", v2 ? ultimate(upe) : s.ee[upe]
+      ? group("ExcludedUPE", value("ExcludedUPEStatus", excludedUpe(upe)), value("Art10.3.5", setting("article_10_3_5")), identity(upe, true))
       : group("OtherUPE", identity(upe), value("Art10.3.5", setting("article_10_3_5")))),
     N.filter((i) => member(i) && !s.groupUpe[i]).map((i) => group("CE", identity(i), change(i), ownership("Ownership", "OwnershipPercentage", owners(i)), parent(i), backstop(i))),
     N.filter((i) => s.ee[i] && !s.groupUpe[i]).map((i) => group("ExcludedEntity", text("Name", d.entities[i].name), value("Type", d.entities[i].excludedType), value("Change", changed.get(i)!.length > 0))),
-    value("UnreportChangeCorpStr", info.unreported_change ?? false));
+    value("UnreportChangeCorpStr", info.unreported_change ?? false), v2 && value("NoPreviousRFYChanges", info.structure_unchanged ?? false));
   if (upe !== null && s.ee[upe] && /GIR100[78]/.test(d.entities[upe].excludedType ?? "")) stop(`${d.entities[upe].name}: this kind of Excluded Entity is not possible for an Ultimate Parent Entity.`, "companies");
 
   // ---------------------------------------------------------------- 1.4 summary
   const nameOf = (u: Unit) => (u.kinds.length ? (u.top === null ? "" : d.entities[u.top].name) || "Stateless" : null);
+  const harboursOf = (u: Unit): (string | null | false)[] => {
+    const t = u.test;
+    return t ? (t.tcsh.applied ? [t.tcsh.deMinimis && "GIR1203", t.tcsh.simplifiedEtr && "GIR1204", t.tcsh.routine && "GIR1205"] : ["GIR1201"]) : p.groupHarbours.utprsh.applied && upe !== null && u.jurisdiction === s.jur[upe] ? ["GIR1206"] : [];
+  };
   const summary = (u: Unit) => {
-    const by = taxedBy(u), g = u.calculated, t = u.test;
-    const harbours = t ? (t.tcsh.applied ? [t.tcsh.deMinimis && "GIR1203", t.tcsh.simplifiedEtr && "GIR1204", t.tcsh.routine && "GIR1205"] : ["GIR1201"]) : p.groupHarbours.utprsh.applied && upe !== null && u.jurisdiction === s.jur[upe] ? ["GIR1206"] : [];
+    const by = taxedBy(u), g = u.calculated, harbours = harboursOf(u);
     // Without a jurisdiction that may tax it, only its name is reported.
     return recorded("Summary", { jurisdiction: u.jurisdiction, subgroup: nameOf(u), members: u.members }, (docSpec) => group("Summary", receive(forSummary), group("Jurisdiction", value("JurisdictionName", u.jurisdiction), by.length > 0 && subgroup(u, "Subgroup", (k) => SUMMARY_KIND[k])),
       by.length > 0 && [
         by.map((j) => group("JurWithTaxingRights", value("JurisdictionName", j))),
         harbours.map((c) => value("SafeHarbour", c || null)),
-        value("ETRRange", !g ? "GIR1314" : g.etr === null ? null : `GIR13${String(Math.min(Math.floor(Math.max(g.etr, 0) / 0.025 + 1e-9), 12) + 1).padStart(2, "0")}`),
-        g && group("SBIE", value("NotApplicable", whole(g.sbie) === 0), value("NoTut", g.sbie > 0 && g.rate > 0 && g.excessProfit === 0)),
-        value("QDMTTut", band("GIR14", g?.qdmtt ?? 0)), value("GLoBETut", band("GIR15", g?.topup ?? 0)),
+        value("ETRRange", g ? etrRange(g) : "GIR1314"), ...results(g),
       ], docSpec));
   };
+  type Calculated = Pillar2["groups"][number];
+  const etrRange = (g: Calculated) => (g.etr === null ? null : `GIR13${String(Math.min(Math.floor(Math.max(g.etr, 0) / 0.025 + 1e-9), 12) + 1).padStart(2, "0")}`);
+  const results = (g: Calculated | null) => [
+    g && group("SBIE", value("NotApplicable", whole(g.sbie) === 0), value("NoTut", g.sbie > 0 && g.rate > 0 && g.excessProfit === 0)),
+    value("QDMTTut", band("GIR14", g?.qdmtt ?? 0)), value("GLoBETut", band("GIR15", g?.topup ?? 0))];
+  /** Version 2.0 has one Summary for the whole group. Under the Side-by-Side Safe Harbour there is none. */
+  const summaryOfAll = (list: Unit[]) => !sbs && list.length > 0 && recorded("Summary", {}, (docSpec) => group("Summary", receive(forSummary), list.map((u) => {
+    const by = taxedBy(u), g = u.calculated;
+    return group("SummaryInformation", group("Jurisdiction", value("JurisdictionName", u.jurisdiction), by.length > 0 && u.kinds.length > 0 && part(u)), by.length > 0 && [
+      by.map((j) => value("JurWithTaxingRights", j)), harboursOf(u).map((c) => value("SafeHarbour", c || null)), g && g.netIncome > 0 && value("ETRRange", etrRange(g)), ...results(g),
+      value("BenefitsAmount", band("GIR32", figure(u, "M35"))), law.get(u.jurisdiction)?.qdmtt && value("QDMTTNeutralisation", held(u, "M60"))]);
+  }), docSpec));
 
   // ---------------------------------------------------------------- elections
   /** The record to report: in force, or revoked not longer than four years ago. */
@@ -288,32 +345,33 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
   const figure = (u: Unit, code: string, when?: (m: Managed) => boolean) => Number(held(u, code, when) ?? 0);
   const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, k) => `M${from + k}`);
   const yearsOf = (u: Unit, codes: string[]) => [...new Set(codes.flatMap((c) => ofUnit(u, c)).map((m) => m.year!))].sort();
-  const lasting = (name: string, key: ElectionKey, target: Partial<Target>, more?: () => (Element | null)[]) => {
+  const lasting = (name: string, key: ElectionKey, target: Partial<Target>, more?: () => (Element | null | false)[]) => {
     const r = record(key, target);
     return r ? group(name, value("Status", inForce(r, year)), value("ElectionYear", day(r.electionYear)), r.revocationYear !== null && r.revocationYear <= year && value("RevocationYear", day(r.revocationYear)), more?.() ?? []) : null;
   };
-  const yearly = (name: string, key: ElectionKey, target: Partial<Target>) => electedIn(d, key, target) && value(name, true);
+  /** An annual election. Version 2.0 also says that it was not made. */
+  const yearly = (name: string, key: ElectionKey, target: Partial<Target>, silent = false) => { const made = electedIn(d, key, target); return (made || (v2 && !silent)) && value(name, made); };
   const ofJurisdiction = (u: Unit) => {
-    const j = { jurisdiction: u.jurisdiction };
+    const j = { jurisdiction: u.jurisdiction }, silent = !u.calculated;
     const investor = u.members.find((i) => record("3.2.1c", { entityId: d.entities[i].id }));
     return group("Election",
-      yearly("Art3.2.6", "3.2.6", j), yearly("Art4.1.5", "4.1.5", j), yearly("Art4.6.1", "4.6.1", j), yearly("Art5.3.1", "5.3.1", j),
+      yearly("Art3.2.6", "3.2.6", j, silent), yearly("Art4.1.5", "4.1.5", j, silent), yearly("Art4.6.1", "4.6.1", j, silent), yearly("Art5.3.1", "5.3.1", j, silent),
       lasting("Art3.2.2", "3.2.2", j), lasting("Art3.2.5", "3.2.5", j), lasting("Art3.2.8", "3.2.8", j), lasting("NoDefTaxAllocation", "4.3.2", j), lasting("Art4.5", "4.5", j),
-      investor !== undefined && lasting("Art3.2.1.c", "3.2.1c", { entityId: d.entities[investor].id }, () => ["QualOwnerIntentBalance", "Additions", "Reductions", "OutstandingBalance"].map((n, k) => amount(n, figure(u, `M0${k + 1}`)))),
-      yearly("SimplifiedReporting", "8.1.4", j));
+      investor !== undefined && lasting("Art3.2.1.c", "3.2.1c", { entityId: d.entities[investor].id }, () => [v2 ? amount("InclusionEquityGainLoss", figure(u, "M05")) : null, ...["QualOwnerIntentBalance", "Additions", "Reductions", "OutstandingBalance"].map((n, k) => amount(n, figure(u, `M0${k + 1}`)))]),
+      yearly("SimplifiedReporting", "8.1.4", j, silent));
   };
   const distributors = N.filter((k) => record("7.6", { entityId: d.entities[k].id }));
   const received = (i: number, k: number, code: string) => managed.filter((m) => m.code === code && m.entityId === d.entities[i].id && m.partnerId === d.entities[k].id);
   const ofEntity = (i: number) => {
     const e = { entityId: d.entities[i].id };
-    return group("Elections", lasting("Art1.5.3", "1.5.3", e), yearly("SimplCalculations", "nmce", e), ofCompany(i, "M72").map((m) => value("Art3.2.1", m.value)), lasting("Art3.2.1b", "3.2.1b", e), lasting("Art3.2.1c", "3.2.1c-fx", e),
-      ofCompany(i, "M73").map((m) => group("Art6.3.4", value("FYTriggerEvent", day(m.year!)), group("Inclusion", value(`Art6.3.4.c.${m.value}`, true)))),
-      lasting("Art4.4.7", "4.4.7", e), lasting("Art4.5.6", "4.5.6", e),
+    return group("Elections", lasting("Art1.5.3", "1.5.3", e), yearly("SimplCalculations", "nmce", e), v2 ? value("Art3.2.1", ofCompany(i, "M72")[0]?.value ?? false) : ofCompany(i, "M72").map((m) => value("Art3.2.1", m.value)), lasting("Art3.2.1b", "3.2.1b", e), lasting("Art3.2.1c", "3.2.1c-fx", e),
+      ofCompany(i, "M73").map((m) => group("Art6.3.4", value("FYTriggerEvent", day(m.year!)), v2 && value("ElectionYear", day(Number(ofCompany(i, "M77").find((x) => x.year === m.year)?.value ?? m.year))), group("Inclusion", value(`Art6.3.4.c.${m.value}`, true)))),
+      v2 ? yearly("Art4.4.7OneYear", "4.4.7", e) : lasting("Art4.4.7", "4.4.7", e), lasting("Art4.5.6", "4.5.6", e),
       lasting("Art7.5", "7.5", e, () => N.filter((k) => member(k) && k !== i && holds(k, i)).map((k) => tin(k, "CEOwnerTIN"))),
       // The owner reports what it received from each Investment Entity under the method.
       distributors.filter((k) => ["M74", "M75", "M76"].some((c) => received(i, k, c).length)).map((k) => lasting("Art7.6", "7.6", { entityId: d.entities[k].id }, () => {
         const x = (c: string) => Number(take(received(i, k, c))[0]?.value ?? 0);
-        return [amount("ActualDeemedDist", x("M74")), amount("LocalCreditableTaxGross", x("M75")), share("ShareOfUndistNetGlobeInc", x("M76") / 100), tin(k, "InvestmentEntityTIN")];
+        return [amount("ActualDeemedDist", x("M74")), amount("LocalCreditableTaxGross", x("M75")), share("ShareOfUndistNetGlobeInc", x("M76") / 100), tin(k, "InvestmentEntityTIN"), v2 && tin(i, "CEOwnerTIN")];
       })));
   };
 
@@ -351,7 +409,7 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
     if (!list.length) return null;
     // Article 3.3.4: ancillary income counts up to half of the International Shipping Income of the jurisdiction.
     const income = sum(list.map((x) => x.income)), more = sum(list.map((x) => x.more)), cap = Math.max(income, 0) / 2;
-    return group("IntShippingIncome", amount("Total", income + Math.min(more, cap)), amount("TotalIntShipIncome", income), amount("FiftyPercentCap", cap), amount("TotalQualifiedAncIncome", more), more > cap && amount("ExcessOfCap", more - cap));
+    return group("IntShippingIncome", !v2 && amount("Total", income + Math.min(more, cap)), amount("TotalIntShipIncome", income), amount("FiftyPercentCap", cap), amount("TotalQualifiedAncIncome", more), more > cap && amount("ExcessOfCap", more - cap));
   };
   /** GIR2702 is the loss asset of Article 4.5, which only a group has, so the codes after GIR2401 move by one. */
   const final = (c: ItemCode) => { const k = Number(c.slice(5)); return `GIR27${String(k === 1 ? 1 : k + 1).padStart(2, "0")}`; };
@@ -361,9 +419,9 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
     // Transactions within one jurisdiction are no cross-border adjustments; their amounts stay among the adjustments below.
     const cross = g.cross.filter((c) => jurOf(at.get(c.other)!) !== jurOf(i) && (whole(c.additions) !== 0 || whole(c.reductions) !== 0));
     return group("CEComputation",
-      group("AdjustedFANIL", amount("Total", g.fanil + g.transferred), amount("FANIL", g.fanil), group("Adjustment", moves.map((m) => {
+      group("AdjustedFANIL", v2 ? amount("Post3.4and3.5FANIL", g.fanil + g.transferred) : [amount("Total", g.fanil + g.transferred), amount("FANIL", g.fanil)], group("Adjustment", moves.map((m) => {
         const k = at.get(m.other)!;
-        return group("MainEntityPEandFTE", value("Basis", m.basis), tin(k, "OtherTIN"), value("ResCountryCode", jurOf(k)), amount("Additions", Math.max(m.amount, 0)), amount("Reductions", Math.max(-m.amount, 0)));
+        return group("MainEntityPEandFTE", v2 && amount("FANIL", g.fanil), value("Basis", m.basis), tin(k, "OtherTIN"), value("ResCountryCode", jurOf(k)), amount("Additions", Math.max(m.amount, 0)), amount("Reductions", Math.max(-m.amount, 0)));
       }), cross.map((c) => {
         const k = at.get(c.other)!;
         return group("CrossBorderAdjustments", value("Basis", c.basis), tin(k, "OtherTIN"), value("ResCountryCode", jurOf(k)), amount("Additions", c.additions), amount("Reductions", c.reductions));
@@ -374,9 +432,10 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
         return whole(x) !== 0 && group("CrossAllocation", value("Basis", basis), tin(k, "OtherTIN"), value("ResCountryCode", jurOf(k)), amount(x > 0 ? "Additions" : "Reductions", Math.abs(x)));
       })),
       // Of an Investment Entity, the amount under Article 7.4.3: the group's share, and in full what is allocated to it.
-      group("AdjustedCoveredTax", amount("Total", p.distributing[i] ? 0 : (g.covered - g.allocated - (off ? g.deferred : 0)) * s.alpha[i] + g.allocated), paired("Adjustments", g, "tax", off),
-        // The effect of recasting is reported for the group: here it would need an adjustment item of its own.
-        group("DeferTaxAdjustAmt", amount("Total", off ? 0 : g.deferred), amount("DeferTaxExpense", off ? 0 : g.deferredExpense), !off && paired("Adjustment", g, "deferred", off))),
+      group("AdjustedCoveredTax", amount("Total", p.distributing[i] ? 0 : (g.covered - g.allocated - (off ? g.deferred : 0)) * s.alpha[i] + g.allocated), v2 && amount("CurrentTaxExpense", g.currentTax + g.allocated), paired("Adjustments", g, "tax", off),
+        // Version 1.0 has no place for the effect of recasting here, only in the figures of the group.
+        group("DeferTaxAdjustAmt", amount("Total", off ? 0 : g.deferred), amount("DeferTaxExpense", off ? 0 : g.deferredExpense), !off && paired("Adjustment", g, "deferred", off),
+          v2 && !off && group("Recast", whole(g.recastHigher) !== 0 && amount("Higher", g.recastHigher), whole(g.recastLower) !== 0 && amount("Lower", g.recastLower)))),
       tin(i), ofEntity(i), ofCompany(i, "M71").map((m) => text("OtherFAS", String(m.value))));
   };
   /** The recapture accounts of Article 4.4.4, which belong to one adjustment of the unit. */
@@ -395,12 +454,25 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
       range(23, 26).some((c) => ofUnit(u, c).some(of)) && group("DeferredTaxAssets", ["Total", "DeferredTaxAssetStart", "DeferredTaxAssetRecast", "DeferredTaxAssetExcluded"].map((n, k) => amount(n, figure(u, `M${23 + k}`, of)))),
       disposers.length > 0 && disposal(disposers[0])), ...disposers.slice(1).map((from) => group("Transition", value("Year", day(y)), disposal(from)))];
   });
+  /** Version 2.0 has one Transition Year for a unit, with every disposal in it. */
+  const transitionOnce = (u: Unit) => {
+    const years = yearsOf(u, [...range(20, 30), "M35"]), y = years[0];
+    if (y === undefined) return null;
+    if (years.length > 1) stop(`${u.jurisdiction}: version 2.0 of the return holds one Transition Year (M20 to M30, M35), and there are ${years.join(", ")}.`, "entries");
+    if (y > year) stop(`The Transition Year of ${u.jurisdiction} is after ${year}.`, "entries");
+    held(u, "M20");
+    const x = (code: string, name: string) => ofUnit(u, code).length > 0 && amount(name, figure(u, code));
+    const disposers = [...new Set(range(27, 30).flatMap((c) => ofUnit(u, c)).map((m) => m.partner!.toUpperCase()))];
+    return group("Transition", value("Year", day(y)), x("M21", "DeferredTaxLiabilityStart"), x("M22", "DeferredTaxLiabilityRecast"),
+      has(u, [...range(23, 26), "M35"]) && group("DeferredTaxAssets", ["Total", "DeferredTaxAssetStart", "DeferredTaxAssetRecast", "DeferredTaxAssetExcluded"].map((n, k) => amount(n, figure(u, `M${23 + k}`))), amount("Post2021BenefitsDTA", figure(u, "M35"))),
+      disposers.map((from) => group("Disposal", value("ResCountryCode", from), ["NetDTADTL", "CarryingValue", "TaxPaid", "DTADTL"].map((n, k) => amount(n, figure(u, `M${27 + k}`, (m) => m.partner!.toUpperCase() === from))))));
+  };
   const postFiling = (u: Unit) => {
-    const part = (name: string, code: string) => {
+    const side = (name: string, code: string) => {
       const list = take(ofUnit(u, code)).toSorted((a, b) => a.year! - b.year!);
       return group(name, amount("Total", sum(list.map((m) => Number(m.value)))), list.map((m) => group("AmountAttributed", value("Year", day(m.year!)), amount("Amount", Number(m.value)))));
     };
-    return has(u, ["M31", "M32"]) && group("PostFilingAdjust", part("DeferTaxAsset", "M31"), part("CoveredTaxRefund", "M32"));
+    return has(u, ["M31", "M32"]) && group(v2 ? "LossCarryBacks" : "PostFilingAdjust", side("DeferTaxAsset", "M31"), side("CoveredTaxRefund", "M32"));
   };
   const distributed = (u: Unit) => {
     const total = sum(u.members.map((i) => base(i).items.GIR2414 * s.alpha[i])), years = yearsOf(u, range(41, 46));
@@ -415,9 +487,10 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
     const currency = words("M56").toUpperCase(), elected = words("M57").toUpperCase();
     if (currency && !/^[A-Z]{3}$/.test(currency)) stop(`${u.jurisdiction}: the currency of the QDMTT must have three letters (M56).`, "entries");
     if (elected && !/^GIR310[12]$/.test(elected)) stop(`${u.jurisdiction}: the currency election of the QDMTT is GIR3101 or GIR3102 (M57).`, "entries");
-    return group("QDMTT", text("FAS", words("M51") || standard), amount("Amount", x), has(u, ["M52"]) && share("MinRate", figure(u, "M52") / 100), text("BasisforBlending", words("M53"), 4000),
-      value("SBIEAvailable", held(u, "M54") ?? true), value("DeMinAvailable", held(u, "M55") ?? true), value("Currency", currency || d.settings.currency),
-      elected !== "" && group("CurrencyElection", value("Status", true), value("ElectionYear", day(choice.year!)), value("Currency", elected)));
+    const available = [value("SBIEAvailable", held(u, "M54") ?? true), value("DeMinAvailable", held(u, "M55") ?? true)];
+    return group("QDMTT", text("FAS", words("M51") || standard), amount("Amount", x), v2 && value("QDMTTNeutralisation", held(u, "M60")), has(u, ["M52"]) && share("MinRate", figure(u, "M52") / 100), text("BasisforBlending", words("M53"), 4000),
+      !v2 && available, value("Currency", currency || d.settings.currency),
+      elected !== "" && group("CurrencyElection", value("Status", true), value("ElectionYear", day(choice.year!)), value("Currency", elected)), v2 && available);
   };
   const overall = (u: Unit, g: Pillar2["groups"][number]) => {
     const of = (f: (r: GlobeResult) => number) => sum(u.members.map((i) => f(base(i)))), loss = p.loss[g.key];
@@ -434,26 +507,27 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
     const holder = shown.includes("GIR2509") || !shown.length ? "GIR2509" : shown[0];
     let first = true;
     const mine = (code: ItemCode) => { const yes = first && code === holder; if (yes) first = false; return recapture(u, yes); };
-    const phase = loss ? [] : transition(u), recalculated = p.recalculations.filter((r) => r.key === g.key);
+    const phase = loss ? [] : v2 ? [transitionOnce(u)].filter((x) => x !== null) : transition(u), recalculated = p.recalculations.filter((r) => r.key === g.key);
     const was = (name: string, x: Recalculated) => group(name, amount("NetGlobeIncome", x.income), amount("AdjustedCoveredTax", x.tax), share("ETRRate", x.etr), amount("ExcessProfits", x.excess), share("TopUpTaxPercentage", x.rate), amount("TopUpTax", x.topup));
     return group("OverallComputation",
       amount("FANIL", of((r) => r.fanil)), amount("AdjustedFANIL", of((r) => r.fanil + r.transferred)),
       group("NetGlobeIncome", amount("Total", g.netIncome), totals("Adjustments", u, "income"), shippingOf(u)),
       amount("IncomeTaxExpense", of((r) => r.currentTax + r.deferredExpense)), share("ETRRate", g.etr ?? 0), share("TopUpTaxPercentage", g.rate),
-      group("AdjustedCoveredTax", amount("Total", g.tax), amount("AggregrateCurrentTax", taxed((r) => r.currentTax) + of((r) => r.allocated)), covered, postFiling(u), distributed(u),
+      group("AdjustedCoveredTax", amount("Total", g.tax), amount(v2 ? "AggregateCurrentTax" : "AggregrateCurrentTax", taxed((r) => r.currentTax) + of((r) => r.allocated)), covered, postFiling(u), distributed(u),
         !loss && (recaptured || phase.length > 0 || [deferred, expense, adjusted, accounting, globe].some((x) => whole(x) !== 0)) && group("DeferTaxAdjustAmt",
           amount("Total", deferred), amount("DefTaxAmt", expense), amount("DiffCarryValue", accounting), amount("GLoBEValue", globe), amount("BefRecastAdjust", carried),
           amount("TotalAdjust", adjusted), amount("PreRecast", carried + adjusted),
           group("Recast", whole(higher) !== 0 && amount("Higher", higher), whole(lower) !== 0 && amount("Lower", lower)),
-          totals("Adjustments", u, "deferred", (c) => c, mine), recaptured && !shown.length && group("Adjustments", amount("Amount", 0), value("AdjustmentItem", "GIR2509"), mine("GIR2509")), phase)),
+          v2 ? [totals("Adjustments", u, "deferred"), recaptured && recapture(u, true)] : totals("Adjustments", u, "deferred", (c) => c, mine), !v2 && recaptured && !shown.length && group("Adjustments", amount("Amount", 0), value("AdjustmentItem", "GIR2509"), mine("GIR2509")), phase)),
       g.sbie > 0 && group("SubstanceExclusion", amount("Total", g.sbie), amount("PayrollCost", weighted((r) => r.payroll)), share("PayrollMarkUp", payrollRate),
         amount("TangibleAssetValue", weighted((r) => r.tangible)), share("TangibleAssetMarkup", tangibleRate)),
       amount("ExcessProfits", g.excessProfit),
       group("AdditionalTopUpTax", recalculated.map((r) => group("NONArt4.1.5", r.articles.map((c) => value("Articles", c)), value("Year", day(r.year)), was("Previous", r.before), was("Recalculated", r.after), amount("AdditionalTopUpTax", r.additional))),
         g.actt415 > 0 && group("Art4.1.5", amount("AdjustedCoveredTax", g.tax), amount("GlobeLoss", g.netIncome), amount("ExpectedAdjustedCoveredTax", g.expected), amount("AdditionalTopUpTax", g.actt415))),
       whole(g.qdmtt) > 0 && domestic(u, g.qdmtt),
-      amount("TopUpTax", g.topup),
-      group("ExcessNegTaxExpense", amount("PriorYearBalance", g.entePrior), amount("GeneratedInRFY", g.enteGenerated), amount("UtilizedInRFY", g.enteUsed), amount("Remaining", g.enteNext)));
+      // The Side-by-Side Safe Harbour deems the tax to be zero for the IIR and the UTPR.
+      amount("TopUpTax", sbs ? 0 : g.topup),
+      group("ExcessNegTaxExpense", amount("PriorYearBalance", g.entePrior), amount("GeneratedInRFY", g.enteGenerated), amount(v2 ? "UtilisedInRFY" : "UtilizedInRFY", g.enteUsed), amount("Remaining", g.enteNext)));
   };
   const small = (t: UnitTest) => {
     const known = [t.now, ...t.prior].flatMap((x, k) => (x ? [{ ...x, year: year - k }] : []));
@@ -464,13 +538,13 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
       group("Average", rows({ revenue: mean((x) => x.revenue), income: mean((x) => x.income), fanil: mean((x) => x.fanil ?? 0) })));
   };
   const calculation = (u: Unit) => {
-    const t = u.test, sheltered = u.calculated && p.groupHarbours.utprsh.applied && upe !== null && u.jurisdiction === s.jur[upe];
-    return group("ETR", subgroup(u, "SubGroup", (k) => (t?.tcsh.applied && k === "jv" ? "GIR1608" : SUMMARY_KIND[k].replace("GIR11", "GIR16"))),
+    const t = u.test;
+    return group("ETR", !v2 && subgroup(u, "SubGroup", (k) => (t?.tcsh.applied && k === "jv" ? "GIR1608" : SUMMARY_KIND[k].replace("GIR11", "GIR16"))),
       group("ETRStatus",
         group("ETRException", t && !t.tcsh.applied && small(t),
           // Revenue and tax belong to the tests that need them.
           t?.tcsh.applied && group("TransitionalCbCRSafeHarbour", t.tcsh.deMinimis === true && amount("Revenue", t.tcsh.revenue), amount("Profit", t.tcsh.profit), t.tcsh.simplifiedEtr && amount("IncomeTax", t.tcsh.tax)),
-          sheltered && group("UTPRSafeHarbour", share("CITRate", d.yearInputs.upeTaxRate ?? 0))),
+          sheltered(u) && group("UTPRSafeHarbour", share("CITRate", d.yearInputs.upeTaxRate ?? 0))),
         u.calculated && group("ETRComputation", u.members.map((i) => companyPart(i, u)), overall(u, u.calculated))),
       ofJurisdiction(u));
   };
@@ -482,7 +556,7 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
     for (const i of N) if (s.ce[i] && !s.ie[i]) assets.set(jurOf(i), (assets.get(jurOf(i)) ?? 0) + base(i).netBook);
     const [first, ...others] = [...assets].sort((a, b) => Number(a[0] === STATELESS) - Number(b[0] === STATELESS) || b[1] - a[1]), began = phaseStart?.startsWith(String(year));
     const row = ([j, x]: [string, number]) => [value("ResCountryCode", j), amount("TangibleAssetValue", x)];
-    return group("InitialIntActivity", value("StartDate", phaseStart), group("ReferenceJurisdiction", row(first)), others.map((o) => group("OtherJurisdiction", row(o))),
+    return group("InitialIntActivity", value("StartDate", phaseStart), group("ReferenceJurisdiction", row(first)), (v2 ? others.slice(0, 5) : others).map((o) => group("OtherJurisdiction", row(o))),
       !began && [amount("RFYNumberOfJurisdictions", assets.size), amount("RFYSumTangibleAssetValue", sum(others.map(([, x]) => x)))]);
   };
   /**
@@ -492,15 +566,22 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
   const shared = (i: number, u: Unit) => (u.calculated!.netIncome > 0 ? base(i).income : p.topupTax[i] / MINIMUM_RATE);
   /** The Inclusion Ratio. The tax of an Investment Entity is already that on the group's share (Commentary to 7.4.5, para. 86). */
   const inclusion = (k: number, i: number) => (s.ie[i] && s.alpha[i] > 0 ? Math.min(s.Gross[k][i] / s.alpha[i], 1) : s.Gross[k][i]);
+  const iir = (i: number, u: Unit) => group("IIR", amount("NetGlobeIncome", shared(i, u)), amount("TopUpTax", p.topupTax[i]), N.filter((k) => charging(k, i)).map((k) => group("ParentEntity", tin(k), value("ResCountryCode", jurOf(k)),
+        amount("OtherOwnershipAllocation", (1 - inclusion(k, i)) * shared(i, u)), share("InclusionRatio", inclusion(k, i)),
+        amount("TopUpTaxShare", p.iirGross[k][i]), amount("IIROffSet", p.iirGross[k][i] - p.iir[k][i]), amount("TopUpTax", p.iir[k][i]))));
   const allocation = (j: string) => {
     const calculated = unitsIn(j).filter((u) => u.calculated), topup = sum(calculated.map((u) => u.calculated!.topup)), members = calculated.flatMap((u) => u.members), left = undertaxed(members);
     if (whole(topup) <= 0) return null;
-    return group("LowTaxJurisdiction", amount("TopUpTaxAmount", topup), calculated.flatMap((u) => u.members.filter((i) => p.topupTax[i] > 0).map((i) => group("LTCE", tin(i),
-      group("IIR", amount("NetGlobeIncome", shared(i, u)), amount("TopUpTax", p.topupTax[i]), N.filter((k) => charging(k, i)).map((k) => group("ParentEntity", tin(k), value("ResCountryCode", jurOf(k)),
-        amount("OtherOwnershipAllocation", (1 - inclusion(k, i)) * shared(i, u)), share("InclusionRatio", inclusion(k, i)),
-        amount("TopUpTaxShare", p.iirGross[k][i]), amount("IIROffSet", p.iirGross[k][i] - p.iir[k][i]), amount("TopUpTax", p.iir[k][i]))))))),
+    return group("LowTaxJurisdiction", amount("TopUpTaxAmount", topup), calculated.flatMap((u) => u.members.filter((i) => p.topupTax[i] > 0).map((i) => group("LTCE", tin(i), iir(i, u)))),
       group("UTPR", p.groupHarbours.utprsh.applied && upe !== null && j === s.jur[upe] ? group("UTPRSafeHarbour", share("CITRate", d.yearInputs.upeTaxRate ?? 0))
         : whole(left) > 0 && group("UTPRCalculation", amount("TotalUTPRTopUpTax", left), amount("Article2.5.1TopUpTax", left))));
+  };
+  /** The same for one unit in version 2.0, which gives the amount for Article 2.5.1 by company. */
+  const allocationOf = (u: Unit) => {
+    const g = u.calculated, left = undertaxed(u.members);
+    if (sbs || !g || whole(g.topup) <= 0) return null;
+    return group("LowTaxJurisdiction", amount("TopUpTaxAmount", g.topup), u.members.filter((i) => p.topupTax[i] > 0).map((i) => group("LTCE", tin(i), iir(i, u), whole(p.utpr.byEntity[i]) > 0 && amount("Article2.5.1TopUpTax", p.utpr.byEntity[i]))),
+      whole(left) > 0 && amount("UTPR", left));
   };
   const localCurrency = (j: string) => take(managed.filter((m) => m.code === "M58" && m.jurisdiction === j)).slice(0, 1).map((m) => {
     if (!/^[A-Z]{3}$/i.test(String(m.value))) stop(`${j}: the local currency must have three letters (M58).`, "entries");
@@ -509,16 +590,21 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
   const section = (j: string) => recorded("JurisdictionSection", { jurisdiction: j }, (docSpec) => group("JurisdictionSection", receive(forSection(j)), value("Jurisdiction", j),
     rightsIn(j).map((by) => group("JurWithTaxingRights", value("JurisdictionName", by), unitsIn(j).filter((u) => taxedBy(u).includes(by)).map((u) => subgroup(u, "Subgroup", (k) => SUMMARY_KIND[k])))),
     localCurrency(j), group("GLoBETax", unitsIn(j).map(calculation), initialPhase()), allocation(j), docSpec));
+  /** In version 2.0 every unit has a section of its own. */
+  const sectionOf = (u: Unit) => recorded("JurisdictionSection", { jurisdiction: u.jurisdiction, subgroup: nameOf(u), members: u.members }, (docSpec) => group("JurisdictionSection", receive(forSection(u.jurisdiction, u)),
+    group("Jurisdiction", value("JurisdictionName", u.jurisdiction), part(u)), taxedBy(u).map((by) => group("JurWithTaxingRights", value("JurisdictionName", by))), harboursOf(u).map((c) => value("SafeHarbour", c || null)),
+    group("GLoBETax", calculation(u), initialPhase()), allocationOf(u), docSpec));
   take(managed.filter((m) => m.code === "M61" && p.utpr.attribution.some((a) => a.jurisdiction === m.jurisdiction)));
   const attribution = () => p.utpr.attribution.some((a) => whole(a.tax) > 0 || whole(a.before) > 0) && recorded("UTPRAttribution", {}, (docSpec) => group("UTPRAttribution", receive(receivers(upeHome, p.utpr.attribution.map((a) => a.jurisdiction))),
     p.utpr.attribution.map((a) => group("Attribution", value("ResCountryCode", a.jurisdiction), amount("UTPRTopUpTaxCarryForward", a.before), amount("Employees", a.employees), amount("TangibleAssetValue", a.tangible),
       share("UTPRPercentage", a.share), amount("UTPRTopUpTaxAttributed", a.tax), amount("AddCashTaxExpense", a.cash), amount("UTPRTopUpTaxCarriedForward", a.after))), docSpec));
 
+  const ordered = units.toSorted((a, b) => a.jurisdiction.localeCompare(b.jurisdiction));
   const listed = units.map((u): ReportedUnit => ({
-    jurisdiction: u.jurisdiction, subgroup: nameOf(u), receivers: forSection(u.jurisdiction), taxedBy: taxedBy(u),
-    safeHarbour: u.test !== null, etr: u.calculated?.etr ?? null, topup: u.calculated?.topup ?? 0, qdmtt: u.calculated?.qdmtt ?? 0,
+    jurisdiction: u.jurisdiction, subgroup: nameOf(u), receivers: forSection(u.jurisdiction, v2 ? u : undefined), taxedBy: taxedBy(u),
+    safeHarbour: u.test !== null, etr: u.calculated?.etr ?? null, topup: sbs ? 0 : u.calculated?.topup ?? 0, qdmtt: u.calculated?.qdmtt ?? 0,
   })).sort((a, b) => a.jurisdiction.localeCompare(b.jurisdiction));
-  if (upe === null || filer === null) return { xml: null, tree: null, messageRefId, records, problems, units: listed };
+  if (upe === null || filer === null) return { version, xml: null, tree: null, messageRefId, records, problems, units: listed };
 
   const root = group("GLOBE_OECD",
     group("MessageSpec", text("SendingEntityIN", setting("sending_entity") || (reported(filer) ?? "")), value("TransmittingCountry", transmitting), value("ReceivingCountry", receiving), value("MessageType", "GIR"),
@@ -526,16 +612,26 @@ export function informationReturn(d: YearData, p: Pillar2, input: { info: Info; 
     group("GLOBEBody",
       recorded("FilingInfo", {}, (docSpec) => group("FilingInfo", group("FilingCE", value("ResCountryCode", d.entities[filer].jurisdiction), text("Name", d.entities[filer].name), tin(filer), value("Role", setting("role") || "GIR401")),
         group("AccountingInfo", value("CFSofUPE", setting("statements") || "GIR501"), text("FAS", standard), value("Currency", d.settings.currency)),
-        group("Period", value("Start", day(year)), value("End", `${year}-12-31`)), text("NameMNE", d.settings.name), text("AdditionalInfo", setting("additional_info"), 4000), docSpec)),
+        group("Period", value("Start", opening), value("End", `${year}-12-31`)), text("NameMNE", d.settings.name), text("AdditionalInfo", setting("additional_info"), 4000), docSpec)),
       recorded("GeneralSection", {}, (docSpec) => group("GeneralSection", receive(forGeneral), structure, docSpec)),
-      units.toSorted((a, b) => a.jurisdiction.localeCompare(b.jurisdiction)).map(summary), jurisdictions.map(section), attribution()))!;
-  root.attributes.version = "1.0";
+      v2 ? [summaryOfAll(ordered), ordered.filter((u) => !sbs || law.get(u.jurisdiction)?.qdmtt).map(sectionOf)] : [ordered.map(summary), jurisdictions.map(section)], attribution()))!;
+  root.attributes.version = version;
   if (setting("filer") && filer !== upe && !setting("role")) stop("The filer is not the Ultimate Parent Entity, so its role is needed (role).", "settings");
   for (const c of corrections) if (correcting && !met.has(c)) stop(`Corrections, row ${c.row}: this return has no ${c.section}${c.jurisdiction ? ` of ${c.jurisdiction}` : ""} of its own that fits. To delete a record that has gone, use the input it was made from; for a subgroup, name one of its companies.`, "corrections");
+  if (v2) {
+    // What version 2.0 asks for and the calculation cannot know.
+    const silent = ordered.filter((u) => u.calculated && law.get(u.jurisdiction)?.qdmtt && !has(u, ["M60"])), shares = ordered.filter((u) => u.members.some((i) => record("3.2.1c", { entityId: d.entities[i].id })) && !has(u, ["M05"]));
+    const names = (list: Unit[]) => [...new Set(list.map((u) => law.get(u.jurisdiction)?.name ?? u.jurisdiction))].join(", ");
+    if (silent.length) warn(`Not reported whether the QDMTT jurisdiction fully neutralises benefits: ${names(silent)}. Enter it as M60.`, "entries");
+    if (shares.length) warn(`Reported as zero, because M05 is missing: gains and losses included under the Equity Investment Inclusion Election in ${names(shares)}.`, "entries");
+    if (!sbs) warn("Benefits of a General Government (Article 4.1.3(c), QDMTT) are not calculated. The return states the range from M35 alone.", "entries");
+    if (info.structure_unchanged === null) warn("The return says that the corporate structure has changed since the previous return. If it has not, answer yes in the settings (structure_unchanged).", "settings");
+  }
   if (kind === "GIR101") {
-    const homeless = managed.filter((m) => !placed.has(m));
+    const homeless = managed.filter((m) => !placed.has(m) && (v2 || !m.entry.since)), later = managed.filter((m) => !v2 && m.entry.since);
+    if (later.length) warn(`Only version 2.0 of the return holds ${[...new Set(later.map((m) => m.code))].join(", ")}.`, "entries");
     if (homeless.length) warn(`Managed items without a place in this return: ${homeless.map((m) => `${m.code} (${m.entityId === null ? m.jurisdiction : d.entities[at.get(m.entityId)!].name})`).join(", ")}. The jurisdiction may be under a safe harbour, or the election or the amounts they belong to are missing.`, "entries");
   }
   const xml = document(root), stopped = problems.some((x) => x.stops);
-  return { xml: stopped ? null : xml, tree: stopped ? null : root, messageRefId, records, problems, units: listed };
+  return { version, xml: stopped ? null : xml, tree: stopped ? null : root, messageRefId, records, problems, units: listed };
 }
